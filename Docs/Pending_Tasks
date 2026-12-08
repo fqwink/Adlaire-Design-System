@@ -1,25 +1,5 @@
 # Adlaire-Design-System Pending Tasks
 
-This file contains only unfinished tasks for Adlaire-Design-System.
+Task requests and status are tracked in [GitHub Issues](https://github.com/fqwink/Adlaire-Design-System/issues). This file is retained for existing links and does not contain a separate task list.
 
-The current repository name is `Adlaire-Design`. The formal system name is `Adlaire-Design-System`.
-
-Completed tasks and historical notes are not retained here.
-
-## Rules
-
-- Keep only unfinished work.
-- Remove a task when it is complete.
-- Put implementation-only unfinished work in the implementation table.
-- Keep undecided or planning work in the task table.
-- When tasks change, review `Docs/Master_Spec`, `Docs/Document_Index`, relevant catalogs, and `Tools/check/check-adlaire-design.sh`.
-
-## Pending Tasks
-
-| ID | Category | Task | Completion condition | Main update targets |
-| --- | --- | --- | --- | --- |
-
-## Pending Implementation
-
-| ID | Category | Implementation | Completion condition | Main update targets |
-| --- | --- | --- | --- | --- |
+The specification source remains [Docs/Master_Spec](Master_Spec).
