@@ -13,7 +13,7 @@ The current repository name is `Adlaire-Design`. The formal system name is `Adla
 | Repository index | `Docs/Document_Index` |
 | Component synchronization matrix | `Docs/Component_Contract_Matrix` |
 | Catalog sources | `Docs/Generic_Component_Catalog`, `Docs/Admin_UI_Catalog`, `Docs/WYSIWYG_Editor_UI_Catalog`, `Docs/Icon_Set_Catalog`, `Docs/Brand_Asset_Catalog` |
-| Task source | `Docs/Pending_Tasks` |
+| Task source | [GitHub Issues](https://github.com/fqwink/Adlaire-Design-System/issues) |
 | Check contract manifest | `Tools/check/adlaire-design-contracts.json` |
 
 Reader guides may summarize these documents, but they do not override them.

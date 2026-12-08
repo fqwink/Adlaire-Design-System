@@ -29,7 +29,7 @@ The system must also show a Product adoption surface: a realistic product-operat
 | Generated CSS | `Tokens/`, `UI/`, `EditorUI/wysiwyg.css` |
 | Generated JavaScript | `UI/*.js`, `EditorUI/*.js` |
 | Asset sources | `Icons/`, `Brand/` |
-| Task source | `Docs/Pending_Tasks` |
+| Task source | [GitHub Issues](https://github.com/fqwink/Adlaire-Design-System/issues) |
 | Language gateway | `README.md` |
 | Reader guides | `Docs/README.en.md`, `Docs/README.ja.md` |
 | Checks | `Tools/check/check-adlaire-design.sh` |
@@ -315,11 +315,11 @@ Check failures use family-labelled diagnostics so the broken contract area is vi
 | UI CSS change | `Docs/Master_Spec`, relevant catalog, `TypeScript/CSS/`, `UI/` or `EditorUI/`, checks. |
 | UI JavaScript change | Relevant TypeScript source, generated JS, specs, checks. |
 | Editor runtime change | `Docs/Editor_Master_Spec`, `TypeScript/Editor/`, `EditorUI/editor.js`, checks. |
-| Catalog change | `Docs/Master_Spec`, target catalog, `Docs/Pending_Tasks` when needed, checks. |
+| Catalog change | `Docs/Master_Spec`, target catalog, the relevant GitHub Issue when needed, checks. |
 | Documentation structure change | `README.md`, `Docs/README.en.md`, `Docs/README.ja.md`, `Docs/Document_Index`, `documentationGovernance`, checks. |
 | Sample change | `Samples/README.md`, `Samples/design/`, index and checks when needed. |
 | Asset change | Relevant asset catalog, asset files, index, checks. |
 
 ## Current Task State
 
-`Docs/Pending_Tasks` contains no unfinished task rows and no pending implementation rows at the time of this rewrite.
+GitHub Issues is the source for work requests and task status. Maintain status and completion criteria in the corresponding issue body. `Docs/Pending_Tasks` is retained as a navigation pointer only; do not maintain a second task list.

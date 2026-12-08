@@ -13,7 +13,8 @@ The current repository name is `Adlaire-Design`. The formal system name is `Adla
 | `Docs/Master_Spec` | Overall source of truth | Contract definitions and system-level governance. |
 | `Docs/Editor_Master_Spec` | Editor source of truth | Structured editor runtime and WYSIWYG Editor UI details. |
 | `Docs/Component_Contract_Matrix` | Synchronization matrix | Component-family owner, source, generated output, sample, and check mapping. |
-| `Docs/Pending_Tasks` | Task source | Unfinished task and pending implementation rows only. |
+| [GitHub Issues](https://github.com/fqwink/Adlaire-Design-System/issues) | Task source | Work requests, open tasks, and implementation tracking. |
+| `Docs/Pending_Tasks` | Compatibility pointer | Navigation only; it does not store task rows. |
 | `Tools/check/adlaire-design-contracts.json` | JSON check contract manifest | Check-covered paths, terms, inventories, Deno gates, and Visual Baseline hash requirements. |
 | `LICENSE` | License text | License boundary. |
 

@@ -15,7 +15,7 @@
 | リポジトリ索引 | `Docs/Document_Index` |
 | コンポーネント同期マトリクス | `Docs/Component_Contract_Matrix` |
 | カタログ正本 | `Docs/Generic_Component_Catalog`、`Docs/Admin_UI_Catalog`、`Docs/WYSIWYG_Editor_UI_Catalog`、`Docs/Icon_Set_Catalog`、`Docs/Brand_Asset_Catalog` |
-| タスク正本 | `Docs/Pending_Tasks` |
+| タスク正本 | [GitHub Issues](https://github.com/fqwink/Adlaire-Design-System/issues) |
 | 検査契約マニフェスト | `Tools/check/adlaire-design-contracts.json` |
 
 読者向けガイドは上記文書を要約できますが、上書きはできません。
