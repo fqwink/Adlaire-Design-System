@@ -1,104 +1,34 @@
 /// <reference lib="dom" />
+import {
+  booleanState,
+  eventSourceElement,
+  isDisabledInteraction,
+  isNativeInteractive,
+  safeDocumentQuery,
+  safeDocumentQueryAll,
+  safeScopedQuery,
+  safeScopedQueryAll,
+  setBooleanAttribute,
+  setOpenState,
+  setOptionalText,
+  writeClipboardText,
+} from "./dom.ts";
 /* Adlaire-Design component interactions */
 (() => {
   "use strict";
 
-  let lastFocus: HTMLElement | null = null;
+  const openers = new WeakMap<Element, HTMLElement>();
+  let surfaces: HTMLElement[] = [];
+  function restoreFocus(target: Element) {
+    surfaces = surfaces.filter((item) => item !== target && item.isConnected);
+    const opener = openers.get(target);
+    if (opener?.isConnected && !isDisabledInteraction(opener)) opener.focus();
+    openers.delete(target);
+  }
   const overlaySelector =
     ".adlaire-modal, .adlaire-dialog, .adlaire-drawer, .adlaire-bottom-sheet";
   const openOverlaySelector =
     ".adlaire-modal.is-open, .adlaire-dialog.is-open, .adlaire-drawer.is-open, .adlaire-bottom-sheet.is-open";
-
-  function targetElement(target: EventTarget | null): Element | null {
-    return target instanceof Element ? target : null;
-  }
-
-  function eventSourceElement(event: Event): Element | null {
-    const fallbackTarget = event.target;
-    const path = typeof event.composedPath === "function"
-      ? event.composedPath()
-      : [];
-    for (const target of path) {
-      const element = targetElement(target);
-      if (element) return element;
-    }
-    return targetElement(fallbackTarget);
-  }
-
-  function booleanState(active: boolean): "true" | "false" {
-    return active ? "true" : "false";
-  }
-
-  function setBooleanAttribute(
-    target: Element,
-    attribute: string,
-    active: boolean,
-  ): void {
-    target.setAttribute(attribute, booleanState(active));
-  }
-
-  function setOpenState(target: HTMLElement, open: boolean): void {
-    target.hidden = !open;
-    target.classList.toggle("is-open", open);
-  }
-
-  function safeDocumentQuery(
-    selector: string | null | undefined,
-  ): HTMLElement | null {
-    if (!selector) return null;
-    try {
-      return document.querySelector<HTMLElement>(selector);
-    } catch {
-      return null;
-    }
-  }
-
-  function safeScopedQuery(
-    root: ParentNode | null | undefined,
-    selector: string | null | undefined,
-  ): HTMLElement | null {
-    if (!root || !selector) return null;
-    try {
-      return root.querySelector(selector) as HTMLElement | null;
-    } catch {
-      return null;
-    }
-  }
-
-  function safeScopedQueryAll(
-    root: ParentNode | null | undefined,
-    selector: string | null | undefined,
-  ): HTMLElement[] {
-    if (!root || !selector) return [];
-    try {
-      return Array.from(root.querySelectorAll<HTMLElement>(selector));
-    } catch {
-      return [];
-    }
-  }
-
-  function safeDocumentQueryAll(
-    selector: string | null | undefined,
-  ): HTMLElement[] {
-    return safeScopedQueryAll(document, selector);
-  }
-
-  function isDisabledInteraction(target: Element): boolean {
-    return target.hasAttribute("disabled") ||
-      target.getAttribute("aria-disabled") === "true";
-  }
-
-  function isNativeInteractive(target: Element): boolean {
-    return target instanceof HTMLButtonElement ||
-      target instanceof HTMLAnchorElement ||
-      target instanceof HTMLInputElement ||
-      target instanceof HTMLSelectElement ||
-      target instanceof HTMLTextAreaElement;
-  }
-
-  function setOptionalText(target: HTMLElement | null, value: string): void {
-    if (target) target.textContent = value;
-  }
 
   function syncOverlayRootState(): void {
     const openOverlays = safeDocumentQueryAll(openOverlaySelector);
@@ -117,17 +47,6 @@
     } else {
       document.documentElement.removeAttribute("data-adlaire-overlay-depth");
       document.body?.removeAttribute("data-adlaire-inert-background");
-    }
-  }
-
-  function writeClipboardText(text: string): boolean {
-    const clipboard = navigator.clipboard;
-    if (!clipboard?.writeText) return false;
-    try {
-      void clipboard.writeText(text).catch(() => undefined);
-      return true;
-    } catch {
-      return false;
     }
   }
 
@@ -165,6 +84,13 @@
     }
     trigger.classList.toggle("is-selected", expanded);
     if (!target) return;
+    surfaces = surfaces.filter((item) =>
+      item !== target && item.isConnected && !item.hidden
+    );
+    if (expanded && trigger instanceof HTMLElement) {
+      openers.set(target, trigger);
+      surfaces.push(target);
+    }
     setOpenState(target, expanded);
     setBooleanAttribute(target, "aria-hidden", !expanded);
     if (target.matches(overlaySelector)) syncOverlayRootState();
@@ -194,13 +120,19 @@
       "button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])",
     )
       .filter((item) =>
-        !item.hidden && !isDisabledInteraction(item) &&
-        item.getAttribute("aria-hidden") !== "true"
+        !item.hidden && !isDisabledInteraction(item) && item.tabIndex >= 0 &&
+        !item.closest('[aria-hidden="true"]') &&
+        item.getClientRects().length > 0 &&
+        getComputedStyle(item).visibility !== "hidden"
       );
   }
 
-  function focusFirst(target: Element): void {
-    getFocusable(target)[0]?.focus();
+  function focusFirst(target: HTMLElement): void {
+    const first = getFocusable(target)[0];
+    if (!first && !target.hasAttribute("tabindex")) {
+      target.setAttribute("tabindex", "-1");
+    }
+    (first ?? target).focus();
   }
 
   function closeSiblings(trigger: Element, target: HTMLElement | null): void {
@@ -274,6 +206,17 @@
   ] as const;
 
   document.addEventListener("keydown", (event) => {
+    const source = eventSourceElement(event);
+    if (
+      event.defaultPrevented ||
+      (event.key === "Escape" &&
+        (source?.closest("[data-adlaire-combobox]")?.querySelector(
+          "[aria-expanded=true]",
+        ) ||
+          source?.closest(".adlaire-wysiwyg")?.querySelector(
+            "[data-adlaire-wysiwyg-toggle][aria-expanded=true]",
+          )))
+    ) return;
     handleFirstComponentKey(event, componentKeyBindings);
   });
 
@@ -295,7 +238,7 @@
       );
     }
     syncOverlayRootState();
-    lastFocus?.focus();
+    if (dismissTarget) restoreFocus(dismissTarget);
   }
 
   function moveCarouselFromTrigger(trigger: Element): void {
@@ -307,38 +250,42 @@
     if (!target) return;
 
     const isExpanded = trigger.getAttribute("aria-expanded") === "true";
-    lastFocus = trigger instanceof HTMLElement ? trigger : null;
+
     closeSiblings(trigger, target);
     setExpanded(trigger, target, !isExpanded);
     if (!isExpanded && target.matches(overlaySelector)) focusFirst(target);
   }
 
   function containActiveOverlayFocus(event: KeyboardEvent): boolean {
-    const activeOverlay = safeDocumentQuery(openOverlaySelector);
+    const activeOverlay =
+      surfaces.findLast((item) =>
+        item.isConnected && item.matches(openOverlaySelector)
+      ) ?? safeDocumentQuery(openOverlaySelector);
     if (!activeOverlay) return false;
     containFocus(event, activeOverlay);
     return true;
   }
 
   function closeOpenSurfaces(): boolean {
-    safeDocumentQueryAll(
+    const open = safeDocumentQueryAll(
       `${openOverlaySelector}, .adlaire-popover.is-open, .adlaire-dropdown-menu.is-open, .adlaire-context-menu.is-open, .adlaire-overflow-toolbar-menu.is-open`,
-    ).forEach((target) => {
-      markDismissReason(target, "escape");
-      setOpenState(target, false);
-      setBooleanAttribute(target, "aria-hidden", true);
-      triggersForTarget(target).forEach((trigger) =>
-        setExpanded(trigger, target, false)
-      );
-    });
-    safeDocumentQueryAll(
-      "[data-adlaire-context-menu], [data-adlaire-split-button-toggle], [data-adlaire-overflow-toggle]",
-    ).forEach((trigger) => {
-      setBooleanAttribute(trigger, "aria-expanded", false);
-      trigger.classList.remove("is-selected");
-    });
+    );
+    const target = surfaces.findLast((item) => open.includes(item)) ??
+      open.at(-1);
+    if (!target) return false;
+    markDismissReason(target, "escape");
+    setOpenState(target, false);
+    setBooleanAttribute(target, "aria-hidden", true);
+    triggersForTarget(target).forEach((trigger) =>
+      setExpanded(trigger, target, false)
+    );
+    const opener = openers.get(target);
+    if (opener) {
+      setBooleanAttribute(opener, "aria-expanded", false);
+      opener.classList.remove("is-selected");
+    }
     syncOverlayRootState();
-    lastFocus?.focus();
+    restoreFocus(target);
     return true;
   }
 
@@ -389,7 +336,9 @@
     const tabs = safeScopedQueryAll(root, hookSelector(attribute))
       .filter((item) =>
         !item.hidden && !isDisabledInteraction(item) &&
-        (!group || item.getAttribute("data-adlaire-group") === group)
+        item.getAttribute("data-adlaire-group") === group &&
+        (item.closest(".adlaire-tabs, .adlaire-tab-workspace") ?? document) ===
+          root
       );
     const currentIndex = tabs.indexOf(tab);
     if (currentIndex < 0) return false;
@@ -946,14 +895,7 @@
     const copyTarget = getTarget(copy);
     const text = copyTarget?.textContent ??
       copy.getAttribute("data-adlaire-copy");
-    if (text && writeClipboardText(text)) {
-      copy.setAttribute("data-adlaire-copied", "true");
-      copy.classList.add("is-selected");
-      window.setTimeout(() => {
-        copy.removeAttribute("data-adlaire-copied");
-        copy.classList.remove("is-selected");
-      }, 2000);
-    }
+    if (text) void writeClipboardText(copy, text);
   }
 
   function removeTarget(remove: Element): void {
@@ -991,7 +933,8 @@
     const group = trigger.getAttribute("data-adlaire-group");
     const tabs = safeScopedQueryAll(root, "[data-adlaire-tab]")
       .filter((tab) =>
-        !group || tab.getAttribute("data-adlaire-group") === group
+        tab.getAttribute("data-adlaire-group") === group &&
+        (tab.closest(".adlaire-tabs") ?? document) === root
       );
 
     tabs.forEach((tab) => {
@@ -1084,7 +1027,8 @@
     const group = trigger.getAttribute("data-adlaire-group");
     const tabs = safeScopedQueryAll(root, "[data-adlaire-workspace-tab]")
       .filter((tab) =>
-        !group || tab.getAttribute("data-adlaire-group") === group
+        tab.getAttribute("data-adlaire-group") === group &&
+        (tab.closest(".adlaire-tab-workspace") ?? document) === root
       );
 
     tabs.forEach((tab) => {
@@ -1125,10 +1069,7 @@
       safeScopedQuery(root, fallbackSelector);
     if (!target) return;
 
-    setBooleanAttribute(trigger, "aria-expanded", expanded);
-    trigger.classList.toggle("is-selected", expanded);
-    setOpenState(target, expanded);
-    setBooleanAttribute(target, "aria-hidden", !expanded);
+    setExpanded(trigger, target, expanded);
   }
 
   function toggleDockPanel(trigger: Element): void {
@@ -1331,12 +1272,14 @@
 
   function tabGroupHasSelected(tab: HTMLElement, attribute: string): boolean {
     const root = tab.closest(".adlaire-tabs, .adlaire-tab-workspace") ??
-      tab.parentElement ?? document;
+      document;
     const group = tab.getAttribute("data-adlaire-group");
     return safeScopedQueryAll(root, hookSelector(attribute))
       .some((item) =>
         item.getAttribute("aria-selected") === "true" &&
-        (!group || item.getAttribute("data-adlaire-group") === group)
+        item.getAttribute("data-adlaire-group") === group &&
+        (item.closest(".adlaire-tabs, .adlaire-tab-workspace") ?? document) ===
+          root
       );
   }
 
@@ -1687,13 +1630,20 @@
     handle: HTMLElement,
     event: PointerEvent,
   ): void {
-    if (event.button !== 0) return;
+    if (
+      event.button !== 0 || !event.isPrimary || isDisabledInteraction(handle)
+    ) return;
     const rect = root.getBoundingClientRect();
     const move = (moveEvent: PointerEvent): void => {
+      if (moveEvent.pointerId !== event.pointerId) return;
       applyResizablePanelSize(root, handle, moveEvent.clientX - rect.left);
     };
     const stop = (stopEvent: PointerEvent): void => {
+      if (stopEvent.pointerId !== event.pointerId) return;
       document.removeEventListener("pointermove", move);
+      document.removeEventListener("pointerup", stop);
+      document.removeEventListener("pointercancel", stop);
+      handle.removeEventListener("lostpointercapture", stop);
       try {
         handle.releasePointerCapture(stopEvent.pointerId);
       } catch {
@@ -1707,8 +1657,9 @@
       return;
     }
     document.addEventListener("pointermove", move);
-    document.addEventListener("pointerup", stop, { once: true });
-    document.addEventListener("pointercancel", stop, { once: true });
+    document.addEventListener("pointerup", stop);
+    document.addEventListener("pointercancel", stop);
+    handle.addEventListener("lostpointercapture", stop);
   }
 
   safeDocumentQueryAll("[data-adlaire-resizable-panel]").forEach((root) => {
@@ -1732,7 +1683,11 @@
     );
     handle.addEventListener(
       "keydown",
-      (event) => resizePanelWithKeyboard(root, handle, event),
+      (event) => {
+        if (!isDisabledInteraction(handle)) {
+          resizePanelWithKeyboard(root, handle, event);
+        }
+      },
     );
     handle.addEventListener(
       "pointerdown",
@@ -1753,6 +1708,7 @@
       numberAttribute(root, "data-adlaire-pane-ratio", 50),
     );
     handle.addEventListener("keydown", (event) => {
+      if (isDisabledInteraction(handle)) return;
       let current = Number(
         root.getAttribute("data-adlaire-pane-ratio") || "50",
       );

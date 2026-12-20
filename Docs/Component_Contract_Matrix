@@ -107,3 +107,7 @@ Contract definitions live in `Docs/Master_Spec`. This matrix records which catal
 - Representative subcontracts define the minimum review granularity for a component family.
 - New component families require a matrix row, a catalog or specification owner, and check coverage.
 - High-risk synchronized families should be added to `TypeScript/UI/component-contracts.ts` when their catalog, CSS, generated output, JavaScript hook, sample, and check coverage must move together.
+
+## 操作の検証範囲
+
+`TypeScript/UI/interaction-contracts.ts` の宣言とサンプルのフックは通常検査で照合する。実際の状態遷移は `TypeScript/Tests/browser.ts` に記載した操作を対象とする。宣言数から実ブラウザで検証した操作数を推定しない。

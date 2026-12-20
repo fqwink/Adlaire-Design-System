@@ -113,3 +113,13 @@ Samples remain sample-support material.
 `Samples/sample-current.png` is the Visual Baseline reference screenshot.
 Reference screenshot changes require the related source or contract change in the same review unit.
 The checked Visual Baseline hash, byte size, Visual Baseline dimensions, and Visual Baseline capture procedure stay in `Tools/check/adlaire-design-contracts.json`.
+
+## After editing TypeScript sources
+
+Run these commands from the repository root. Review the CSS, JavaScript and JSON hash changes written by the first command. Deno runs in a pinned image on local Docker. See the [sample guide](../Samples/README.md) for browser requirements and coverage.
+
+```sh
+sh Tools/check/generate.sh
+sh Tools/check/check-adlaire-design.sh
+sh Tools/check/check-browser.sh
+```

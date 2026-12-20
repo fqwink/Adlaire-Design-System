@@ -47,3 +47,7 @@ The icon set contains exactly 1520 SVG files. The file system is the implementat
 | Change unit | Specification, catalog, SVG files, and check updates are reviewed together. |
 
 Samples can demonstrate icon usage and link to the official 1520 SVG icons, but Samples are not the source of truth.
+
+## 同じ図柄を持つ公開名
+
+内容がバイト単位で一致する SVG は、既存の公開名を維持し、`assetInventory.sharedIconFiles` にグループ単位で記録する。通常検査ではファイルの追加、削除、図柄の変更によってグループが変わると停止する。変更時は公開名ごとの用途と互換性を確認してから一覧を更新する。

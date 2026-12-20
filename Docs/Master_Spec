@@ -167,9 +167,9 @@ UI JavaScript is generated from Deno TypeScript and kept responsibility-based.
 
 The Generated JavaScript pair contract requires each generated JavaScript output to keep its Deno TypeScript source, generated output path, generated file header, `Docs/Master_Spec`, `Docs/Document_Index`, `Docs/Component_Contract_Matrix`, and `README.md` synchronized as a single review unit.
 
-The Generated JavaScript integrity contract records generated JavaScript byte sizes and SHA-256 hashes in both `Tools/check/adlaire-design-contracts.json` and `TypeScript/JavaScript/manifest.ts`. The Deno-backed generated JavaScript integrity check runs `check-generated-js` through the fixed local Docker Deno path and fails when any generated output header, byte count, or hash drifts.
+The Generated JavaScript integrity contract のバイト数と SHA-256 は `Tools/check/adlaire-design-contracts.json` に集約し、`TypeScript/JavaScript/manifest.ts` が読み込む。Deno-backed generated JavaScript integrity check では `check-generated-js` が先頭行、サイズ、ハッシュ、正本と生成物の `parityTerms` を確認し、`TypeScript/JavaScript/generate.ts check-js` が再生成結果と配布ファイルを照合する。
 
-検査シェルは `javaScriptSourceHashes` に記録した各正本と Editor の全モジュールの SHA-256 を実ファイルと照合する。正本を変更した場合は、該当する生成物への反映内容を確認してから正本のハッシュを更新する。生成物が変わった場合は JSON と TypeScript のバイト数・ハッシュも同時に更新する。`check-generated-js` は各組の `parityTerms` を双方で確認する。この検査だけでは再生成結果の一致や動作の同一性までは保証できない。
+検査シェルは `javaScriptSourceHashes` と共通の `TypeScript/UI/dom.ts` を含む正本を照合する。変更時は `sh Tools/check/generate.sh` で CSS、JavaScript、検査用の値を再生成し、差分と通常検査を確認する。生成処理は固定版 Deno の内部キャッシュ形式とコンテナ内の `/workspace` に依存する。Deno 更新時はキャッシュの配置、出力構文、配布版の動作を再検証する。
 
 検査シェルは `TypeScript/Tests/` の全 `*.test.ts` と `denoValidation.testTargets` を照合し、未登録・重複・実体のない登録を Docker 起動前に拒否する。共通の比較処理は `TypeScript/Tests/assertions.ts` に置き、オブジェクトのキー順は無視し、配列の順序は保持する。
 

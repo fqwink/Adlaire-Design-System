@@ -107,7 +107,7 @@ The Documentation structure contract keeps `README.md` as the compact language g
 
 The Generated JavaScript pair contract keeps each Deno TypeScript source, generated JavaScript file, generated file header, and documentation row synchronized. Detailed definitions remain in `Docs/Master_Spec`; this index records the checked pair locations.
 
-The Generated JavaScript integrity contract は `TypeScript/JavaScript/manifest.ts` と `TypeScript/JavaScript/index.ts` で管理する。`check-generated-js` は TypeScript 側の定義に従い、生成物の先頭行・バイト数・SHA-256 と、正本と生成物の双方に必要な語句を確認する。`Tools/check/adlaire-design-contracts.json` との定義の一致は単体テストで、正本のハッシュは検査シェルで確認する。
+The Generated JavaScript integrity contract のバイト数と SHA-256 は `Tools/check/adlaire-design-contracts.json` に集約し、`TypeScript/JavaScript/manifest.ts` が読み込む。Deno-backed generated JavaScript integrity check では `check-generated-js` が先頭行、サイズ、ハッシュ、正本と生成物の `parityTerms` を確認し、`TypeScript/JavaScript/generate.ts check-js` が再生成結果と配布ファイルを照合する。
 
 ## Assets and Samples
 
@@ -157,3 +157,9 @@ The manifest records:
 | Layout System v2 | Meaningful layout contracts are documented in `Docs/Master_Spec`, listed in `Docs/Generic_Component_Catalog`, implemented in `TypeScript/CSS/rules-grid.ts` and `TypeScript/CSS/rules-layout.ts`, and generated to `UI/grid.css` and `UI/layout.css`. |
 | Interaction readiness | Dialog, drawer, popover, toast, progress, skeleton, data state, bulk feedback, stepper, and filter builder classes remain catalog-listed and check-covered. |
 | Advanced Input and Design-System UI | Keyboard tabs, combobox, multi-select, segmented control, radio card group, switch group, range input, token add/remove, dirty/touched validation, date picker, tree view, data grid, pagination, saved views, column visibility, selection counters, property inspector, token swatch, component preview, and bottom sheet classes are catalog-listed, generated from TypeScript source, sample-covered, and check-covered. |
+
+## 生成と動作確認の入口
+
+- `Tools/check/generate.sh` は TypeScript 正本から配布物とハッシュを更新する。
+- `Tools/check/check-assets.sh` は通常検査の一部として SVG とブランド資産を検査する。
+- `Tools/check/check-browser.sh` は `TypeScript/Tests/browser.ts` を一時ページで実行する。検査範囲は `Samples/README.md` を参照。

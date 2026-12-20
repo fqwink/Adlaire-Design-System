@@ -1,5 +1,8 @@
 /* Adlaire-Design motion tokens */
 :root {
+  --adlaire-motion-duration-interaction: 150ms;
+  --adlaire-motion-duration-button: 200ms;
+  --adlaire-motion-duration-effect: 300ms;
   --adlaire-motion-duration-fast: 120ms;
   --adlaire-motion-duration-base: 180ms;
   --adlaire-motion-duration-slow: 260ms;
@@ -11,6 +14,9 @@
 
 @media (prefers-reduced-motion: reduce) {
   :root {
+    --adlaire-motion-duration-interaction: 1ms;
+    --adlaire-motion-duration-button: 1ms;
+    --adlaire-motion-duration-effect: 1ms;
     --adlaire-motion-duration-fast: 1ms;
     --adlaire-motion-duration-base: 1ms;
     --adlaire-motion-duration-slow: 1ms;

@@ -3,7 +3,6 @@ set -eu
 
 TOOL_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 ROOT=$(CDPATH= cd -- "$TOOL_DIR/../.." && pwd)
-TMP_DIR="${TMPDIR:-/tmp}/adlaire-design-check.$$"
 CONTRACT_MANIFEST=Tools/check/adlaire-design-contracts.json
 RUN_RELEASE_CHECK=0
 
@@ -19,7 +18,7 @@ case "${1:-}" in
     ;;
 esac
 
-mkdir -p "$TMP_DIR"
+TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/adlaire-design-check.XXXXXXXX")
 trap 'rm -rf "$TMP_DIR"' EXIT HUP INT TERM
 
 fail() {
@@ -76,7 +75,7 @@ require_class_in_doc() {
 
 require_path "$CONTRACT_MANIFEST"
 
-DENO_TYPECHECK_TARGETS=$(ROOT="$ROOT" CONTRACT_MANIFEST="$CONTRACT_MANIFEST" ruby <<'RUBY'
+TMP_DIR="$TMP_DIR" ROOT="$ROOT" CONTRACT_MANIFEST="$CONTRACT_MANIFEST" ruby <<'RUBY'
 require "json"
 require "digest"
 
@@ -122,6 +121,9 @@ format_targets.each do |target|
   abort("[Contract manifest] Deno format target missing path: #{target}") unless File.file?(path) || File.directory?(path)
 end
 targets = deno.fetch("typeCheckTargets")
+entries = Dir.chdir(root) { Dir.glob("TypeScript/{UI,EditorUI}/*.ts") + Dir.glob("TypeScript/*/index.ts") + ["TypeScript/JavaScript/generate.ts", "TypeScript/Tests/browser.ts"] }
+missing_entries = entries - targets
+abort("[Deno type-check target coverage] missing: #{missing_entries.join(", ")}") unless missing_entries.empty?
 abort("[Contract manifest] Deno type-check targets must not be empty.") if targets.empty?
 require_unique_values(targets, "Deno type-check target")
 targets.each do |target|
@@ -266,7 +268,7 @@ typescript_sources = typescript_source_groups.flat_map do |group|
 end
 require_unique_values(typescript_sources, "repositoryInventory TypeScript source")
 source_hashes = manifest.fetch("javaScriptSourceHashes")
-inputs = pairs.map { |pair| pair.fetch("source") } | typescript_sources_by_group.fetch("editor")
+inputs = pairs.map { |pair| pair.fetch("source") } | typescript_sources_by_group.fetch("editor") | ["TypeScript/UI/dom.ts"]
 abort("[JavaScript source integrity] source inventory mismatch") unless source_hashes.keys.sort == inputs.sort
 inputs.each do |path|
   actual = Digest::SHA256.file(File.join(root, path)).hexdigest
@@ -389,54 +391,17 @@ abort("[Visual baseline contract] procedure viewportHeight must match height.") 
 abort("[Visual baseline contract] procedure reviewUnit must mention Reference screenshot changes require.") unless procedure.fetch("reviewUnit").include?("Reference screenshot changes require")
 abort("[Visual baseline contract] procedure evidenceMode must mention local browser visual review.") unless procedure.fetch("evidenceMode").include?("local browser visual review")
 
-puts targets
+%w[typeCheckTargets formatTargets testTargets dockerReference requiredFailureMessage bugFixZeroPrinciple].each do |key|
+  File.open(File.join(ENV.fetch("TMP_DIR"), key), "w") { |file| file.puts deno.fetch(key) }
+end
 RUBY
-)
 
-DENO_FORMAT_TARGETS=$(ROOT="$ROOT" CONTRACT_MANIFEST="$CONTRACT_MANIFEST" ruby <<'RUBY'
-require "json"
-
-root = ENV.fetch("ROOT")
-manifest = JSON.parse(File.read(File.join(root, ENV.fetch("CONTRACT_MANIFEST"))))
-puts manifest.fetch("denoValidation").fetch("formatTargets")
-RUBY
-)
-
-DENO_TEST_TARGETS=$(ROOT="$ROOT" CONTRACT_MANIFEST="$CONTRACT_MANIFEST" ruby <<'RUBY'
-require "json"
-
-root = ENV.fetch("ROOT")
-manifest = JSON.parse(File.read(File.join(root, ENV.fetch("CONTRACT_MANIFEST"))))
-puts manifest.fetch("denoValidation").fetch("testTargets")
-RUBY
-)
-
-DENO_DOCKER_REFERENCE=$(ROOT="$ROOT" CONTRACT_MANIFEST="$CONTRACT_MANIFEST" ruby <<'RUBY'
-require "json"
-
-root = ENV.fetch("ROOT")
-manifest = JSON.parse(File.read(File.join(root, ENV.fetch("CONTRACT_MANIFEST"))))
-puts manifest.fetch("denoValidation").fetch("dockerReference")
-RUBY
-)
-
-DENO_REQUIRED_FAILURE_MESSAGE=$(ROOT="$ROOT" CONTRACT_MANIFEST="$CONTRACT_MANIFEST" ruby <<'RUBY'
-require "json"
-
-root = ENV.fetch("ROOT")
-manifest = JSON.parse(File.read(File.join(root, ENV.fetch("CONTRACT_MANIFEST"))))
-puts manifest.fetch("denoValidation").fetch("requiredFailureMessage")
-RUBY
-)
-
-DENO_BUG_FIX_ZERO_PRINCIPLE=$(ROOT="$ROOT" CONTRACT_MANIFEST="$CONTRACT_MANIFEST" ruby <<'RUBY'
-require "json"
-
-root = ENV.fetch("ROOT")
-manifest = JSON.parse(File.read(File.join(root, ENV.fetch("CONTRACT_MANIFEST"))))
-puts manifest.fetch("denoValidation").fetch("bugFixZeroPrinciple")
-RUBY
-)
+DENO_TYPECHECK_TARGETS=$(cat "$TMP_DIR/typeCheckTargets")
+DENO_FORMAT_TARGETS=$(cat "$TMP_DIR/formatTargets")
+DENO_TEST_TARGETS=$(cat "$TMP_DIR/testTargets")
+DENO_DOCKER_REFERENCE=$(cat "$TMP_DIR/dockerReference")
+DENO_REQUIRED_FAILURE_MESSAGE=$(cat "$TMP_DIR/requiredFailureMessage")
+DENO_BUG_FIX_ZERO_PRINCIPLE=$(cat "$TMP_DIR/bugFixZeroPrinciple")
 
 find "$ROOT" -mindepth 1 -maxdepth 1 \
   ! -name '.git' \
@@ -1642,7 +1607,7 @@ done
 components_ts_hooks="$TMP_DIR/components-ts-hooks.txt"
 components_js_hooks="$TMP_DIR/components-js-hooks.txt"
 components_hook_diff="$TMP_DIR/components-hook-diff.txt"
-grep -E -o 'data-adlaire-[A-Za-z0-9-]+' "$ROOT/TypeScript/UI/components.ts" | sort -u > "$components_ts_hooks"
+grep -h -E -o 'data-adlaire-[A-Za-z0-9-]+' "$ROOT/TypeScript/UI/components.ts" "$ROOT/TypeScript/UI/dom.ts" | sort -u > "$components_ts_hooks"
 grep -E -o 'data-adlaire-[A-Za-z0-9-]+' "$ROOT/UI/components.js" | sort -u > "$components_js_hooks"
 if ! cmp -s "$components_ts_hooks" "$components_js_hooks"; then
   comm -3 "$components_ts_hooks" "$components_js_hooks" > "$components_hook_diff"
@@ -1737,7 +1702,7 @@ fi
 forms_ts_hooks="$TMP_DIR/forms-ts-hooks.txt"
 forms_js_hooks="$TMP_DIR/forms-js-hooks.txt"
 forms_hook_diff="$TMP_DIR/forms-hook-diff.txt"
-grep -E -o 'data-adlaire-[A-Za-z0-9-]+' "$ROOT/TypeScript/UI/forms.ts" | sort -u > "$forms_ts_hooks"
+grep -h -E -o 'data-adlaire-[A-Za-z0-9-]+' "$ROOT/TypeScript/UI/forms.ts" "$ROOT/TypeScript/UI/dom.ts" | sort -u > "$forms_ts_hooks"
 grep -E -o 'data-adlaire-[A-Za-z0-9-]+' "$ROOT/UI/forms.js" | sort -u > "$forms_js_hooks"
 if ! cmp -s "$forms_ts_hooks" "$forms_js_hooks"; then
   comm -3 "$forms_ts_hooks" "$forms_js_hooks" > "$forms_hook_diff"
@@ -1783,7 +1748,7 @@ fi
 content_ts_hooks="$TMP_DIR/content-ts-hooks.txt"
 content_js_hooks="$TMP_DIR/content-js-hooks.txt"
 content_hook_diff="$TMP_DIR/content-hook-diff.txt"
-grep -E -o 'data-adlaire-[A-Za-z0-9-]+' "$ROOT/TypeScript/UI/content.ts" | sort -u > "$content_ts_hooks"
+grep -h -E -o 'data-adlaire-[A-Za-z0-9-]+' "$ROOT/TypeScript/UI/content.ts" "$ROOT/TypeScript/UI/dom.ts" | sort -u > "$content_ts_hooks"
 grep -E -o 'data-adlaire-[A-Za-z0-9-]+' "$ROOT/UI/content.js" | sort -u > "$content_js_hooks"
 if ! cmp -s "$content_ts_hooks" "$content_js_hooks"; then
   comm -3 "$content_ts_hooks" "$content_js_hooks" > "$content_hook_diff"
@@ -1823,7 +1788,7 @@ fi
 wysiwyg_ts_hooks="$TMP_DIR/wysiwyg-ts-hooks.txt"
 wysiwyg_js_hooks="$TMP_DIR/wysiwyg-js-hooks.txt"
 wysiwyg_hook_diff="$TMP_DIR/wysiwyg-hook-diff.txt"
-grep -E -o 'data-adlaire-[A-Za-z0-9-]+' "$ROOT/TypeScript/EditorUI/wysiwyg.ts" | sort -u > "$wysiwyg_ts_hooks"
+grep -h -E -o 'data-adlaire-[A-Za-z0-9-]+' "$ROOT/TypeScript/EditorUI/wysiwyg.ts" "$ROOT/TypeScript/UI/dom.ts" | sort -u > "$wysiwyg_ts_hooks"
 grep -E -o 'data-adlaire-[A-Za-z0-9-]+' "$ROOT/EditorUI/wysiwyg.js" | sort -u > "$wysiwyg_js_hooks"
 if ! cmp -s "$wysiwyg_ts_hooks" "$wysiwyg_js_hooks"; then
   comm -3 "$wysiwyg_ts_hooks" "$wysiwyg_js_hooks" > "$wysiwyg_hook_diff"
@@ -1974,24 +1939,24 @@ for editor_contract in \
   'TypeScript/Editor/types.ts|setReadOnly(readOnly: boolean): void' \
   'TypeScript/Editor/types.ts|checkpoint(label: string): HistoryCheckpoint' \
   'TypeScript/Editor/types.ts|completeSave(state?: Partial<SaveState>): SaveState' \
-  'TypeScript/Editor/types.ts|failSave(error: string): SaveState' \
+  'TypeScript/Editor/types.ts|failSave(error: string, requestId?: number): SaveState' \
   'TypeScript/Editor/types.ts|completePublish(state?: Partial<PublishState>): PublishState' \
-  'TypeScript/Editor/types.ts|failPublish(error: string): PublishState' \
+  'TypeScript/Editor/types.ts|failPublish(error: string, requestId?: number): PublishState' \
   'EditorUI/editor.js|window.AdlaireEditor' \
   'EditorUI/editor.js|function validateDispatchCommand' \
-  'EditorUI/editor.js|validateDispatchCommand(command, this.readOnly, "single")' \
-  'EditorUI/editor.js|validateDispatchCommand(command, this.readOnly, "batch")' \
-  'EditorUI/editor.js|HeadlessEditorController.prototype.getSaveState' \
-  'EditorUI/editor.js|HeadlessEditorController.prototype.getPublishState' \
-  'EditorUI/editor.js|HeadlessEditorController.prototype.getValidationSummary' \
-  'EditorUI/editor.js|HeadlessEditorController.prototype.setReadOnly' \
-  'EditorUI/editor.js|HeadlessEditorController.prototype.checkpoint' \
-  'EditorUI/editor.js|HeadlessEditorController.prototype.completeSave' \
-  'EditorUI/editor.js|HeadlessEditorController.prototype.failSave' \
-  'EditorUI/editor.js|HeadlessEditorController.prototype.completePublish' \
-  'EditorUI/editor.js|HeadlessEditorController.prototype.failPublish' \
-  'EditorUI/editor.js|History.prototype.clear' \
-  'EditorUI/editor.js|failValidation' \
+  'EditorUI/editor.js|validateDispatchCommand(command, this.#readOnly, "single")' \
+  'EditorUI/editor.js|validateDispatchCommand(command, this.#readOnly, "batch")' \
+  'EditorUI/editor.js|getSaveState' \
+  'EditorUI/editor.js|getPublishState' \
+  'EditorUI/editor.js|getValidationSummary' \
+  'EditorUI/editor.js|setReadOnly' \
+  'EditorUI/editor.js|checkpoint' \
+  'EditorUI/editor.js|completeSave' \
+  'EditorUI/editor.js|failSave' \
+  'EditorUI/editor.js|completePublish' \
+  'EditorUI/editor.js|failPublish' \
+  'EditorUI/editor.js|clear()' \
+  'EditorUI/editor.js|#fail(' \
   'EditorUI/editor.js|documentCommandHandlers' \
   'EditorUI/editor.js|function childBoundaryError' \
   'EditorUI/editor.js|function insertChildBlock' \
@@ -2032,7 +1997,7 @@ if grep -n -F 'children: insertAt(target.children || []' "$ROOT/EditorUI/editor.
   fail "Editor runtime" "Generated nested block insertion must use insertChildBlock."
 fi
 
-editor_js_child_boundary_count=$(grep -c -F 'var parentTool = registry && registry.get(parent.type);' "$ROOT/EditorUI/editor.js" 2>/dev/null || printf '%s' 0)
+editor_js_child_boundary_count=$(grep -c -F 'const parentTool = registry?.get(parent.type);' "$ROOT/EditorUI/editor.js" 2>/dev/null || printf '%s' 0)
 if [ "$editor_js_child_boundary_count" != "1" ]; then
   fail "Editor runtime" "Generated nested child boundary checks must stay centralized in childBoundaryError."
 fi
@@ -3456,7 +3421,7 @@ minimum_interaction_contracts = manifest.fetch("contractCoverage").fetch("minimu
 abort("[UI interaction contract metadata] UI_INTERACTION_CONTRACTS below manifest minimum: #{contract_blocks.length}") if contract_blocks.length < minimum_interaction_contracts
 
 allowed_surfaces = %w[components forms content wysiwyg]
-allowed_events = %w[click input change keydown]
+allowed_events = %w[click input change keydown pointerdown]
 generated_javascript_pairs = manifest.fetch("generatedJavaScriptPairs")
 generated_pair_keys = generated_javascript_pairs.map { |pair| [pair.fetch("source"), pair.fetch("generated")] }
 expected_interaction_pair_keys = generated_pair_keys.reject { |_source, generated| generated == "EditorUI/editor.js" }
@@ -3569,6 +3534,8 @@ def repository_paths_for_sample_hrefs(root, sample_dir, hrefs, label)
   end
 end
 
+images = html.scan(/<img\b[^>]*?\ssrc=["']([^"']+)["']/i).flatten
+repository_paths_for_sample_hrefs(root, sample_dir, images, "image")
 expected_styles = sample_load_order.fetch("stylesheets")
 expected_scripts = sample_load_order.fetch("scripts")
 
@@ -3613,10 +3580,10 @@ public_surface_markers = {
     'safeScopedQueryAll(document, "[data-adlaire-wysiwyg-toggle][aria-expanded]")',
   ],
   "EditorUI/editor.js" => [
-    "window.AdlaireEditor = {",
-    "HeadlessEditorController: HeadlessEditorController",
-    "createEditor: function (config)",
-    "validateDocumentAsync: validateDocumentAsync",
+    "browserGlobal.window.AdlaireEditor = AdlaireEditor",
+    "class HeadlessEditorController",
+    "function createEditor(" ,
+    "async function validateDocumentAsync(",
   ],
 }
 
@@ -3651,7 +3618,10 @@ abort("[Sample accessibility contract] Samples/design/index.html duplicate ids: 
 
 id_lookup = {}
 ids.each { |id| id_lookup[id] = true }
-%w[aria-controls aria-labelledby aria-describedby].each do |attribute|
+links = html.scan(/\shref=["']#([^"']+)["']/).flatten
+missing_links = links.uniq - ids
+abort("[Sample navigation] missing anchors: #{missing_links.join(", ")}") unless missing_links.empty?
+%w[aria-controls aria-labelledby aria-describedby aria-owns aria-activedescendant].each do |attribute|
   missing = html.scan(/\b#{attribute}="([^"]+)"/).flatten.flat_map { |value| value.split(/\s+/) }.reject { |id| id_lookup[id] }.uniq
   abort("[Sample accessibility contract] Samples/design/index.html #{attribute} missing referenced ids: #{missing.join(", ")}") unless missing.empty?
 end
@@ -3896,86 +3866,9 @@ abort("[Token family usage discipline] generated UI CSS missing token families: 
 RUBY
 fi
 
-ROOT="$ROOT" CONTRACT_MANIFEST="$CONTRACT_MANIFEST" ruby <<'RUBY'
-require "json"
-
-root = ENV.fetch("ROOT")
-manifest = JSON.parse(File.read(File.join(root, ENV.fetch("CONTRACT_MANIFEST"))))
-asset_inventory = manifest.fetch("assetInventory")
-
-icon_pattern = Regexp.new(asset_inventory.fetch("iconFilePattern"))
-icons = Dir.glob(File.join(root, "Icons", "adlaire-icon-*.svg")).sort
-expected_icon_count = asset_inventory.fetch("iconCount")
-abort("[Icon inventory] Icons/ must contain exactly #{expected_icon_count} official SVG icons. Found: #{icons.length}") unless icons.length == expected_icon_count
-
-unexpected_icons = Dir.glob(File.join(root, "Icons", "*")).reject do |path|
-  name = File.basename(path)
-  File.directory?(path) || name == ".gitkeep" || name.match?(icon_pattern)
-end
-abort("[Icon inventory] Icons/ contains unexpected files: #{unexpected_icons.map { |path| path.delete_prefix(root + File::SEPARATOR) }.join(", ")}") unless unexpected_icons.empty?
-
-invalid_icons = icons.map { |path| File.basename(path) }.reject { |name| name.match?(icon_pattern) }
-abort("[Icon inventory] icon filename must use an approved category: #{invalid_icons.join(", ")}") unless invalid_icons.empty?
-
-asset_inventory.fetch("requiredBrandAssets").each do |asset|
-  abort("[Brand asset inventory] missing required brand asset: #{asset}") unless File.file?(File.join(root, asset))
-end
-
-brand_support_files = asset_inventory.fetch("brandSupportFiles")
-brand_pattern = Regexp.new(asset_inventory.fetch("brandFilePattern"))
-unexpected_brand_files = Dir.glob(File.join(root, "Brand", "*")).reject do |path|
-  name = File.basename(path)
-  File.directory?(path) || brand_support_files.include?(name) || name.match?(brand_pattern)
-end
-abort("[Brand asset inventory] brand asset has an unsupported name or extension: #{unexpected_brand_files.map { |path| File.basename(path) }.join(", ")}") unless unexpected_brand_files.empty?
-RUBY
+. "$TOOL_DIR/check-assets.sh"
 
 require_path "Samples/sample-current.png"
-
-ROOT="$ROOT" CONTRACT_MANIFEST="$CONTRACT_MANIFEST" DENO_TYPECHECK_TARGETS="$DENO_TYPECHECK_TARGETS" ruby <<'RUBY'
-require "json"
-
-root = ENV.fetch("ROOT")
-deno_targets = ENV.fetch("DENO_TYPECHECK_TARGETS").split
-manifest = JSON.parse(File.read(File.join(root, ENV.fetch("CONTRACT_MANIFEST"))))
-expected_targets = manifest.fetch("denoValidation").fetch("typeCheckTargets")
-
-counts = Hash.new(0)
-deno_targets.each { |target| counts[target] += 1 }
-duplicates = counts.select { |_target, count| count > 1 }.keys
-missing = expected_targets - deno_targets
-extra = deno_targets - expected_targets
-missing_files = deno_targets.reject { |target| File.file?(File.join(root, target)) }
-
-abort("[Deno type-check target coverage] duplicate targets: #{duplicates.join(", ")}") unless duplicates.empty?
-abort("[Deno type-check target coverage] missing targets: #{missing.join(", ")}") unless missing.empty?
-abort("[Deno type-check target coverage] unexpected targets: #{extra.join(", ")}") unless extra.empty?
-abort("[Deno type-check target coverage] targets missing files: #{missing_files.join(", ")}") unless missing_files.empty?
-RUBY
-
-ROOT="$ROOT" CONTRACT_MANIFEST="$CONTRACT_MANIFEST" DENO_FORMAT_TARGETS="$DENO_FORMAT_TARGETS" ruby <<'RUBY'
-require "json"
-
-root = ENV.fetch("ROOT")
-deno_targets = ENV.fetch("DENO_FORMAT_TARGETS").split
-manifest = JSON.parse(File.read(File.join(root, ENV.fetch("CONTRACT_MANIFEST"))))
-expected_targets = manifest.fetch("denoValidation").fetch("formatTargets")
-
-counts = Hash.new(0)
-deno_targets.each { |target| counts[target] += 1 }
-duplicates = counts.select { |_target, count| count > 1 }.keys
-missing = expected_targets - deno_targets
-extra = deno_targets - expected_targets
-missing_paths = deno_targets.reject do |target|
-  path = File.join(root, target)
-  File.file?(path) || File.directory?(path)
-end
-
-abort("[Deno format target coverage] duplicate targets: #{duplicates.join(", ")}") unless duplicates.empty?
-abort("[Deno format target coverage] missing targets: #{missing.join(", ")}") unless missing.empty?
-abort("[Deno format target coverage] unexpected targets: #{extra.join(", ")}") unless extra.empty?
-abort("[Deno format target coverage] targets missing paths: #{missing_paths.join(", ")}") unless missing_paths.empty?
-RUBY
 
 ROOT="$ROOT" CONTRACT_MANIFEST="$CONTRACT_MANIFEST" ruby <<'RUBY'
 require "json"
@@ -4005,27 +3898,19 @@ fi
 DOCKER_BIN_DIR=$(dirname "$DOCKER_BIN")
 DOCKER_PATH="$DOCKER_BIN_DIR:$PATH"
 
-run_deno_docker() {
-  PATH="$DOCKER_PATH" "$DOCKER_BIN" run --rm --network none -v "$ROOT:/workspace:ro" -w /workspace "$DENO_DOCKER_REFERENCE" deno "$@"
-}
-
-if ! run_deno_docker --version >&2; then
-  fail "Deno validation" "$DENO_REQUIRED_FAILURE_MESSAGE"
-fi
-if ! run_deno_docker fmt --check $DENO_FORMAT_TARGETS; then
-  fail "Deno validation" "local Docker Deno format check failed; $DENO_BUG_FIX_ZERO_PRINCIPLE"
-fi
-if ! run_deno_docker check --no-npm $DENO_TYPECHECK_TARGETS; then
-  fail "Deno validation" "local Docker Deno type check failed; $DENO_BUG_FIX_ZERO_PRINCIPLE"
-fi
-if ! run_deno_docker run --allow-read TypeScript/CSS/index.ts check-generated-css; then
-  fail "Deno validation" "local Docker Deno generated CSS parity check failed; $DENO_BUG_FIX_ZERO_PRINCIPLE"
-fi
-if ! run_deno_docker run --allow-read TypeScript/JavaScript/index.ts check-generated-js; then
-  fail "Deno validation" "local Docker Deno generated JavaScript integrity check failed; $DENO_BUG_FIX_ZERO_PRINCIPLE"
-fi
-if ! run_deno_docker test --no-npm --allow-read $DENO_TEST_TARGETS; then
-  fail "Deno validation" "local Docker Deno unit test execution failed; $DENO_BUG_FIX_ZERO_PRINCIPLE"
+# The single offline container shares the compiler cache across checks.
+if ! PATH="$DOCKER_PATH" "$DOCKER_BIN" run --rm --network none -v "$ROOT:/workspace:ro" -w /workspace \
+  -e DENO_FORMAT_TARGETS="$DENO_FORMAT_TARGETS" -e DENO_TYPECHECK_TARGETS="$DENO_TYPECHECK_TARGETS" \
+  -e DENO_TEST_TARGETS="$DENO_TEST_TARGETS" --entrypoint sh "$DENO_DOCKER_REFERENCE" -ec '
+    deno --version
+    deno fmt --check $DENO_FORMAT_TARGETS
+    deno check --no-npm $DENO_TYPECHECK_TARGETS
+    deno run --allow-read TypeScript/CSS/index.ts check-generated-css
+    deno run --allow-read TypeScript/JavaScript/index.ts check-generated-js
+    deno run --no-npm --allow-read --allow-run=deno TypeScript/JavaScript/generate.ts check-js
+    deno test --no-npm --allow-read $DENO_TEST_TARGETS
+  '; then
+  fail "Deno validation" "$DENO_REQUIRED_FAILURE_MESSAGE $DENO_BUG_FIX_ZERO_PRINCIPLE"
 fi
 
 if [ "$RUN_RELEASE_CHECK" -eq 1 ]; then

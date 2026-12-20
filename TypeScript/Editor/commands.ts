@@ -5,6 +5,7 @@ import {
   collectBlockIds,
   findBlock,
   findBlockLocation,
+  flattenBlocks,
   normalizeBlock,
   type ToolRegistry,
 } from "./document.ts";
@@ -71,7 +72,9 @@ export function applyCommand(
       editorError("command.invalid", "Command must be valid."),
     );
   }
-  const handler = documentCommandHandlers[command.type];
+  const handler = Object.hasOwn(documentCommandHandlers, command.type)
+    ? documentCommandHandlers[command.type]
+    : undefined;
   return handler ? handler(document, command, registry) : failed(
     document,
     editorError("command.unknown", `Unknown command '${command.type}'.`),
@@ -98,15 +101,19 @@ export function insertBlock(
   const block = registry
     ? normalizeBlock(payload.block, registry)
     : cloneJson(payload.block);
-  if (collectBlockIds(document.blocks).has(block.id)) {
-    return failed(
-      document,
-      editorError(
-        "block.id.duplicate",
-        `Block id '${block.id}' already exists.`,
-        block.id,
-      ),
-    );
+  const ids = collectBlockIds(document.blocks);
+  for (const child of flattenBlocks({ ...document, blocks: [block] })) {
+    if (ids.has(child.id)) {
+      return failed(
+        document,
+        editorError(
+          "block.id.duplicate",
+          "Duplicate block id: " + child.id,
+          child.id,
+        ),
+      );
+    }
+    ids.add(child.id);
   }
   if (payload.parentBlockId) {
     const parent = findBlock(document, payload.parentBlockId);
@@ -329,6 +336,16 @@ export function splitBlock(
       ),
     );
   }
+  if (location.block.children?.length) {
+    return failed(
+      document,
+      editorError(
+        "block.split.children",
+        "Move child blocks before splitting their parent.",
+        location.block.id,
+      ),
+    );
+  }
   const newId = `${location.block.id}-split`;
   if (collectBlockIds(document.blocks).has(newId)) {
     return failed(
@@ -397,6 +414,16 @@ export function mergeBlock(
     return failed(
       document,
       editorError("block.notFound", "Merge source or target was not found."),
+    );
+  }
+  if (source.children?.length) {
+    return failed(
+      document,
+      editorError(
+        "block.merge.children",
+        "Move child blocks before merging their parent.",
+        source.id,
+      ),
     );
   }
   if (source.type === "unsupported" || target.type === "unsupported") {

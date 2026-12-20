@@ -17,7 +17,7 @@ export class History {
   #limit: number;
 
   constructor(limit = 100) {
-    this.#limit = Math.max(1, limit);
+    this.#limit = Number.isSafeInteger(limit) ? Math.max(1, limit) : 100;
   }
 
   get canUndo(): boolean {
@@ -70,7 +70,7 @@ function cloneSnapshot(snapshot: HistorySnapshot): HistorySnapshot {
   return {
     before: cloneState(snapshot.before),
     after: cloneState(snapshot.after),
-    commands: [...snapshot.commands],
+    commands: structuredClone(snapshot.commands),
   };
 }
 

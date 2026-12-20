@@ -56,11 +56,15 @@ export async function verifyGeneratedJavaScriptTarget(
     readFile(target.source),
     readFile(target.generated),
   ]);
+  const entry = decoder.decode(source);
+  const sourceText = entry.includes('/dom.ts"')
+    ? entry + "\n" + decoder.decode(await readFile("TypeScript/UI/dom.ts"))
+    : entry;
   const failures: GeneratedJavaScriptIntegrityFailure[] = [];
   const generated = decoder.decode(bytes);
   const header = generated.split("\n", 1)[0] ?? "";
   for (
-    const [path, text] of [[target.source, decoder.decode(source)], [
+    const [path, text] of [[target.source, sourceText], [
       target.generated,
       generated,
     ]] as const
