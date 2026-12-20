@@ -75,3 +75,7 @@ The current repository name is `Adlaire-Design`. The formal system name is `Adla
 | Change unit | Specification, catalog, implementation, and check updates are reviewed together. |
 
 Samples can demonstrate WYSIWYG Editor UI, but Samples are not the source of truth.
+
+## 操作と表示の同期
+
+モードを保持する親と操作用ボタンを区別し、最も近い操作対象を優先する。入力欄・編集領域での文字操作と変換中のキーは本文の移動に使わない。モバイルシートの候補は上下キー、Home、End で移動し、無効・非表示の項目を飛ばす。Escape は内側の候補やパネルから閉じる。読み取り専用、ロック、処理中は編集操作を抑止する。既に開いているパネルの Escape による終了は可能。見た目を切り替える側は `aria-readonly`、`aria-busy` と本体の編集可否を同期する。

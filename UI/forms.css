@@ -24,7 +24,7 @@
 
 .adlaire-form-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
   gap: 12px;
 }
 
@@ -309,10 +309,21 @@ select.form-control {
 }
 
 .adlaire-date-range {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   align-items: center;
+}
+
+.adlaire-date-range > .adlaire-date-input {
+  flex: 1 1 170px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.adlaire-date-range > .adlaire-date-input input {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .adlaire-combobox,
@@ -587,7 +598,14 @@ select.form-control {
   gap: 10px;
 }
 
+.adlaire-dropzone input[type="file"] {
+  width: 100%;
+  min-width: 0;
+}
+
 .adlaire-dropzone {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
   padding: 24px;
   background-color: var(--adlaire-surface-soft);
   border: 2px dashed var(--adlaire-surface-border);
@@ -823,10 +841,16 @@ select.form-control {
 .adlaire-filter-rule {
   display: grid;
   gap: 10px;
+  min-width: 0;
+}
+
+.adlaire-filter-builder > * {
+  min-width: 0;
+  max-width: 100%;
 }
 
 .adlaire-filter-rule {
-  grid-template-columns: minmax(140px, 1fr) minmax(120px, 0.8fr) minmax(160px, 1fr) auto;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
   align-items: end;
   padding: 12px;
   background-color: var(--adlaire-surface-card);
@@ -835,7 +859,11 @@ select.form-control {
 }
 
 @media (max-width: 480px) {
-  .adlaire-date-range,
+  .adlaire-date-range {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .adlaire-settings-row,
   .adlaire-filter-rule {
     grid-template-columns: 1fr;

@@ -63,6 +63,7 @@ const copyRequests = new WeakMap();
 async function writeClipboardText(copy, text, status = null) {
   const token = Symbol();
   copyRequests.set(copy, token);
+  if (status) copyRequests.set(status, token);
   copy.removeAttribute("data-adlaire-copied");
   copy.classList.remove("is-selected");
   if (status) status.textContent = "";
@@ -70,7 +71,7 @@ async function writeClipboardText(copy, text, status = null) {
     const clipboard = navigator.clipboard;
     await clipboard.writeText(text);
   } catch  {
-    if (status && copyRequests.get(copy) === token) {
+    if (status && copyRequests.get(status) === token && copyRequests.get(copy) === token) {
       status.textContent = "Copy unavailable";
     }
     return;
@@ -78,12 +79,14 @@ async function writeClipboardText(copy, text, status = null) {
   if (copyRequests.get(copy) !== token) return;
   copy.setAttribute("data-adlaire-copied", "true");
   copy.classList.add("is-selected");
-  if (status) status.textContent = "Copied";
-  window.setTimeout(()=>{
+  if (status && copyRequests.get(status) === token) {
+    status.textContent = "Copied";
+  }
+  globalThis.setTimeout(()=>{
     if (copyRequests.get(copy) !== token) return;
     copy.removeAttribute("data-adlaire-copied");
     copy.classList.remove("is-selected");
-    if (status?.textContent === "Copied") status.textContent = "";
+    if (status?.textContent === "Copied" && copyRequests.get(status) === token) status.textContent = "";
   }, 2000);
 }
 (()=>{
@@ -113,15 +116,36 @@ async function writeClipboardText(copy, text, status = null) {
     return null;
   }
   function cellText(row, index) {
-    const cell = row.children[index];
-    return cell?.textContent?.trim() ?? "";
+    let column = 0;
+    for (const cell of Array.from(row.cells)){
+      column += cell.colSpan;
+      if (column > index) return cell.textContent?.trim() ?? "";
+    }
+    return "";
+  }
+  function columnIndex(header) {
+    let index = 0;
+    for(let cell = header.previousElementSibling; cell; cell = cell.previousElementSibling){
+      index += cell instanceof HTMLTableCellElement ? cell.colSpan : 1;
+    }
+    return index;
+  }
+  function sortValue(text, type) {
+    if (type === "number") {
+      return /^[+-]?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/.test(text) ? Number(text.replaceAll(",", "")) : NaN;
+    }
+    if (type === "date") {
+      const time = Date.parse(text);
+      return /^\d{4}-\d\d-\d\d$/.test(text) && Number.isFinite(time) && new Date(time).toISOString().startsWith(text) ? time : NaN;
+    }
+    return text;
   }
   function compareRows(index, direction, type) {
     const cache = new Map();
     function key(row) {
       if (cache.has(row)) return cache.get(row);
       const text = cellText(row, index);
-      const raw = type === "number" ? Number(text.replace(/,/g, "")) : type === "date" ? Date.parse(text) : text;
+      const raw = sortValue(text, type);
       const value = !text || typeof raw === "number" && !Number.isFinite(raw) ? null : raw;
       cache.set(row, value);
       return value;
@@ -136,7 +160,7 @@ async function writeClipboardText(copy, text, status = null) {
     };
   }
   function sortBodies(table, headers, active, multi) {
-    const keys = headers.filter((h)=>h === active || multi && h.hasAttribute("aria-sort") && h.hasAttribute("data-adlaire-sort-order")).sort((a, b)=>Number(a.getAttribute("data-adlaire-sort-order")) - Number(b.getAttribute("data-adlaire-sort-order"))).map((h)=>compareRows(headers.indexOf(h), h.getAttribute("aria-sort") === "descending" ? "desc" : "asc", h.getAttribute("data-adlaire-sort") ?? h.querySelector("[data-adlaire-sort]")?.getAttribute("data-adlaire-sort") ?? "text"));
+    const keys = headers.filter((h)=>h === active || multi && h.matches("[aria-sort=ascending], [aria-sort=descending]") && (h.hasAttribute("data-adlaire-sort") || h.querySelector("[data-adlaire-sort]")) && h.hasAttribute("data-adlaire-sort-order")).sort((a, b)=>Number(a.getAttribute("data-adlaire-sort-order")) - Number(b.getAttribute("data-adlaire-sort-order"))).map((h)=>compareRows(columnIndex(h), h.getAttribute("aria-sort") === "descending" ? "desc" : "asc", h.getAttribute("data-adlaire-sort") ?? h.querySelector("[data-adlaire-sort]")?.getAttribute("data-adlaire-sort") ?? "text"));
     for (const body of Array.from(table.tBodies)){
       const rows = Array.from(body.rows).sort((a, b)=>{
         for (const compare of keys){
@@ -168,6 +192,30 @@ async function writeClipboardText(copy, text, status = null) {
     handleEveryContentClick(eventSourceElement(event));
   });
   document.addEventListener("keydown", (event)=>{
+    if (event.defaultPrevented || event.isComposing) return;
+    const origin = eventSourceElement(event);
+    if (origin instanceof HTMLElement && [
+      "ArrowUp",
+      "ArrowDown",
+      "Home",
+      "End"
+    ].includes(event.key)) {
+      const code = origin.hasAttribute("data-adlaire-code-line");
+      const group = origin.closest(code ? ".adlaire-git-code-view" : "[data-adlaire-toc], .adlaire-toc, .legal-toc");
+      const items = safeScopedQueryAll(group, code ? "[data-adlaire-code-line]" : "[data-adlaire-toc-link], .legal-toc-link").filter((el)=>!isDisabledInteraction(el));
+      const index = items.indexOf(origin);
+      if (index >= 0) {
+        event.preventDefault();
+        const next = items[event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 : (items.length + index + (event.key === "ArrowUp" ? -1 : 1)) % items.length];
+        if (code) {
+          selectCodeLine(next);
+        } else {
+          selectTocLink(next);
+          next.focus();
+        }
+        return;
+      }
+    }
     if (event.key !== "Enter" && event.key !== " ") return;
     const source = eventSourceElement(event);
     if (source && isNativeInteractive(source)) return;
@@ -178,13 +226,22 @@ async function writeClipboardText(copy, text, status = null) {
     event.preventDefault();
     trigger.click();
   });
+  // Reject ambiguous layouts before changing either row order or the ARIA state.
+  function sortableLayout(table) {
+    if ((table.tHead?.rows.length ?? 0) > 1) return false;
+    for (const row of Array.from(table.rows)){
+      if (row.closest("table") !== table) continue;
+      if (row.matches(".adlaire-data-grid-detail-row") || Array.from(row.cells).some((cell)=>cell.rowSpan !== 1)) return false;
+    }
+    return true;
+  }
   function sortTable(header) {
     const columnHeader = header.closest("th") ?? header;
     const table = columnHeader.closest("table");
     const body = table?.tBodies[0] ?? null;
-    if (!table || !body || !columnHeader.parentElement) return;
+    if (!table || !body || !columnHeader.parentElement || !sortableLayout(table) || isDisabledInteraction(header)) return;
     const headers = Array.from(columnHeader.parentElement.children);
-    const index = headers.indexOf(columnHeader);
+    const index = columnIndex(columnHeader);
     const direction = columnHeader.getAttribute("aria-sort") === "ascending" ? "desc" : "asc";
     const type = header.getAttribute("data-adlaire-sort") ?? columnHeader.getAttribute("data-adlaire-sort") ?? "text";
     const multiSort = table.getAttribute("data-adlaire-sort-multi") === "true";
@@ -220,12 +277,17 @@ async function writeClipboardText(copy, text, status = null) {
     return headers.filter((item)=>item.hasAttribute("data-adlaire-sort-order")).length + 1;
   }
   function initializeSortState() {
+    const initialized = new Set();
     safeDocumentQueryAll("th[aria-sort], [data-adlaire-sort][aria-sort]").forEach((sortTarget)=>{
       const columnHeader = sortTarget.closest("th") ?? sortTarget;
       const table = columnHeader.closest("table");
       if (!(table instanceof HTMLTableElement) || !columnHeader.parentElement) return;
+      if (!sortableLayout(table) || initialized.has(columnHeader) || !columnHeader.matches("[aria-sort=ascending], [aria-sort=descending]") || !columnHeader.hasAttribute("data-adlaire-sort") && !columnHeader.querySelector("[data-adlaire-sort]")) return;
+      if (table.getAttribute("data-adlaire-sort-multi") !== "true" && initialized.has(table)) return;
+      initialized.add(table);
+      initialized.add(columnHeader);
       const headers = Array.from(columnHeader.parentElement.children);
-      const index = headers.indexOf(columnHeader);
+      const index = columnIndex(columnHeader);
       if (index < 0) return;
       const direction = columnHeader.getAttribute("aria-sort") === "descending" ? "desc" : "asc";
       const type = columnHeader.querySelector("[data-adlaire-sort]")?.getAttribute("data-adlaire-sort") ?? sortTarget.getAttribute("data-adlaire-sort") ?? columnHeader.getAttribute("data-adlaire-sort") ?? "text";
@@ -256,7 +318,7 @@ async function writeClipboardText(copy, text, status = null) {
     }
     if (!status.hasAttribute("role")) status.setAttribute("role", "status");
   }
-  function selectCodeLine(line) {
+  function selectCodeLine(line, focus = true) {
     const viewer = line.closest(".adlaire-git-code-view");
     if (!viewer) return;
     safeScopedQueryAll(viewer, "[data-adlaire-code-line], .adlaire-git-line-highlight").forEach((item)=>{
@@ -268,7 +330,7 @@ async function writeClipboardText(copy, text, status = null) {
     });
     line.classList.add("adlaire-git-line-highlight");
     line.setAttribute("aria-selected", "true");
-    if (line instanceof HTMLElement && document.activeElement !== line) {
+    if (focus && line instanceof HTMLElement && document.activeElement !== line) {
       line.focus();
     }
   }
@@ -308,7 +370,7 @@ async function writeClipboardText(copy, text, status = null) {
     safeDocumentQueryAll(".adlaire-git-code-view").forEach((viewer)=>{
       if (!viewer.hasAttribute("role")) viewer.setAttribute("role", "listbox");
       const selected = safeScopedQueryAll(viewer, "[data-adlaire-code-line], .adlaire-git-line-highlight").find((line)=>line.getAttribute("aria-selected") === "true" || line.classList.contains("adlaire-git-line-highlight"));
-      if (selected) selectCodeLine(selected);
+      if (selected) selectCodeLine(selected, false);
     });
   }
   initializeSortState();

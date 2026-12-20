@@ -111,3 +111,25 @@ Deno.test("contract comparison ignores record order but preserves array order an
     assert(rejected, "the comparator must preserve array order and keys");
   }
 });
+
+Deno.test("standalone UI outputs contain only required clipboard state", () => {
+  for (
+    const file of [
+      "UI/forms.js",
+      "EditorUI/wysiwyg.js",
+      "UI/components.js",
+      "UI/content.js",
+    ]
+  ) {
+    const text = Deno.readTextFileSync(file);
+    assertEquals(
+      text.includes("const copyRequests ="),
+      file === "UI/components.js" || file === "UI/content.js",
+      file,
+    );
+    assert(
+      !/^(?:import |export )/m.test(text) && text.includes("(() => {"),
+      "standalone closure " + file,
+    );
+  }
+});

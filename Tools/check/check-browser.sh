@@ -19,9 +19,7 @@ trap 'rm -rf "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM
 image=$(ruby -rjson -e 'puts JSON.parse(File.read("Tools/check/adlaire-design-contracts.json")).fetch("denoValidation").fetch("dockerReference")')
 "$DOCKER_BIN" run --network none --rm -v "$PWD:/workspace:ro" -w /workspace --entrypoint sh "$image" -ec '
-  export DENO_DIR=/tmp/compiler
-  deno cache --no-check --no-npm TypeScript/Tests/browser.ts
-  cat "$DENO_DIR/gen/file/workspace/TypeScript/Tests/browser.ts.js"
+  deno run --no-npm --allow-read --allow-run=deno TypeScript/JavaScript/generate.ts browser-js
 ' >"$tmp/browser.js"
 ruby -rcgi -ruri -e '
   path=File.expand_path("Samples/design/index.html")

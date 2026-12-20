@@ -1,4 +1,5 @@
 export const COMPONENTS_OPERATIONS_DATA_DIALOGS_CSS = `.adlaire-modal,
+.adlaire-dialog,
 .adlaire-confirm-dialog,
 .adlaire-notice-dialog,
 .adlaire-drawer {
@@ -11,11 +12,16 @@ export const COMPONENTS_OPERATIONS_DATA_DIALOGS_CSS = `.adlaire-modal,
 }
 
 .adlaire-modal.is-open,
+.adlaire-dialog.is-open,
 .adlaire-confirm-dialog.is-open,
 .adlaire-notice-dialog.is-open,
 .adlaire-drawer.is-open {
   display: grid;
   place-items: center;
+}
+
+.adlaire-modal-dialog {
+  display: grid;
 }
 
 .adlaire-modal-dialog,
@@ -36,6 +42,9 @@ export const COMPONENTS_OPERATIONS_DATA_DIALOGS_CSS = `.adlaire-modal,
 }
 
 .adlaire-drawer-panel {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  width: min(100%, 420px);
   height: 100%;
   border-radius: var(--adlaire-radius-lg) 0 0 var(--adlaire-radius-lg);
 }

@@ -19,6 +19,13 @@ Samples are not specification sources. The authoritative sources are `Docs/Maste
 
 The Source/output/sample boundary contract keeps Samples as non-authoritative confirmation material. Samples can demonstrate contracts, but they do not own TypeScript source, generated CSS, generated JavaScript, tokens, catalogs, or brand asset rules.
 
+## 目視確認の手順
+
+1. 公式アイコン 1,520 件のうち、見本が参照する異なるファイルは 125 件。件数と別名の扱いは [アイコンカタログ](../Docs/Icon_Set_Catalog) を参照する。
+2. 新しいブラウザプロファイルで `Samples/design/index.html` を開く。画面は 1440 × 1440、倍率 100%、デバイス倍率 1 とし、ブラウザの種類・版、フォント、スクロールバーの有無も記録する。
+3. 先頭位置、フォントと初期表示画像の読み込み、モーダルが未起動であることを確かめる。静的なパネルと通知は初期状態を保ち、操作前に撮影する。
+4. 保存済み画像のハッシュ・寸法検査と、同じ条件での今回の表示比較を分けて記録する。撮影倍率や環境の違いを確認し、意図した変更理由と比較結果が揃った場合だけ基準画像を更新する。
+
 ## Visual Baseline
 
 `Samples/sample-current.png` is the current reference screenshot for human visual review. It is not a generated source of truth and must not override catalogs, tokens, generated CSS, generated JavaScript, or checks.

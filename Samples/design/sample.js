@@ -9,14 +9,23 @@
     icon.loading = 'lazy';
   });
 
-  var count = document.querySelector('[data-adlaire-filter-count]');
-  if (count) {
-    count.textContent = String(document.querySelectorAll('.adlaire-language-option').length);
-  }
+  document.querySelectorAll('[data-adlaire-saved-view-select]').forEach(function (view) {
+    var label = view.querySelector('strong');
+    if (!label) return;
+    var syncView = function () {
+      label.textContent = view.getAttribute('aria-pressed') === 'true' ? 'on' : 'off';
+    };
+    new MutationObserver(syncView).observe(view, { attributes: true, attributeFilter: ['aria-pressed'] });
+    syncView();
+  });
 
-  var total = document.querySelector('[data-sample-icon-total]');
-  if (total) {
-    total.textContent = '1520';
+  var dark = document.querySelector('[data-adlaire-dark-mode-toggle]');
+  if (dark) {
+    var syncDark = function () {
+      dark.querySelector('strong').textContent = dark.getAttribute('aria-pressed') === 'true' ? 'on' : 'off';
+    };
+    new MutationObserver(syncDark).observe(dark, { attributes: true, attributeFilter: ['aria-pressed'] });
+    syncDark();
   }
 
   var navLinks = document.querySelectorAll('.sample-showcase-nav a');
@@ -47,6 +56,14 @@
       var target = document.querySelector(parts[0]);
       if (target && parts[1]) {
         target.classList.toggle(parts[1]);
+        if (target.matches('[data-sample-editor-state]')) {
+          var readOnly = target.classList.contains('adlaire-wysiwyg-readonly');
+          var locked = target.classList.contains('adlaire-wysiwyg-locked');
+          target.setAttribute('aria-readonly', String(readOnly || locked));
+          target.querySelector('.adlaire-wysiwyg-status').textContent = locked ? 'locked' : readOnly ? 'readonly' : 'editable';
+          target.querySelector('.adlaire-wysiwyg-alert').hidden = !readOnly;
+          target.querySelector('.adlaire-wysiwyg-lock-banner').hidden = !locked;
+        }
         trigger.setAttribute('aria-pressed', String(target.classList.contains(parts[1])));
       }
     });

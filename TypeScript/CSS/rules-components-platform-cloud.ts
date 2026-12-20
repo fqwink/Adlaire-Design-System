@@ -1,7 +1,8 @@
 export const COMPONENTS_PLATFORM_CLOUD_CSS = `.adlaire-cloud-resource-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
   gap: 12px;
+  overflow-wrap: anywhere;
 }
 
 .adlaire-cloud-service-card,
@@ -60,7 +61,7 @@ export const COMPONENTS_PLATFORM_CLOUD_CSS = `.adlaire-cloud-resource-grid {
 }
 
 .adlaire-cloud-topology-map {
-  grid-column: span 2;
+  grid-column: 1 / -1;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
 }

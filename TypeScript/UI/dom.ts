@@ -102,6 +102,7 @@ export async function writeClipboardText(
 ): Promise<void> {
   const token = Symbol();
   copyRequests.set(copy, token);
+  if (status) copyRequests.set(status, token);
   copy.removeAttribute("data-adlaire-copied");
   copy.classList.remove("is-selected");
   if (status) status.textContent = "";
@@ -109,7 +110,10 @@ export async function writeClipboardText(
     const clipboard = navigator.clipboard;
     await clipboard.writeText(text);
   } catch {
-    if (status && copyRequests.get(copy) === token) {
+    if (
+      status && copyRequests.get(status) === token &&
+      copyRequests.get(copy) === token
+    ) {
       status.textContent = "Copy unavailable";
     }
     return;
@@ -117,11 +121,15 @@ export async function writeClipboardText(
   if (copyRequests.get(copy) !== token) return;
   copy.setAttribute("data-adlaire-copied", "true");
   copy.classList.add("is-selected");
-  if (status) status.textContent = "Copied";
-  window.setTimeout(() => {
+  if (status && copyRequests.get(status) === token) {
+    status.textContent = "Copied";
+  }
+  globalThis.setTimeout(() => {
     if (copyRequests.get(copy) !== token) return;
     copy.removeAttribute("data-adlaire-copied");
     copy.classList.remove("is-selected");
-    if (status?.textContent === "Copied") status.textContent = "";
+    if (
+      status?.textContent === "Copied" && copyRequests.get(status) === token
+    ) status.textContent = "";
   }, 2000);
 }

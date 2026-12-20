@@ -3,10 +3,12 @@ import contract from "../../Tools/check/adlaire-design-contracts.json" with {
   type: "json",
 };
 
-const root = "/workspace/";
+const root = Deno.cwd() + "/";
 const cache = "/tmp/adlaire-deno";
-const write = Deno.args[0] === "generate-js";
-if (!write && Deno.args[0] !== "check-js") {
+const all = Deno.args[0] === "generate-all";
+const write = all || Deno.args[0] === "generate-js";
+const browser = Deno.args[0] === "browser-js";
+if (!write && !browser && Deno.args[0] !== "check-js") {
   throw Error("Expected generate-js or check-js");
 }
 const pairs = contract.generatedJavaScriptPairs;
@@ -16,7 +18,7 @@ const result = await new Deno.Command(Deno.execPath(), {
     "--no-config",
     "--no-npm",
     "--no-check",
-    ...pairs.map((p) => p.source),
+    ...(browser ? ["TypeScript/Tests/browser.ts"] : pairs.map((p) => p.source)),
   ],
   env: { DENO_DIR: cache },
   stderr: "inherit",
@@ -24,12 +26,31 @@ const result = await new Deno.Command(Deno.execPath(), {
 if (!result.success) throw Error("Deno cache failed");
 
 function emitted(path: string) {
-  const code = Deno.readTextFileSync(cache + "/gen/file" + root + path + ".js");
+  const file = cache + "/gen/file" + root + path + ".js";
+  let code: string;
+  try {
+    code = Deno.readTextFileSync(file);
+  } catch (cause) {
+    throw new Error(
+      "Missing compiler output for " + path + " with Deno " + Deno.version.deno,
+      { cause },
+    );
+  }
   const marker = code.lastIndexOf("\n//# sourceMappingURL=");
   if (marker < 0) throw Error("Unknown Deno output format: " + path);
   return code.slice(0, marker).trim();
 }
 
+if (browser) {
+  const { COMPONENT_CONTRACTS } = await import("../UI/component-contracts.ts");
+  const layouts = COMPONENT_CONTRACTS.map(({ id, requiredClasses }) => ({
+    id,
+    requiredClasses,
+  }));
+  console.log("globalThis.adlaireTestLayouts=" + JSON.stringify(layouts) + ";");
+  console.log(emitted("TypeScript/Tests/browser.ts"));
+  Deno.exit(0);
+}
 // Isolate module-local declarations. Only named local imports and declaration
 // exports are accepted. The browser entry exposes the public API on window.
 function editor(entry: string) {
@@ -93,8 +114,17 @@ function interaction(path: string) {
     /^\/\/\/ <reference lib="dom" \/>\s*/,
     "",
   ).trim().replace(/^\/\* Adlaire-Design [^\n]*?\*\/\s*/, "");
-  const helpers = emitted("TypeScript/UI/dom.ts").replace(/^export /gm, "")
+  let helpers = emitted("TypeScript/UI/dom.ts").replace(/^export /gm, "")
     .replace(/^\/\/\/ <reference lib="dom" \/>\s*/, "");
+  if (!dependency.exec(source)?.[0].includes("writeClipboardText")) {
+    const boundary = helpers.indexOf("const copyRequests =");
+    if (
+      boundary < 0 ||
+      !helpers.slice(boundary).includes("function writeClipboardText") ||
+      /\n(?:function |const |class |let |var )/.test(helpers.slice(boundary))
+    ) throw Error("Unexpected clipboard helper layout");
+    helpers = helpers.slice(0, boundary).trimEnd();
+  }
   if (/^(?:import|export)\b/m.test(local + "\n" + helpers)) {
     throw Error("Unsupported UI module syntax: " + path);
   }
@@ -111,6 +141,20 @@ for (const pair of pairs) {
     throw Error("Missing required terms: " + pair.generated);
   }
   const bytes = new TextEncoder().encode(text);
+  // Parse the complete script, including module wrappers, before staging any outputs.
+  // Discard the formatter's output so the distributed bytes stay unchanged.
+  const parser = new Deno.Command(Deno.execPath(), {
+    args: ["fmt", "--no-config", "--ext=js", "-"],
+    stdin: "piped",
+    stdout: "null",
+    stderr: "inherit",
+  }).spawn();
+  const input = parser.stdin.getWriter();
+  await input.write(bytes);
+  await input.close();
+  if (!(await parser.status).success) {
+    throw Error("Invalid generated JavaScript: " + pair.generated);
+  }
   if (!write && text !== await Deno.readTextFile(pair.generated)) {
     throw Error("Regeneration mismatch: " + pair.generated);
   }
@@ -132,10 +176,102 @@ if (write) {
     hashes[path] = await hash(await Deno.readFile(path));
   }
   Object.assign(contract, { javaScriptSourceHashes: hashes });
-  for (const [path, bytes] of outputs) await Deno.writeFile(path, bytes);
-  await Deno.writeTextFile(
+  const encoder = new TextEncoder();
+  if (all) {
+    const { generateCssFiles } = await import("../CSS/index.ts");
+    const css = generateCssFiles();
+    const expected = contract.generatedCssTargets.map((t) => t.path);
+    if (
+      css.length !== expected.length ||
+      css.some((file, i) =>
+        file.path !== expected[i] ||
+        !file.css.startsWith(contract.generatedCssTargets[i].firstLine)
+      )
+    ) throw Error("CSS target inventory mismatch");
+    for (const file of css) outputs.set(file.path, encoder.encode(file.css));
+  }
+  outputs.set(
     "Tools/check/adlaire-design-contracts.json",
-    JSON.stringify(contract, null, 2) + "\n",
+    encoder.encode(JSON.stringify(contract, null, 2) + "\n"),
   );
+  await install(outputs);
 }
-console.log("JavaScript outputs verified: " + outputs.size);
+
+// Stage beside each target so a rename never crosses a filesystem boundary.
+async function install(files: Map<string, Uint8Array>) {
+  const changes: {
+    path: string;
+    temp: string;
+    original: Uint8Array;
+    bytes: Uint8Array;
+  }[] = [];
+  let installed = 0;
+  try {
+    for (const [path, bytes] of files) {
+      if ((await Deno.lstat(path)).isSymlink) {
+        throw Error("Unexpected link: " + path);
+      }
+      const original = await Deno.readFile(path);
+      if (await hash(original) === await hash(bytes)) continue;
+      const temp = path + "." + crypto.randomUUID() + ".tmp";
+      const file = await Deno.open(temp, { createNew: true, write: true });
+      changes.push({ path, temp, original, bytes });
+      try {
+        let offset = 0;
+        while (offset < bytes.length) {
+          const count = await file.write(bytes.subarray(offset));
+          if (!count) throw Error("Short write: " + path);
+          offset += count;
+        }
+      } finally {
+        file.close();
+      }
+      if (await hash(await Deno.readFile(temp)) !== await hash(bytes)) {
+        throw Error("Failed to stage " + path);
+      }
+    }
+    for (const change of changes) {
+      const { temp, path, original, bytes } = change;
+      if (await hash(await Deno.readFile(path)) !== await hash(original)) {
+        throw Error("Concurrent change: " + path);
+      }
+      await Deno.rename(temp, path);
+      installed++;
+      if (await hash(await Deno.readFile(path)) !== await hash(bytes)) {
+        throw Error("Failed to install " + path);
+      }
+    }
+  } catch (error) {
+    const failures: unknown[] = [error];
+    for (
+      const { path, temp, bytes, original } of changes.slice(0, installed)
+        .reverse()
+    ) {
+      try {
+        if (
+          (await Deno.lstat(path)).isSymlink ||
+          await hash(await Deno.readFile(path)) !== await hash(bytes)
+        ) {
+          throw Error("Concurrent change during rollback: " + path);
+        }
+        await Deno.writeFile(temp, original, { createNew: true });
+        if (await hash(await Deno.readFile(temp)) !== await hash(original)) {
+          throw Error("Rollback staging failed: " + path);
+        }
+        await Deno.rename(temp, path);
+        if (await hash(await Deno.readFile(path)) !== await hash(original)) {
+          throw Error("Rollback failed for " + path);
+        }
+      } catch (failure) {
+        failures.push(failure);
+      }
+    }
+    throw new AggregateError(
+      failures,
+      "Generation failed: " + failures.join(", "),
+    );
+  } finally {
+    for (const { temp } of changes.slice(installed)) await Deno.remove(temp);
+  }
+}
+console.log("JavaScript outputs verified: " + pairs.length);

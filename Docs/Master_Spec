@@ -123,6 +123,14 @@ The Source/output/sample boundary contract keeps TypeScript sources, generated o
 | `Samples/` | Supporting confirmation samples. |
 | `Tools/check/` | Repository checks. |
 
+## 実装・生成・検査の手順
+
+1. CSS の出力先と構成順は `TypeScript/CSS/manifest.ts` の `CSS_TARGETS`、JavaScript の正本と出力先の組は検査契約 JSON の `generatedJavaScriptPairs` で管理する。生成には `sh Tools/check/generate.sh` を使う。
+2. 固定したローカル Docker の Deno で全出力を準備し、内容の確認後にファイル単位で置き換える。通常の書き込み失敗では置換済みのファイルを復元して再照合する。復元エラーが出た場合は作業を止め、元の版と突き合わせる。プロセスの強制終了や停電をまたぐ一括復元は保証しない。
+3. 通常検査では Deno の書式・静的解析・型・単体テスト、再生成結果と配布物、CSS 構成ファイルの順番を照合する。ブラウザ検査では配布版を読み込んだ見本で実際の表示・操作を確認する。起動できないときは Docker とブラウザの実行ファイル、次に検査の失敗箇所を確認する。
+4. 公開トークンは `Tokens/` の生成済みカスタムプロパティとする。生成時の定義は `TypeScript/CSS/tokens.ts` に置く。部品内部で算出するパネル幅や分割比は操作時の状態として管理する。リポジトリ内の参照数だけで公開値を削除しない。共通の間隔には既存の余白トークンを使う。
+5. AGWS 互換スタイルによる書体の継承は `data-adlaire-compat="agws"` または `#contactForm` の内側で適用する。背景の操作制限は実際に開いたモーダルに限る。読み取り専用、検証エラー時の保存、公開の可否は [エディター仕様](Editor_Master_Spec) に従う。
+
 ## CSS and Token Model
 
 Token CSS is generated from `TypeScript/CSS/tokens.ts`.

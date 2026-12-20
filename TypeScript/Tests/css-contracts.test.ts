@@ -85,3 +85,82 @@ Deno.test("CSS target source modules stay explicit and covered", () => {
     }
   }
 });
+
+Deno.test("CSS output matches compiled bytes and module order independently", async () => {
+  for (const file of generateCssFiles()) {
+    const actual = Deno.readTextFileSync(file.path);
+    assert(actual === file.css, "stale CSS " + file.path);
+    const target = CSS_TARGETS.find((t) => t.path === file.path)!;
+    if (target.kind === "token") continue;
+    const parts: string[] = [];
+    for (const source of target.sourceModules) {
+      if (source === "rules.ts") continue;
+      const path = "../CSS/" + source;
+      const module = await import(path);
+      const value = Object.values(module)[0] as string | { css: string };
+      // Aggregators re-export a concatenation of their leaf modules.
+      const sourceText = Deno.readTextFileSync(new URL(path, import.meta.url));
+      if (/^import \{ .* \} from "\.\/rules-/m.test(sourceText)) continue;
+      parts.push(typeof value === "string" ? value : value.css);
+    }
+    assert(
+      parts.length > 0 && parts.join("") === actual,
+      "wrong CSS module order " + file.path,
+    );
+  }
+});
+
+Deno.test("responsive declarations belong to the actual selector and media condition", () => {
+  const applies = (
+    css: string,
+    media: string,
+    selector: string,
+    declaration: string,
+  ) => {
+    const content = css.replace(/\/\*[\s\S]*?\*\//g, "");
+    for (
+      const query of content.matchAll(
+        /@media\s*([^{]+)\{((?:[^{}]|\{[^{}]*\})*)\}/g,
+      )
+    ) {
+      if (query[1].trim() !== media) continue;
+      for (const rule of query[2].matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+        if (
+          rule[1].split(",").some((item) => item.trim() === selector) &&
+          rule[2].split(";").some((item) => item.trim() === declaration)
+        ) return true;
+      }
+    }
+    return false;
+  };
+  const compact = (css: string) =>
+    applies(
+      css,
+      "(max-width: 768px)",
+      ".adlaire-app-shell.adlaire-sidebar-collapsed > .adlaire-app-sidebar",
+      "display: none",
+    );
+  assert(compact(Deno.readTextFileSync("UI/layout.css")), "mobile sidebar");
+  const reduced = (css: string) =>
+    applies(
+      css,
+      "(prefers-reduced-motion: reduce)",
+      ".adlaire-loading-state::before",
+      "animation: none",
+    );
+  assert(
+    reduced(Deno.readTextFileSync("UI/components.css")),
+    "loading indicator",
+  );
+  const rule =
+    "@media (prefers-reduced-motion: reduce) { .adlaire-loading-state::before { animation: none; } }";
+  for (
+    const decoy of [
+      "/*" + rule + "*/",
+      rule.replace("state", "state-other"),
+      rule.replace("prefers-reduced-motion: reduce", "max-width: 480px"),
+    ]
+  ) {
+    assert(!reduced(decoy), "unrelated rules must not satisfy media coverage");
+  }
+});

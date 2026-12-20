@@ -16,7 +16,9 @@ export class History {
   #redos: HistorySnapshot[] = [];
   #limit: number;
 
-  constructor(limit = 100) {
+  #copyState: typeof cloneState;
+  constructor(limit = 100, copyState = cloneState) {
+    this.#copyState = copyState;
     this.#limit = Number.isSafeInteger(limit) ? Math.max(1, limit) : 100;
   }
 
@@ -29,7 +31,7 @@ export class History {
   }
 
   push(snapshot: HistorySnapshot): void {
-    this.#undos.push(cloneSnapshot(snapshot));
+    this.#undos.push(cloneSnapshot(snapshot, this.#copyState));
     this.#redos = [];
     if (this.#undos.length > this.#limit) this.#undos.shift();
   }
@@ -42,34 +44,41 @@ export class History {
   undo(
     current: { document: EditorDocument; selection: EditorSelection | null },
   ): HistorySnapshot | null {
-    const snapshot = this.#undos.pop();
+    const snapshot = this.#undos.at(-1);
     if (!snapshot) return null;
+    const restored = cloneSnapshot(snapshot, this.#copyState);
     this.#redos.push({
-      before: cloneState(snapshot.before),
-      after: cloneState(current),
+      before: this.#copyState(snapshot.before),
+      after: this.#copyState(current),
       commands: snapshot.commands,
     });
-    return cloneSnapshot(snapshot);
+    this.#undos.pop();
+    return restored;
   }
 
   redo(
     current: { document: EditorDocument; selection: EditorSelection | null },
   ): HistorySnapshot | null {
-    const snapshot = this.#redos.pop();
+    const snapshot = this.#redos.at(-1);
     if (!snapshot) return null;
+    const restored = cloneSnapshot(snapshot, this.#copyState);
     this.#undos.push({
-      before: cloneState(current),
-      after: cloneState(snapshot.after),
+      before: this.#copyState(current),
+      after: this.#copyState(snapshot.after),
       commands: snapshot.commands,
     });
-    return cloneSnapshot(snapshot);
+    this.#redos.pop();
+    return restored;
   }
 }
 
-function cloneSnapshot(snapshot: HistorySnapshot): HistorySnapshot {
+function cloneSnapshot(
+  snapshot: HistorySnapshot,
+  copyState: typeof cloneState,
+): HistorySnapshot {
   return {
-    before: cloneState(snapshot.before),
-    after: cloneState(snapshot.after),
+    before: copyState(snapshot.before),
+    after: copyState(snapshot.after),
     commands: structuredClone(snapshot.commands),
   };
 }

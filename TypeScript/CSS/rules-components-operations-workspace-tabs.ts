@@ -10,7 +10,7 @@ export const COMPONENTS_OPERATIONS_WORKSPACE_TABS_CSS = `.adlaire-tab-workspace,
 .adlaire-comment-resolver,
 .adlaire-publication-checklist {
   display: grid;
-  gap: 12px;
+  gap: var(--adlaire-space-3);
   padding: 14px;
   background-color: var(--adlaire-surface-card);
   border: 1px solid var(--adlaire-surface-border);
@@ -21,7 +21,7 @@ export const COMPONENTS_OPERATIONS_WORKSPACE_TABS_CSS = `.adlaire-tab-workspace,
 .adlaire-tab-workspace-list {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--adlaire-space-2);
   align-items: center;
   border-bottom: 1px solid var(--adlaire-surface-border);
 }
@@ -71,7 +71,7 @@ export const COMPONENTS_OPERATIONS_WORKSPACE_TABS_CSS = `.adlaire-tab-workspace,
 .adlaire-lane-summary {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--adlaire-space-2);
   align-items: center;
   justify-content: space-between;
   padding: 10px 12px;
@@ -143,18 +143,22 @@ export const COMPONENTS_OPERATIONS_WORKSPACE_TABS_CSS = `.adlaire-tab-workspace,
 }
 
 .adlaire-command-bar {
-  grid-template-columns: minmax(0, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
   align-items: center;
 }
 
 .adlaire-command-bar-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--adlaire-space-2);
   justify-content: flex-end;
 }
 
 .adlaire-command-bar-item {
+  min-width: 0;
+  overflow-wrap: anywhere;
   display: inline-flex;
   gap: 6px;
   align-items: center;
@@ -171,7 +175,7 @@ export const COMPONENTS_OPERATIONS_WORKSPACE_TABS_CSS = `.adlaire-tab-workspace,
 
 .adlaire-panel-stack-item {
   display: grid;
-  gap: 8px;
+  gap: var(--adlaire-space-2);
   padding: 10px;
   background-color: var(--adlaire-surface-soft);
   border: 1px solid var(--adlaire-surface-border);
@@ -180,7 +184,7 @@ export const COMPONENTS_OPERATIONS_WORKSPACE_TABS_CSS = `.adlaire-tab-workspace,
 
 .adlaire-resizable-panel {
   display: grid;
-  grid-template-columns: minmax(180px, 320px) 8px minmax(0, 1fr);
+  grid-template-columns: minmax(0, var(--adlaire-panel-size, 45%)) 8px minmax(0, 1fr);
   min-height: 220px;
   overflow: hidden;
   background-color: var(--adlaire-surface-card);
@@ -188,7 +192,16 @@ export const COMPONENTS_OPERATIONS_WORKSPACE_TABS_CSS = `.adlaire-tab-workspace,
   border-radius: var(--adlaire-radius-md);
 }
 
+.adlaire-resizable-panel.is-stacked {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.adlaire-resizable-panel.is-stacked > .adlaire-resize-handle {
+  display: none;
+}
+
 .adlaire-resizable-panel-pane {
+  overflow-wrap: anywhere;
   min-width: 0;
   overflow: auto;
   padding: 14px;
@@ -202,6 +215,7 @@ export const COMPONENTS_OPERATIONS_WORKSPACE_TABS_CSS = `.adlaire-tab-workspace,
   background-color: var(--adlaire-surface-soft);
   border-inline: 1px solid var(--adlaire-surface-border);
   cursor: col-resize;
+  touch-action: none;
 }
 
 .adlaire-resize-handle::before {
@@ -238,7 +252,7 @@ export const COMPONENTS_OPERATIONS_WORKSPACE_TABS_CSS = `.adlaire-tab-workspace,
 .adlaire-quick-switcher-item,
 .adlaire-shortcut-recorder-key {
   display: flex;
-  gap: 8px;
+  gap: var(--adlaire-space-2);
   align-items: center;
   justify-content: space-between;
   padding: 8px 10px;

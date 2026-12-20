@@ -264,7 +264,7 @@ body {
 
 .sample-grid-three {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
   gap: 16px;
 }
 
@@ -570,6 +570,11 @@ body {
 
 .sample-git-layout > * {
   min-width: 0;
+}
+
+.sample-section img[src^="../../Icons/"]:not([width]) {
+  max-width: var(--adlaire-space-6);
+  height: auto;
 }
 
 .adlaire-icon-tile img {

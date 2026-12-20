@@ -121,3 +121,7 @@ Contract definitions live in `Docs/Master_Spec`. This matrix records which catal
 ## 操作の検証範囲
 
 `TypeScript/UI/interaction-contracts.ts` の宣言とサンプルのフックは通常検査で照合する。実際の状態遷移は `TypeScript/Tests/browser.ts` に記載した操作を対象とする。宣言数から実ブラウザで検証した操作数を推定しない。
+
+操作契約は 111 件で、見本必須は 96 件、任意は 15 件。操作の起点を `hook`、状態の範囲を `stateScope`、対象の探し方を `fallbackPolicy` に記録する。別要素に状態を書くときは `stateTarget` を指定する。例えば並べ替えボタンの `aria-sort` は列見出しに書き込む。独立した操作を持たない設定・状態・構造の属性と接頭辞は `UI_SUPPORT_ATTRIBUTES` で管理する。新しい属性がどちらにも含まれない場合、Deno 検査で差分を報告する。
+
+ブラウザ検査では 31 件の部品契約から対象クラスを取得し、画面幅ごとに実際の要素と表示幅を確認する。列の折り返し、初期スクロール、ダイアログの重なり、手入力とリセット、並べ替え後の行順は専用の操作試験で確認する。

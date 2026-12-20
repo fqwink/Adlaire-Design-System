@@ -190,7 +190,7 @@ export const CONTENT_FOUNDATION_BASE_CSS =
 }
 
 .adlaire-badge-success {
-  background-color: var(--adlaire-status-success);
+  background-color: var(--adlaire-semantic-success-text);
   color: var(--adlaire-surface-card);
 }
 

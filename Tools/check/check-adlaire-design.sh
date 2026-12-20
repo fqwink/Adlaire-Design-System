@@ -1599,8 +1599,11 @@ for js_hook in \
   'data-adlaire-high-contrast-toggle' \
   'data-adlaire-token-override-toggle' \
   'data-adlaire-toast-dismiss' \
-  'adlaire-dialog.is-open' \
-  'adlaire-bottom-sheet.is-open' \
+  'adlaire-dialog' \
+  'adlaire-bottom-sheet' \
+  'adlaire-confirm-dialog' \
+  'adlaire-notice-dialog' \
+  '.is-open:not([hidden]):not([aria-modal=false])' \
   'adlaire-popover.is-open'; do
   require_text "TypeScript/UI/components.ts" "$js_hook" "Interaction readiness"
   require_text "UI/components.js" "$js_hook" "Interaction readiness"
@@ -1740,7 +1743,7 @@ fi
 forms_ts_hooks="$TMP_DIR/forms-ts-hooks.txt"
 forms_js_hooks="$TMP_DIR/forms-js-hooks.txt"
 forms_hook_diff="$TMP_DIR/forms-hook-diff.txt"
-grep -h -E -o 'data-adlaire-[A-Za-z0-9-]+' "$ROOT/TypeScript/UI/forms.ts" "$ROOT/TypeScript/UI/dom.ts" | sort -u > "$forms_ts_hooks"
+grep -h -E -o 'data-adlaire-[A-Za-z0-9-]+' "$ROOT/TypeScript/UI/forms.ts" | sort -u > "$forms_ts_hooks"
 grep -E -o 'data-adlaire-[A-Za-z0-9-]+' "$ROOT/UI/forms.js" | sort -u > "$forms_js_hooks"
 if ! cmp -s "$forms_ts_hooks" "$forms_js_hooks"; then
   comm -3 "$forms_ts_hooks" "$forms_js_hooks" > "$forms_hook_diff"
@@ -1826,7 +1829,7 @@ fi
 wysiwyg_ts_hooks="$TMP_DIR/wysiwyg-ts-hooks.txt"
 wysiwyg_js_hooks="$TMP_DIR/wysiwyg-js-hooks.txt"
 wysiwyg_hook_diff="$TMP_DIR/wysiwyg-hook-diff.txt"
-grep -h -E -o 'data-adlaire-[A-Za-z0-9-]+' "$ROOT/TypeScript/EditorUI/wysiwyg.ts" "$ROOT/TypeScript/UI/dom.ts" | sort -u > "$wysiwyg_ts_hooks"
+grep -h -E -o 'data-adlaire-[A-Za-z0-9-]+' "$ROOT/TypeScript/EditorUI/wysiwyg.ts" | sort -u > "$wysiwyg_ts_hooks"
 grep -E -o 'data-adlaire-[A-Za-z0-9-]+' "$ROOT/EditorUI/wysiwyg.js" | sort -u > "$wysiwyg_js_hooks"
 if ! cmp -s "$wysiwyg_ts_hooks" "$wysiwyg_js_hooks"; then
   comm -3 "$wysiwyg_ts_hooks" "$wysiwyg_js_hooks" > "$wysiwyg_hook_diff"
@@ -3369,7 +3372,7 @@ contracts.each do |contract|
   behavior_outputs = contract.fetch(:generated_behavior).map do |path|
     [path, read_contract_file(root, path, "#{id} generated behavior")]
   end
-  contract_texts = [sample] + css_outputs.map { |_path, text| text } + behavior_sources.map { |_path, text| text } + behavior_outputs.map { |_path, text| text }
+  sample = sample.gsub(/<!--.*?-->/m, "")
 
   missing_catalog = contract.fetch(:required_classes).reject { |klass| catalog.include?("`#{klass}`") }
   abort("[UI component contract metadata] #{id} catalog missing classes: #{missing_catalog.join(", ")}") unless missing_catalog.empty?
@@ -3398,12 +3401,19 @@ contracts.each do |contract|
 
   aria_requirements = contract.fetch(:aria_requirements)
   abort("[UI component contract metadata] #{id} must define aria requirements.") if aria_requirements.empty?
-  missing_aria = aria_requirements.reject { |snippet| sample.include?(snippet) }
+  missing_aria = aria_requirements.reject { |snippet| sample.match?(/\s#{Regexp.escape(snippet)}(?=[\s>])/) }
   abort("[UI component contract metadata] #{id} sample missing aria requirements: #{missing_aria.join(", ")}") unless missing_aria.empty?
 
   state_attributes = contract.fetch(:state_attributes)
   abort("[UI component contract metadata] #{id} must define state attributes.") if state_attributes.empty?
-  missing_state = state_attributes.reject { |snippet| contract_texts.any? { |text| text.include?(snippet) } }
+  missing_state = state_attributes.reject do |snippet|
+    token = /(?<![\w-])#{Regexp.escape(snippet)}(?![\w-])/
+    if snippet.start_with?("data-adlaire-") || snippet == "aria-sort"
+      behavior_outputs.any? { |_path, text| text.match?(token) }
+    else
+      sample.match?(token)
+    end
+  end
   abort("[UI component contract metadata] #{id} missing state attributes: #{missing_state.join(", ")}") unless missing_state.empty?
 
   required_icons = contract.fetch(:required_icons)
@@ -3417,11 +3427,10 @@ contracts.each do |contract|
   abort("[UI component contract metadata] #{id} must define responsive modes.") if responsive_modes.empty?
   invalid_modes = responsive_modes - allowed_responsive_modes
   abort("[UI component contract metadata] #{id} uses invalid responsive modes: #{invalid_modes.join(", ")}") unless invalid_modes.empty?
-  if (responsive_modes & %w[tablet mobile]).any?
-    abort("[UI component contract metadata] #{id} responsive CSS missing @media coverage.") unless css_outputs.any? { |_path, text| text.include?("@media") }
-  end
+  # Layout at the declared breakpoints is checked on the sample DOM by
+  # browser.ts. Fluid rules need no media query in their own CSS file.
   if responsive_modes.include?("reduced-motion")
-    abort("[UI component contract metadata] #{id} responsive CSS missing reduced-motion coverage.") unless css_outputs.any? { |_path, text| text.include?("prefers-reduced-motion") }
+    abort("[UI component contract metadata] #{id} responsive CSS missing reduced-motion coverage.") unless css_outputs.any? { |_path, text| text.gsub(%r{/\*.*?\*/}m, "").include?("prefers-reduced-motion") }
   end
 
   hooks = contract.fetch(:hooks)
@@ -3431,16 +3440,16 @@ contracts.each do |contract|
   abort("[UI component contract metadata] #{id} defines hooks without generated behavior.") if behavior_outputs.empty?
 
   missing_source_hooks = hooks.reject do |hook|
-    behavior_sources.any? { |_path, text| text.include?(hook) }
+    behavior_sources.any? { |_path, text| text.match?(/(?<![\w-])#{Regexp.escape(hook)}(?![\w-])/) }
   end
   abort("[UI component contract metadata] #{id} behavior source missing hooks: #{missing_source_hooks.join(", ")}") unless missing_source_hooks.empty?
 
   missing_output_hooks = hooks.reject do |hook|
-    behavior_outputs.any? { |_path, text| text.include?(hook) }
+    behavior_outputs.any? { |_path, text| text.match?(/(?<![\w-])#{Regexp.escape(hook)}(?![\w-])/) }
   end
   abort("[UI component contract metadata] #{id} generated behavior missing hooks: #{missing_output_hooks.join(", ")}") unless missing_output_hooks.empty?
 
-  missing_sample_hooks = hooks.reject { |hook| sample.include?(hook) }
+  missing_sample_hooks = hooks.reject { |hook| sample.gsub(/<!--.*?-->/m, "").match?(/\s#{Regexp.escape(hook)}(?=[\s=>])/) }
   abort("[UI component contract metadata] #{id} sample missing hooks: #{missing_sample_hooks.join(", ")}") unless missing_sample_hooks.empty?
 end
 RUBY
@@ -3537,9 +3546,9 @@ contract_blocks.each do |block|
   abort("[UI interaction contract metadata] source missing hook #{hook}: #{source_path}") unless contains_exact_token?(source_text, hook)
   abort("[UI interaction contract metadata] generated output missing hook #{hook}: #{generated_path}") unless contains_exact_token?(generated_text, hook)
   if sample_required == "true"
-    abort("[UI interaction contract metadata] sample missing required hook #{hook}") unless contains_exact_token?(sample, hook)
+    abort("[UI interaction contract metadata] sample missing required hook #{hook}") unless sample.gsub(/<!--.*?-->/m, "").match?(/\s#{Regexp.escape(hook)}(?=[\s=>])/)
   end
-  if state_attribute && ![source_text, generated_text, sample].any? { |text| contains_exact_token?(text, state_attribute) }
+  if state_attribute && !contains_exact_token?(generated_text, state_attribute)
     abort("[UI interaction contract metadata] #{hook} missing state attribute #{state_attribute}")
   end
   hooks << hook
@@ -3892,28 +3901,8 @@ boundary_docs.each do |doc|
   abort("[Source/output/sample boundary contract] #{doc} missing contract term") unless text.include?("Source/output/sample boundary contract")
 end
 
-def source_css_parts(root, source)
-  source_text = File.read(File.join(root, source))
-  direct = source_text.match(/css:\s*`(.*?)`\s*,?\s*\}\s*as const;/m)
-  return [decode_ts_template_css(direct[1])] if direct
-  source_text.scan(/export const [A-Z0-9_]+(?:\s*:[^=]+)?\s*=\s*`(.*?)`;/m).flatten.map { |part| decode_ts_template_css(part) }
-end
-
-def decode_ts_template_css(part)
-  part.gsub(/\\\\/, "\\")
-end
-
-target_entries.each do |output, kind, _first_line, modules, _migrated|
-  next if kind == "token"
-
-  sources = modules.map { |source| "TypeScript/CSS/#{source}" }
-  css_parts = sources.reject { |source| source == "TypeScript/CSS/rules.ts" }.flat_map { |source| source_css_parts(root, source) }
-  abort("[Generated CSS source] missing css template fragments for #{output}: #{sources.join(", ")}") if css_parts.empty?
-
-  generated = File.read(File.join(root, output))
-  abort("[Generated CSS] differs from manifest sourceModules: #{sources.join(", ")} -> #{output}") unless css_parts.join == generated
-end
-
+# The Docker Deno CSS contract test compares compiled bytes and the independent
+# manifest order of leaf modules. Keep filesystem and token checks here.
 defined_vars = {}
 token_locations = {}
 Dir.glob(File.join(root, "Tokens", "*.css")).each do |file|
@@ -3945,6 +3934,8 @@ allowed_component_vars = {
   "--adlaire-upload-progress" => true,
   "--adlaire-token-swatch-color" => true,
   "--adlaire-preview-compare-position" => true,
+  "--adlaire-panel-size" => true,
+  "--adlaire-pane-ratio" => true,
 }
 used_vars = Dir.glob(File.join(root, "{Tokens,UI,EditorUI,Samples/design}", "**", "*.css")).each_with_object({}) do |file, vars|
   File.read(file).scan(/var\((--adlaire-[a-z0-9-]+)/).flatten.each { |name| vars[name] = true }
@@ -4071,6 +4062,7 @@ if ! PATH="$DOCKER_PATH" "$DOCKER_BIN" run --rm --network none -v "$ROOT:/worksp
   -e DENO_TEST_TARGETS="$DENO_TEST_TARGETS" --entrypoint sh "$DENO_DOCKER_REFERENCE" -ec '
     deno --version
     deno fmt --check $DENO_FORMAT_TARGETS
+    deno lint TypeScript
     deno check --no-npm $DENO_TYPECHECK_TARGETS
     deno run --allow-read TypeScript/CSS/index.ts check-generated-css
     deno run --allow-read TypeScript/JavaScript/index.ts check-generated-js

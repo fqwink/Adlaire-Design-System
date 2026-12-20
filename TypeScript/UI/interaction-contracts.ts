@@ -35,6 +35,9 @@ export interface UIInteractionContract {
   readonly sampleRequired: boolean;
   readonly stateAttribute?: string;
   readonly delegatedClickHook?: string;
+  readonly stateScope?: UIInteractionStateScope;
+  readonly fallbackPolicy?: UIInteractionFallbackPolicy;
+  readonly stateTarget?: string;
 }
 
 export interface UIInteractionAuditRecord {
@@ -45,6 +48,7 @@ export interface UIInteractionAuditRecord {
   readonly generated: string;
   readonly samplePolicy: UIInteractionSamplePolicy;
   readonly stateAttribute: string | null;
+  readonly stateTarget: string;
   readonly fallbackPolicy: UIInteractionFallbackPolicy;
   readonly stateScope: UIInteractionStateScope;
   readonly inputModality: UIInteractionInputModality;
@@ -85,6 +89,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: false,
     stateAttribute: "aria-expanded",
+    stateScope: "trigger",
+    fallbackPolicy: "document-query",
   },
   {
     surface: "components",
@@ -93,6 +99,9 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     source: componentSource,
     generated: componentGenerated,
     sampleRequired: true,
+    stateScope: "target",
+    fallbackPolicy: "document-query",
+    stateTarget: "[data-adlaire-target]",
   },
   {
     surface: "components",
@@ -101,6 +110,9 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     source: componentSource,
     generated: componentGenerated,
     sampleRequired: true,
+    stateScope: "target",
+    fallbackPolicy: "closest-root",
+    stateTarget: ".adlaire-toast",
   },
   {
     surface: "components",
@@ -110,6 +122,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-selected",
+    stateScope: "group",
+    fallbackPolicy: "closest-root",
   },
   {
     surface: "components",
@@ -119,6 +133,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: false,
     stateAttribute: "aria-expanded",
+    stateScope: "trigger",
+    fallbackPolicy: "document-query",
   },
   {
     surface: "components",
@@ -128,6 +144,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-expanded",
+    stateScope: "trigger",
+    fallbackPolicy: "strict-target",
   },
   {
     surface: "components",
@@ -137,6 +155,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-selected",
+    stateScope: "group",
+    fallbackPolicy: "closest-root",
   },
   {
     surface: "components",
@@ -146,6 +166,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-expanded",
+    stateScope: "trigger",
+    fallbackPolicy: "strict-target",
   },
   {
     surface: "components",
@@ -155,6 +177,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-expanded",
+    stateScope: "trigger",
+    fallbackPolicy: "strict-target",
   },
   {
     surface: "components",
@@ -164,6 +188,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-expanded",
+    stateScope: "trigger",
+    fallbackPolicy: "strict-target",
   },
   {
     surface: "components",
@@ -173,6 +199,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-expanded",
+    stateScope: "trigger",
+    fallbackPolicy: "strict-target",
   },
   {
     surface: "components",
@@ -182,6 +210,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-expanded",
+    stateScope: "trigger",
+    fallbackPolicy: "strict-target",
   },
   {
     surface: "components",
@@ -191,6 +221,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-expanded",
+    stateScope: "trigger",
+    fallbackPolicy: "strict-target",
   },
   {
     surface: "components",
@@ -200,6 +232,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "data-adlaire-panel-size",
+    stateScope: "trigger",
+    fallbackPolicy: "closest-root",
   },
   {
     surface: "components",
@@ -209,6 +243,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-valuenow",
+    stateScope: "trigger",
+    fallbackPolicy: "closest-root",
   },
   {
     surface: "components",
@@ -217,6 +253,9 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     source: componentSource,
     generated: componentGenerated,
     sampleRequired: true,
+    stateScope: "target",
+    fallbackPolicy: "closest-root",
+    stateTarget: ".adlaire-preview-compare",
   },
   {
     surface: "components",
@@ -226,6 +265,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-selected",
+    stateScope: "group",
+    fallbackPolicy: "closest-root",
   },
   {
     surface: "components",
@@ -235,6 +276,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-pressed",
+    stateScope: "group",
+    fallbackPolicy: "closest-root",
   },
   {
     surface: "components",
@@ -244,6 +287,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-selected",
+    stateScope: "group",
+    fallbackPolicy: "closest-root",
   },
   {
     surface: "components",
@@ -253,6 +298,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-selected",
+    stateScope: "group",
+    fallbackPolicy: "closest-root",
   },
   {
     surface: "components",
@@ -262,6 +309,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-current",
+    stateScope: "group",
+    fallbackPolicy: "closest-root",
   },
   {
     surface: "components",
@@ -271,6 +320,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-pressed",
+    stateScope: "group",
+    fallbackPolicy: "closest-root",
   },
   {
     surface: "components",
@@ -280,6 +331,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-current",
+    stateScope: "group",
+    fallbackPolicy: "closest-root",
   },
   {
     surface: "components",
@@ -289,6 +342,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-selected",
+    stateScope: "group",
+    fallbackPolicy: "closest-root",
   },
   {
     surface: "components",
@@ -298,6 +353,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-selected",
+    stateScope: "group",
+    fallbackPolicy: "closest-root",
   },
   {
     surface: "components",
@@ -307,6 +364,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-selected",
+    stateScope: "group",
+    fallbackPolicy: "closest-root",
   },
   {
     surface: "components",
@@ -316,6 +375,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-pressed",
+    stateScope: "group",
+    fallbackPolicy: "closest-root",
   },
   {
     surface: "components",
@@ -325,6 +386,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-selected",
+    stateScope: "group",
+    fallbackPolicy: "closest-root",
   },
   {
     surface: "components",
@@ -334,6 +397,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-selected",
+    stateScope: "group",
+    fallbackPolicy: "closest-root",
   },
   {
     surface: "components",
@@ -343,6 +408,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-selected",
+    stateScope: "group",
+    fallbackPolicy: "closest-root",
   },
   {
     surface: "components",
@@ -352,6 +419,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-pressed",
+    stateScope: "group",
+    fallbackPolicy: "closest-root",
   },
   {
     surface: "components",
@@ -361,6 +430,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-selected",
+    stateScope: "group",
+    fallbackPolicy: "closest-root",
   },
   {
     surface: "components",
@@ -370,6 +441,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-selected",
+    stateScope: "group",
+    fallbackPolicy: "closest-root",
   },
   {
     surface: "components",
@@ -379,6 +452,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-selected",
+    stateScope: "group",
+    fallbackPolicy: "closest-root",
   },
   {
     surface: "components",
@@ -388,6 +463,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-selected",
+    stateScope: "group",
+    fallbackPolicy: "closest-root",
   },
   {
     surface: "components",
@@ -397,6 +474,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-selected",
+    stateScope: "group",
+    fallbackPolicy: "closest-root",
   },
   {
     surface: "components",
@@ -406,6 +485,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-selected",
+    stateScope: "group",
+    fallbackPolicy: "closest-root",
   },
   {
     surface: "components",
@@ -415,6 +496,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-selected",
+    stateScope: "group",
+    fallbackPolicy: "closest-root",
   },
   {
     surface: "components",
@@ -424,6 +507,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-selected",
+    stateScope: "group",
+    fallbackPolicy: "closest-root",
   },
   {
     surface: "components",
@@ -433,6 +518,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-pressed",
+    stateScope: "group",
+    fallbackPolicy: "closest-root",
   },
   {
     surface: "components",
@@ -442,6 +529,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-pressed",
+    stateScope: "group",
+    fallbackPolicy: "closest-root",
   },
   {
     surface: "components",
@@ -451,6 +540,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-selected",
+    stateScope: "group",
+    fallbackPolicy: "closest-root",
   },
   {
     surface: "components",
@@ -460,6 +551,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-pressed",
+    stateScope: "group",
+    fallbackPolicy: "closest-root",
   },
   {
     surface: "components",
@@ -469,6 +562,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-selected",
+    stateScope: "group",
+    fallbackPolicy: "closest-root",
   },
   {
     surface: "components",
@@ -478,6 +573,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-pressed",
+    stateScope: "group",
+    fallbackPolicy: "closest-root",
   },
   {
     surface: "components",
@@ -487,6 +584,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-pressed",
+    stateScope: "trigger",
+    fallbackPolicy: "no-target",
   },
   {
     surface: "components",
@@ -496,6 +595,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-pressed",
+    stateScope: "trigger",
+    fallbackPolicy: "no-target",
   },
   {
     surface: "components",
@@ -505,6 +606,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-checked",
+    stateScope: "trigger",
+    fallbackPolicy: "no-target",
   },
   {
     surface: "components",
@@ -514,6 +617,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-checked",
+    stateScope: "trigger",
+    fallbackPolicy: "no-target",
   },
   {
     surface: "components",
@@ -523,6 +628,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-pressed",
+    stateScope: "trigger",
+    fallbackPolicy: "no-target",
   },
   {
     surface: "components",
@@ -532,6 +639,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-checked",
+    stateScope: "trigger",
+    fallbackPolicy: "no-target",
   },
   {
     surface: "components",
@@ -541,6 +650,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-checked",
+    stateScope: "trigger",
+    fallbackPolicy: "no-target",
   },
   {
     surface: "components",
@@ -550,6 +661,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-checked",
+    stateScope: "trigger",
+    fallbackPolicy: "no-target",
   },
   {
     surface: "components",
@@ -559,6 +672,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-checked",
+    stateScope: "trigger",
+    fallbackPolicy: "no-target",
   },
   {
     surface: "components",
@@ -568,6 +683,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-checked",
+    stateScope: "trigger",
+    fallbackPolicy: "no-target",
   },
   {
     surface: "components",
@@ -577,6 +694,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-selected",
+    stateScope: "trigger",
+    fallbackPolicy: "no-target",
   },
   {
     surface: "components",
@@ -586,6 +705,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-checked",
+    stateScope: "trigger",
+    fallbackPolicy: "no-target",
   },
   {
     surface: "components",
@@ -595,6 +716,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-selected",
+    stateScope: "trigger",
+    fallbackPolicy: "no-target",
   },
   {
     surface: "components",
@@ -604,6 +727,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-pressed",
+    stateScope: "trigger",
+    fallbackPolicy: "no-target",
   },
   {
     surface: "components",
@@ -613,6 +738,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-pressed",
+    stateScope: "trigger",
+    fallbackPolicy: "no-target",
   },
   {
     surface: "components",
@@ -622,6 +749,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-pressed",
+    stateScope: "trigger",
+    fallbackPolicy: "no-target",
   },
   {
     surface: "components",
@@ -631,6 +760,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-pressed",
+    stateScope: "trigger",
+    fallbackPolicy: "no-target",
   },
   {
     surface: "components",
@@ -640,6 +771,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-pressed",
+    stateScope: "trigger",
+    fallbackPolicy: "no-target",
   },
   {
     surface: "components",
@@ -649,6 +782,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-pressed",
+    stateScope: "trigger",
+    fallbackPolicy: "no-target",
   },
   {
     surface: "components",
@@ -658,6 +793,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-checked",
+    stateScope: "trigger",
+    fallbackPolicy: "no-target",
   },
   {
     surface: "components",
@@ -667,6 +804,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-pressed",
+    stateScope: "trigger",
+    fallbackPolicy: "no-target",
   },
   {
     surface: "components",
@@ -676,6 +815,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-pressed",
+    stateScope: "trigger",
+    fallbackPolicy: "no-target",
   },
   {
     surface: "components",
@@ -685,6 +826,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-checked",
+    stateScope: "trigger",
+    fallbackPolicy: "no-target",
   },
   {
     surface: "components",
@@ -694,6 +837,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-checked",
+    stateScope: "trigger",
+    fallbackPolicy: "no-target",
   },
   {
     surface: "components",
@@ -703,6 +848,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-current",
+    stateScope: "group",
+    fallbackPolicy: "closest-root",
   },
   {
     surface: "components",
@@ -712,6 +859,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: componentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-pressed",
+    stateScope: "group",
+    fallbackPolicy: "closest-root",
   },
   {
     surface: "forms",
@@ -719,7 +868,10 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     event: "input",
     source: formSource,
     generated: formGenerated,
-    sampleRequired: false,
+    sampleRequired: true,
+    stateScope: "target",
+    fallbackPolicy: "closest-root",
+    stateTarget: "[data-adlaire-filter-count]",
   },
   {
     surface: "forms",
@@ -729,6 +881,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: formGenerated,
     sampleRequired: false,
     stateAttribute: "aria-pressed",
+    stateScope: "group",
+    fallbackPolicy: "closest-root",
   },
   {
     surface: "forms",
@@ -738,6 +892,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: formGenerated,
     sampleRequired: true,
     stateAttribute: "aria-expanded",
+    stateScope: "trigger",
+    fallbackPolicy: "closest-root",
   },
   {
     surface: "forms",
@@ -747,6 +903,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: formGenerated,
     sampleRequired: true,
     stateAttribute: "aria-selected",
+    stateScope: "group",
+    fallbackPolicy: "closest-root",
   },
   {
     surface: "forms",
@@ -756,6 +914,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: formGenerated,
     sampleRequired: true,
     stateAttribute: "aria-selected",
+    stateScope: "group",
+    fallbackPolicy: "closest-root",
   },
   {
     surface: "forms",
@@ -765,6 +925,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: formGenerated,
     sampleRequired: true,
     stateAttribute: "aria-pressed",
+    stateScope: "group",
+    fallbackPolicy: "closest-root",
   },
   {
     surface: "forms",
@@ -774,6 +936,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: formGenerated,
     sampleRequired: true,
     stateAttribute: "aria-checked",
+    stateScope: "group",
+    fallbackPolicy: "closest-root",
   },
   {
     surface: "forms",
@@ -783,6 +947,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: formGenerated,
     sampleRequired: true,
     stateAttribute: "aria-checked",
+    stateScope: "group",
+    fallbackPolicy: "closest-root",
   },
   {
     surface: "forms",
@@ -792,6 +958,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: formGenerated,
     sampleRequired: true,
     stateAttribute: "data-adlaire-range-value",
+    stateScope: "trigger",
+    fallbackPolicy: "no-target",
   },
   {
     surface: "forms",
@@ -800,6 +968,9 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     source: formSource,
     generated: formGenerated,
     sampleRequired: true,
+    stateScope: "target",
+    fallbackPolicy: "closest-root",
+    stateTarget: "input[type=number]",
   },
   {
     surface: "forms",
@@ -808,6 +979,9 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     source: formSource,
     generated: formGenerated,
     sampleRequired: true,
+    stateScope: "target",
+    fallbackPolicy: "closest-root",
+    stateTarget: "[data-adlaire-token-input]",
   },
   {
     surface: "forms",
@@ -816,6 +990,9 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     source: formSource,
     generated: formGenerated,
     sampleRequired: true,
+    stateScope: "target",
+    fallbackPolicy: "closest-root",
+    stateTarget: "[data-adlaire-token-input]",
   },
   {
     surface: "forms",
@@ -825,6 +1002,9 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: formGenerated,
     sampleRequired: true,
     stateAttribute: "data-adlaire-field-dirty",
+    stateScope: "target",
+    stateTarget: ".adlaire-field",
+    fallbackPolicy: "closest-root",
   },
   {
     surface: "forms",
@@ -834,6 +1014,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: formGenerated,
     sampleRequired: true,
     stateAttribute: "aria-pressed",
+    stateScope: "group",
+    fallbackPolicy: "closest-root",
   },
   {
     surface: "forms",
@@ -842,6 +1024,9 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     source: formSource,
     generated: formGenerated,
     sampleRequired: true,
+    stateScope: "target",
+    fallbackPolicy: "document-query",
+    stateTarget: "[data-adlaire-file-output]",
   },
   {
     surface: "forms",
@@ -851,6 +1036,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: formGenerated,
     sampleRequired: true,
     stateAttribute: "aria-checked",
+    stateScope: "trigger",
+    fallbackPolicy: "no-target",
   },
   {
     surface: "forms",
@@ -860,6 +1047,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: formGenerated,
     sampleRequired: true,
     stateAttribute: "aria-invalid",
+    stateScope: "trigger",
+    fallbackPolicy: "closest-root",
   },
   {
     surface: "forms",
@@ -868,6 +1057,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     source: formSource,
     generated: formGenerated,
     sampleRequired: true,
+    stateScope: "trigger",
+    fallbackPolicy: "closest-root",
   },
   {
     surface: "content",
@@ -877,6 +1068,9 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: contentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-sort",
+    stateScope: "target",
+    fallbackPolicy: "strict-target",
+    stateTarget: "th",
   },
   {
     surface: "content",
@@ -886,6 +1080,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: contentGenerated,
     sampleRequired: true,
     stateAttribute: "data-adlaire-copied",
+    stateScope: "trigger",
+    fallbackPolicy: "no-target",
   },
   {
     surface: "content",
@@ -895,6 +1091,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: contentGenerated,
     sampleRequired: false,
     stateAttribute: "aria-selected",
+    stateScope: "group",
+    fallbackPolicy: "closest-root",
   },
   {
     surface: "content",
@@ -904,6 +1102,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: contentGenerated,
     sampleRequired: true,
     stateAttribute: "aria-current",
+    stateScope: "group",
+    fallbackPolicy: "closest-root",
   },
   {
     surface: "wysiwyg",
@@ -913,6 +1113,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: wysiwygGenerated,
     sampleRequired: true,
     stateAttribute: "aria-pressed",
+    stateScope: "group",
+    fallbackPolicy: "closest-root",
   },
   {
     surface: "wysiwyg",
@@ -922,6 +1124,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: wysiwygGenerated,
     sampleRequired: true,
     stateAttribute: "aria-expanded",
+    stateScope: "trigger",
+    fallbackPolicy: "strict-target",
   },
   {
     surface: "wysiwyg",
@@ -931,6 +1135,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: wysiwygGenerated,
     sampleRequired: true,
     stateAttribute: "aria-selected",
+    stateScope: "group",
+    fallbackPolicy: "closest-root",
   },
   {
     surface: "wysiwyg",
@@ -940,6 +1146,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: wysiwygGenerated,
     sampleRequired: true,
     stateAttribute: "aria-pressed",
+    stateScope: "group",
+    fallbackPolicy: "closest-root",
   },
   {
     surface: "wysiwyg",
@@ -949,6 +1157,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: wysiwygGenerated,
     sampleRequired: true,
     stateAttribute: "aria-selected",
+    stateScope: "group",
+    fallbackPolicy: "closest-root",
   },
   {
     surface: "wysiwyg",
@@ -958,6 +1168,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: wysiwygGenerated,
     sampleRequired: true,
     stateAttribute: "aria-selected",
+    stateScope: "group",
+    fallbackPolicy: "closest-root",
   },
   {
     surface: "components",
@@ -966,6 +1178,8 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     source: componentSource,
     generated: componentGenerated,
     sampleRequired: false,
+    stateScope: "document",
+    fallbackPolicy: "no-target",
   },
   {
     surface: "forms",
@@ -975,6 +1189,9 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: formGenerated,
     sampleRequired: false,
     stateAttribute: "aria-expanded",
+    stateScope: "target",
+    fallbackPolicy: "closest-root",
+    stateTarget: "[data-adlaire-combobox-input]",
   },
   {
     surface: "content",
@@ -985,6 +1202,9 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: contentGenerated,
     sampleRequired: false,
     stateAttribute: "aria-sort",
+    stateScope: "target",
+    fallbackPolicy: "strict-target",
+    stateTarget: "th",
   },
   {
     surface: "wysiwyg",
@@ -994,6 +1214,98 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     generated: wysiwygGenerated,
     sampleRequired: false,
     stateAttribute: "aria-expanded",
+    stateScope: "target",
+    fallbackPolicy: "closest-root",
+    stateTarget: "[data-adlaire-wysiwyg-toggle]",
+  },
+  {
+    surface: "components",
+    hook: "data-adlaire-copy",
+    event: "click",
+    source: componentSource,
+    generated: componentGenerated,
+    sampleRequired: false,
+    stateAttribute: "data-adlaire-copied",
+    stateScope: "trigger",
+    fallbackPolicy: "no-target",
+  },
+  {
+    surface: "components",
+    hook: "data-adlaire-remove",
+    event: "click",
+    source: componentSource,
+    generated: componentGenerated,
+    sampleRequired: false,
+    stateScope: "target",
+    fallbackPolicy: "document-query",
+    stateTarget: "[data-adlaire-target]",
+  },
+  {
+    surface: "components",
+    hook: "data-adlaire-select",
+    event: "click",
+    source: componentSource,
+    generated: componentGenerated,
+    sampleRequired: false,
+    stateAttribute: "aria-selected",
+    stateScope: "group",
+    fallbackPolicy: "closest-root",
+  },
+  {
+    surface: "components",
+    hook: "data-adlaire-service-check",
+    event: "click",
+    source: componentSource,
+    generated: componentGenerated,
+    sampleRequired: true,
+    stateAttribute: "aria-checked",
+    stateScope: "trigger",
+    fallbackPolicy: "no-target",
+  },
+  {
+    surface: "components",
+    hook: "data-adlaire-search-input",
+    event: "input",
+    source: componentSource,
+    generated: componentGenerated,
+    sampleRequired: false,
+    stateScope: "target",
+    fallbackPolicy: "document-query",
+    stateTarget: "[data-adlaire-search-count], [data-adlaire-filter-count]",
+  },
+  {
+    surface: "components",
+    hook: "data-adlaire-split-pane",
+    event: "keydown",
+    source: componentSource,
+    generated: componentGenerated,
+    sampleRequired: false,
+    stateAttribute: "data-adlaire-pane-ratio",
+    stateScope: "trigger",
+    fallbackPolicy: "closest-root",
+  },
+  {
+    surface: "components",
+    hook: "data-adlaire-carousel-action",
+    event: "click",
+    source: componentSource,
+    generated: componentGenerated,
+    sampleRequired: false,
+    stateAttribute: "data-adlaire-carousel-index",
+    stateScope: "target",
+    fallbackPolicy: "closest-root",
+    stateTarget: "[data-adlaire-carousel]",
+  },
+  {
+    surface: "components",
+    hook: "data-adlaire-carousel-index",
+    event: "click",
+    source: componentSource,
+    generated: componentGenerated,
+    sampleRequired: false,
+    stateAttribute: "aria-current",
+    stateScope: "group",
+    fallbackPolicy: "closest-root",
   },
 ] as const;
 
@@ -1042,31 +1354,12 @@ export function uiInteractionStateAttributes(): readonly string[] {
 export function uiInteractionFallbackPolicy(
   contract: UIInteractionContract,
 ): UIInteractionFallbackPolicy {
-  if (!contract.stateAttribute) return "no-target";
-  if (contract.hook.includes("input") || contract.hook.includes("file")) {
-    return "document-query";
-  }
-  if (
-    contract.hook.includes("toggle") || contract.hook.includes("select") ||
-    contract.hook.includes("option") || contract.hook.includes("preset") ||
-    contract.hook.includes("card") || contract.hook.includes("item")
-  ) return "closest-root";
-  return "strict-target";
+  return contract.fallbackPolicy ?? "no-target";
 }
-
 export function uiInteractionStateScope(
   contract: UIInteractionContract,
 ): UIInteractionStateScope {
-  if (!contract.stateAttribute) return "document";
-  if (
-    contract.hook.includes("option") || contract.hook.includes("select") ||
-    contract.hook.includes("preset") || contract.hook.includes("line") ||
-    contract.hook.includes("card") || contract.hook.includes("item")
-  ) return "group";
-  if (contract.hook.includes("input") || contract.hook.includes("copy")) {
-    return "target";
-  }
-  return "trigger";
+  return contract.stateScope ?? "trigger";
 }
 
 export function uiInteractionInputModality(
@@ -1117,8 +1410,91 @@ export function uiInteractionAuditRecords(): readonly UIInteractionAuditRecord[]
     generated: contract.generated,
     samplePolicy: contract.sampleRequired ? "required" : "optional",
     stateAttribute: contract.stateAttribute ?? null,
+    stateTarget: contract.stateTarget ?? contract.hook,
     fallbackPolicy: uiInteractionFallbackPolicy(contract),
     stateScope: uiInteractionStateScope(contract),
     inputModality: uiInteractionInputModality(contract),
   }));
 }
+
+// Configuration, state and structural attributes without an independent event binding.
+export const UI_SUPPORT_ATTRIBUTES: readonly string[] = [
+  "data-adlaire-bulk-action-tray",
+  "data-adlaire-carousel",
+  "data-adlaire-code-copy-status",
+  "data-adlaire-column",
+  "data-adlaire-column-manager",
+  "data-adlaire-column-root",
+  "data-adlaire-column-status",
+  "data-adlaire-combobox",
+  "data-adlaire-copied",
+  "data-adlaire-date-",
+  "data-adlaire-date-picker",
+  "data-adlaire-disclosure-state",
+  "data-adlaire-dismiss-reason",
+  "data-adlaire-field-dirty",
+  "data-adlaire-field-touched",
+  "data-adlaire-file-count",
+  "data-adlaire-file-empty",
+  "data-adlaire-file-output",
+  "data-adlaire-filter",
+  "data-adlaire-filter-count",
+  "data-adlaire-filter-empty",
+  "data-adlaire-filter-item",
+  "data-adlaire-filter-root",
+  "data-adlaire-group",
+  "data-adlaire-inert-background",
+  "data-adlaire-list",
+  "data-adlaire-multi-select",
+  "data-adlaire-multi-select-empty",
+  "data-adlaire-multi-select-output",
+  "data-adlaire-option-group",
+  "data-adlaire-overlay-depth",
+  "data-adlaire-overlay-inert",
+  "data-adlaire-pagination",
+  "data-adlaire-pagination-status",
+  "data-adlaire-pane-ratio",
+  "data-adlaire-panel-max",
+  "data-adlaire-panel-min",
+  "data-adlaire-panel-size",
+  "data-adlaire-panel-step",
+  "data-adlaire-radio-card-group",
+  "data-adlaire-radio-card-output",
+  "data-adlaire-range",
+  "data-adlaire-range-output",
+  "data-adlaire-range-prefix",
+  "data-adlaire-range-suffix",
+  "data-adlaire-range-value",
+  "data-adlaire-saved-view-root",
+  "data-adlaire-saved-view-status",
+  "data-adlaire-search-count",
+  "data-adlaire-search-empty",
+  "data-adlaire-search-item",
+  "data-adlaire-search-root",
+  "data-adlaire-segmented-control",
+  "data-adlaire-segmented-output",
+  "data-adlaire-select-list",
+  "data-adlaire-selected-count",
+  "data-adlaire-selection-counter",
+  "data-adlaire-selection-item",
+  "data-adlaire-selection-root",
+  "data-adlaire-sort-multi",
+  "data-adlaire-sort-order",
+  "data-adlaire-sort-state",
+  "data-adlaire-sort-status",
+  "data-adlaire-stepper",
+  "data-adlaire-stepper-input",
+  "data-adlaire-stepper-output",
+  "data-adlaire-switch-empty",
+  "data-adlaire-switch-group",
+  "data-adlaire-switch-output",
+  "data-adlaire-target",
+  "data-adlaire-toc",
+  "data-adlaire-token-count",
+  "data-adlaire-token-count-value",
+  "data-adlaire-token-input",
+  "data-adlaire-token-list",
+  "data-adlaire-toolbar-group",
+  "data-adlaire-validation-message",
+  "data-adlaire-wysiwyg-target",
+];
