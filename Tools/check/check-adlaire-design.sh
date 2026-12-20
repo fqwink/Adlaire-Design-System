@@ -233,6 +233,36 @@ abort("[Contract manifest] documentationGovernance requiredTerms must not be emp
 require_unique_values(documentation_terms, "documentation governance required term")
 abort("[Contract manifest] documentationGovernance requiredTerms must include JSON check contract manifest.") unless documentation_terms.include?("JSON check contract manifest")
 
+# Check each policy owner separately. A rule in a different document cannot cover a deletion.
+rules = documentation_governance["dataIntegrityRules"]
+general = %w[preservation comparison rollback markdown retireOldFormat zeroBugs]
+editor = %w[preservation atomicEdit isolatedSnapshots requestVersion]
+expected = general | editor
+abort("[Data integrity] dataIntegrityRules must be an object.") unless rules.is_a?(Hash)
+missing = expected - rules.keys
+unknown = rules.keys - expected
+abort("[Data integrity] missing rules: #{missing.join(", ")}") unless missing.empty?
+abort("[Data integrity] unknown rules: #{unknown.join(", ")}") unless unknown.empty?
+rules.each do |key, text|
+  abort("[Data integrity] invalid rule: #{key}") unless text.is_a?(String) && !text.strip.empty? && !text.match?(/[\r\n]/)
+end
+require_unique_values(rules.values, "data integrity rule")
+
+owners = { "AGENTS.md" => general, "Docs/Master_Spec" => general, "Docs/Editor_Master_Spec" => editor }
+owners.each do |path, keys|
+  require_existing_file(root, path, "data integrity policy")
+  text = File.read(File.join(root, path), encoding: "UTF-8")
+  abort("[Data integrity] invalid UTF-8: #{path}") unless text.valid_encoding?
+  # Only count policy bullets, not commented-out text or fenced examples.
+  lines = text.gsub(/<!--.*?(?:-->|\z)/m, "").gsub(/^ {0,3}(`{3,}|~{3,})[^\n]*\n.*?(?:^ {0,3}\1[ \t]*$|\z)/m, "").lines.map(&:chomp)
+  heading = "## データ保全とデータ整合性"
+  abort("[Data integrity] #{path} must contain one #{heading} section.") unless lines.count(heading) == 1
+  section = lines.drop(lines.index(heading) + 1).take_while { |line| !line.start_with?("#") }
+  keys.each do |key|
+    abort("[Data integrity] #{path} must contain exactly one matching rule: #{key}") unless section.count("- #{rules.fetch(key)}") == 1
+  end
+end
+
 inventory = manifest.fetch("repositoryInventory")
 inventory_file_groups = %w[rootFiles documents brandFiles sampleSupport tooling generatedCss generatedJavaScript]
 inventory_file_groups.each do |group|

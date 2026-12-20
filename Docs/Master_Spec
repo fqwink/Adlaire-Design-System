@@ -1,6 +1,6 @@
 # Adlaire-Design-System Master Specification
 
-Version: rev.153
+Version: rev.154
 
 `Docs/Master_Spec` is the overall source of truth for Adlaire-Design-System.
 
@@ -51,6 +51,21 @@ Documentation roles are intentionally separated:
 Contract definitions should not be duplicated across those documents unless a check-covered anchor explicitly requires the term.
 
 Reader guides must prefer navigation, responsibility summaries, and command entry points over full contract redefinition. Detailed check coverage terms remain anchored in `Docs/Master_Spec`, `Docs/Document_Index`, and `Tools/check/adlaire-design-contracts.json`.
+
+## データ保全とデータ整合性
+
+- データ保全とデータ整合性を絶対原則とし、データの欠落、破損、意図しない変更を禁止する。
+- 変更・変換・移行の前後で件数、識別子、内容、順序、参照関係を照合し、意図した差分だけがあることを確認する。
+- 処理に失敗した場合や整合性を確認できない場合は反映を中止し、変更前の状態を維持する。
+- ドキュメントと報告書は Markdown 形式に統一する。
+- 形式変換後は保存先から読み戻し、内容と参照の一致を確認してから、承認範囲内の不要な旧形式だけを撤廃する。
+- 既知の検査失敗ゼロ・未解決不具合ゼロを完了報告の必須条件とする。
+
+新規の文書・報告書には `.md` を使う。既存の `Docs/` 配下の拡張子のない仕様書・索引・カタログも Markdown として管理し、参照先のパスを維持する。開発・ビルド・生成・検査の構造化設定には引き続き JSON を使う。利用者の入力データや配布資産は文書形式の統一対象に含めない。
+
+照合では、形式の違いを除いて各項目の値と対応関係を比較する。件数の一致だけでは内容の一致を判定できない。複数ファイルを更新する場合は、正本、生成物、検査契約を一緒に検証し、一部の更新だけを残さない。
+
+通常検査とリリース検査は `documentationGovernance.dataIntegrityRules` に基づき、`AGENTS.md`、本仕様、`Docs/Editor_Master_Spec` の必須規定を文書ごとに照合する。規定の記載確認と実データの保全検証を区別し、変更対象の動作と変換結果も個別に検証する。
 
 ## Startup Synchronization
 
