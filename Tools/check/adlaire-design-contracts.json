@@ -144,6 +144,17 @@
   "contractCoverage": {
     "minimumComponentContractCount": 31,
     "minimumInteractionContractCount": 103,
+    "additionalSampleSections": {
+      "admin-operations-core": [
+        "admin-ops-title"
+      ],
+      "data-workbench-core": [
+        "data-workbench-record-title"
+      ],
+      "form-input-core": [
+        "advanced-ui-title"
+      ]
+    },
     "requiredComponentCoverage": [
       "catalog",
       "sample"
@@ -376,7 +387,7 @@
       "Brand/adlaire-ogp-default.png",
       "Brand/adlaire-image-brand-overview.webp"
     ],
-    "brandFilePattern": "^adlaire-(logo|image|ogp|icon|brand)-.+\\.(svg|png|webp)$",
+    "brandFilePattern": "^adlaire-(?:(?:logo|icon)-.+\\.svg|(?:image|ogp)-.+\\.(?:png|webp)|brand-.+\\.(?:svg|png|webp))$",
     "brandSupportFiles": [
       ".gitkeep",
       "README.md"
@@ -485,7 +496,29 @@
         "adlaire-icon-status-permission-granted.svg",
         "adlaire-icon-status-slo-met.svg"
       ]
-    ]
+    ],
+    "brandMetadata": {
+      "Brand/adlaire-logo-primary.svg": {
+        "width": 720,
+        "height": 160,
+        "sha256": "b891f3505b04327e997910e4a96523050d03f052eb94625a2bfec88e13de3983"
+      },
+      "Brand/adlaire-logo-mark.svg": {
+        "width": 192,
+        "height": 192,
+        "sha256": "e65e7f1d81e4b7df447ff11568155f5c8d2959301bb0d01bc3bb2861c4ab325a"
+      },
+      "Brand/adlaire-ogp-default.png": {
+        "width": 1200,
+        "height": 630,
+        "sha256": "551d96d2988f6bd9cc9606c8d8cd6beb0ccc00b59d815ac90f352a22884694b5"
+      },
+      "Brand/adlaire-image-brand-overview.webp": {
+        "width": 1440,
+        "height": 720,
+        "sha256": "49f6d1459eb4bb58fad833ee4d4778184d5c3e642fa19998f171eaa5e9a8e1f9"
+      }
+    }
   },
   "documentationGovernance": {
     "dataIntegrityRules": {
@@ -563,7 +596,40 @@
       "check-covered contract",
       "Catalog Governance",
       "Pending Tasks"
-    ]
+    ],
+    "termOwners": {
+      "npm packages": [
+        "Docs/README.en.md"
+      ],
+      "Deno-backed generated CSS parity check": [
+        "Docs/README.en.md"
+      ],
+      "Visual Baseline hash": [
+        "Docs/Document_Index"
+      ],
+      "Complete Deno release evidence": [
+        "Docs/Document_Index"
+      ],
+      "zero known check failures": [
+        "Docs/Document_Index"
+      ],
+      "Category naming": [
+        "Docs/Icon_Set_Catalog"
+      ],
+      "Catalog Governance": [
+        "Docs/Icon_Set_Catalog",
+        "Docs/Brand_Asset_Catalog",
+        "Docs/Generic_Component_Catalog",
+        "Docs/Admin_UI_Catalog",
+        "Docs/WYSIWYG_Editor_UI_Catalog"
+      ],
+      "Brand asset inventory is checked": [
+        "Docs/Brand_Asset_Catalog"
+      ],
+      "Pending Tasks": [
+        "Docs/Pending_Tasks"
+      ]
+    }
   },
   "repositoryInventory": {
     "rootFiles": [

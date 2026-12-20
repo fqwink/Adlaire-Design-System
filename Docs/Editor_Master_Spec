@@ -57,6 +57,17 @@ The runtime keeps invalid commands from mutating document state. Duplicate block
 
 検証では TypeScript 正本と配布版 `EditorUI/editor.js` に同じ入力と操作を与える。成功時は意図した差分と取り消し・やり直し後の内容を照合する。失敗時は操作前後の状態を比較する。返却値の変更、保存中の再編集、応答の順序逆転についても、文書と履歴、未保存状態が保たれることを確認する。
 
+## 編集と発行の受け入れ条件
+
+以下は正本と配布版の両方で確認する要件である。実装の適合は各操作の結果と操作前後の文書で判定する。
+
+| 対象 | 判定 |
+| --- | --- |
+| `canDispatch` | 文書や履歴を変更せず、対象 ID、位置、入力形式、読み取り専用、ロックを実行時と同じ規則で判定する。存在しない対象や不正な位置には `false` を返す。外部ツールの実行結果や非同期処理の成功は保証しない。 |
+| `meta.locked` | `true` のブロックとその子孫は更新、移動、削除、分割、結合から保護する。親への操作で保護対象が失われる場合も拒否する。一括編集では一つでも違反があれば全体を確定しない。選択と閲覧は許可し、ロック解除後に編集できることを確認する。 |
+| 保存と発行 | 検証に失敗した下書きは原本を維持し、復旧用に内容を欠落なく退避できる場合だけ保存を許可する。発行には対象の版で必要な同期・非同期検証の合格を求める。不合格または検証中なら理由を返し、発行要求や開始通知を出さない。 |
+| 未保存状態 | `dirty` は最後に保存成功を確認した文書との差分を表す。初回保存までは読み込んだ文書を基準にする。選択だけの変更や同値更新は差分に含めない。取り消しややり直しで基準の内容に戻れば `false` にする。 |
+
 ## Runtime Responsibility Checkpoints
 
 | Module | Checkpoint |
@@ -107,6 +118,6 @@ The repository check verifies required files, generated outputs, catalog governa
 | `const request = editor.save()` | `editor.completeSave({ requestId })` | `editor.failSave(message, requestId)` |
 | `const request = editor.requestPublish()` | `editor.completePublish({ requestId })` | `editor.failPublish(message, requestId)` |
 
-ここで `const requestId = request.state.requestId` とする。処理中の最新要求と異なる ID、完了済み要求への再通知は無視する。互換性のため単独要求では ID を省略できる。要求の重複や処理中の文書差し替えで応答先が曖昧な場合は ID が必要になる。遅れて届く通知を区別できるよう非同期処理では常に ID を渡す。保存開始後に文書が変わった場合、保存成功後も `dirty` を維持する。
+ここで `const requestId = request.state.requestId` とする。処理中の最新要求と異なる ID、完了済み要求への再通知は無視する。互換性のため単独要求では ID を省略できる。要求の重複や処理中の文書差し替えで応答先が曖昧な場合は ID が必要になる。遅れて届く通知を区別できるよう非同期処理では常に ID を渡す。保存成功時はその要求で送った内容を基準にする。保存中に加えた変更が残る場合は `dirty` を維持する。
 
 選択のみの変更は未保存の編集に含めず、取り消し履歴とやり直し履歴を維持する。挿入時は子孫も含めて ID の重複を検査する。子ブロックが失われる分割と結合は `block.split.children`、`block.merge.children` で拒否する。組み込み側は UI の読み取り専用状態と処理中状態を `aria-readonly` と `aria-busy` に反映する。

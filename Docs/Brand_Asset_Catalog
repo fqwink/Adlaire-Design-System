@@ -20,6 +20,12 @@ JPG, JPEG, GIF, PDF, AI, PSD, and EPS are not used.
 
 Brand asset inventory is checked by required file, allowed naming pattern, and allowed extension. Files outside the approved logo, image, OGP, brand-specific icon, and explanatory asset patterns are not accepted.
 
+## 資産の照合
+
+`Brand/` 直下に通常ファイルだけを置く。補助ファイルは [検査契約](../Tools/check/adlaire-design-contracts.json) の `assetInventory.brandSupportFiles` に限定する。隠しファイルも検査し、下位ディレクトリとシンボリックリンクは認めない。
+
+`requiredBrandAssets` と `brandMetadata` のパスを実ファイルと照合する。SVG はルート要素、名前空間、`viewBox` の幅と高さを調べる。PNG と WebP はヘッダーから形式と寸法を読み取る。各ファイルの SHA-256 を照合し、資産の差し替え時は実際の表示も確認してから台帳を更新する。
+
 ## Assets
 
 | ID | File | Type | Role | State |

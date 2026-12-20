@@ -59,6 +59,10 @@ The current repository name is `Adlaire-Design`. The formal system name is `Adla
 - `.adlaire-wysiwyg-save-banner`
 - `.adlaire-wysiwyg-lock-banner`
 
+## サンプルの掲載範囲
+
+[編集画面の見本](../Samples/design/index.html) の初期 HTML には上記の必須クラスがすべて含まれる。選択や開閉で変化する状態は操作前後に確認する。例えば `adlaire-wysiwyg-block-selected` は選択先と一致すること、読み取り専用では表示と編集制限が一致することを [エディター仕様](Editor_Master_Spec) に従って検査する。
+
 ## Catalog Governance
 
 | Item | Rule |

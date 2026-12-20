@@ -16,6 +16,16 @@ Contract definitions live in `Docs/Master_Spec`. This matrix records which catal
 
 `TypeScript/Tests/` records Deno unit tests for high-value repository contracts. Deno unit test target coverage and Deno unit test execution verify CSS target metadata, CSS source modules, component and interaction metadata, and editor runtime state transitions without creating a new authority layer.
 
+## サンプルの掲載範囲
+
+[サンプル画面](../Samples/design/index.html) の各 `section` を `aria-labelledby` の値で識別する。主な掲載節は `TypeScript/UI/component-contracts.ts` の `sampleSection`、複数の節にまたがる場合の追加分は [検査契約](../Tools/check/adlaire-design-contracts.json) の `contractCoverage.additionalSampleSections` に記載する。各節には対象のクラスが少なくとも一つ必要で、指定した節の合計で必須クラスをすべて確認する。他の節の同名クラスは数えない。
+
+| 契約 ID | 主な掲載節 | 追加の掲載節 |
+| --- | --- | --- |
+| `admin-operations-core` | `admin-title` | `admin-ops-title` |
+| `data-workbench-core` | `advanced-ui-title` | `data-workbench-record-title` |
+| `form-input-core` | `quality-title` | `advanced-ui-title` |
+
 ## Contract Matrix
 
 | Family | Catalog / spec | CSS source | Generated CSS | JavaScript source | Generated JavaScript | Sample coverage | Check coverage |

@@ -1,10 +1,16 @@
 # Adlaire-Design-System Icon Set Catalog
 
-This catalog governs the official 1520 SVG icons stored in `Icons/` for Adlaire-Design-System.
+This catalog governs the official SVG icons stored in `Icons/` for Adlaire-Design-System.
 
 The current repository name is `Adlaire-Design`. The formal system name is `Adlaire-Design-System`.
 
-The icon set contains exactly 1520 SVG files. The file system is the implementation inventory; this catalog defines governance, category rules, usage rules, and verification rules.
+The file system is the implementation inventory; this catalog defines governance, category rules, usage rules, and verification rules.
+
+## 公式総数とサンプル掲載数
+
+公式総数は `Icons/` 直下の SVG ファイル数で、同じ図柄の別名も含む。[サンプル画面](../Samples/design/index.html) の `img` から参照する公式アイコンの固有の参照先は 125 件。同じファイルが複数回使われても1件と数える。検査では両方の件数と参照先の存在を確認する。
+
+`Icons/` 直下の隠しファイルを含めて列挙し、`.gitkeep` と規定の SVG 以外のファイル、下位ディレクトリ、シンボリックリンクは認めない。
 
 ## Categories
 
@@ -46,8 +52,10 @@ The icon set contains exactly 1520 SVG files. The file system is the implementat
 | Synchronization | Update `Docs/Master_Spec`, this catalog, `Icons/`, and checks when needed. |
 | Change unit | Specification, catalog, SVG files, and check updates are reviewed together. |
 
-Samples can demonstrate icon usage and link to the official 1520 SVG icons, but Samples are not the source of truth.
+Samples can demonstrate icon usage and link to the official SVG icons, but Samples are not the source of truth.
 
 ## 同じ図柄を持つ公開名
 
 内容がバイト単位で一致する SVG は、既存の公開名を維持し、`assetInventory.sharedIconFiles` にグループ単位で記録する。通常検査ではファイルの追加、削除、図柄の変更によってグループが変わると停止する。変更時は公開名ごとの用途と互換性を確認してから一覧を更新する。
+
+[検査契約](../Tools/check/adlaire-design-contracts.json) の各グループの先頭名を照合用の代表名とする。利用時には文脈に合う公開名を選ぶ。例えば `action-pause` と `media-pause` は停止操作を共通の図柄で表し、操作一般とメディア再生で呼び分ける。`status-approved` と `status-online` のように意味が異なる状態を同時に示す場合は、承認済み・オンラインなどの文言を添えて区別する。ここではファイル名の共通部分 `adlaire-icon-` と `.svg` を省略した。

@@ -690,7 +690,6 @@ This catalog expects the following class families to remain implemented:
 - `.adlaire-change-summary-card`
 - `.adlaire-undo-action-banner`
 - `.adlaire-import-job-card`
-- `.adlaire-export-job-card`
 - `.adlaire-sync-queue-panel`
 - `.adlaire-data-quality-score`
 - `.adlaire-duplicate-warning-card`
@@ -968,6 +967,18 @@ This catalog expects the following class families to remain implemented:
 - `.adlaire-cloud-secret-vault`
 - `.adlaire-cloud-quota-panel`
 - `.adlaire-cloud-cost-summary`
+
+## サンプルの掲載範囲
+
+[サンプル画面](../Samples/design/index.html) の初期 HTML に必須クラス名が完全一致するものを静的な掲載例とする。次の12件は個別に組み込む場合の選択肢として、配布 CSS で確認する。
+
+| 用途 | 静的な掲載例の対象外 | 確認方法 |
+| --- | --- | --- |
+| 画面全体の枠 | `.adlaire-app-shell`、`.adlaire-public-layout`、`.adlaire-layout-frame`、`.adlaire-master-detail-layout` | 画面全体を占める枠を見本の中に重ねると親の寸法が変わるため、独立した画面で確認する。サイドバーの開閉時は `adlaire-sidebar-collapsed`、`aria-expanded`、実際の表示と操作可否を照合する。 |
+| グリッド | `.adlaire-grid`、`.adlaire-dashboard-grid`、`.adlaire-resource-grid`、`.adlaire-editor-grid` | `UI/grid.css` の各構成を、広い親と狭い親に置いて列幅を確認する。 |
+| 操作と通知 | `.adlaire-toolbar`、`.adlaire-alert`、`.adlaire-empty-state`、`.adlaire-toast-viewport` | 見本は用途別のツールバー、状態表示、通知キューを扱う。汎用の枠や通知の配置は利用画面で確認する。 |
+
+動的に付く状態クラスは初期 HTML の件数に含めず、操作前後の値、フォーカスと表示を検査する。
 
 ## Catalog Governance
 
