@@ -73,7 +73,7 @@ export const COMPONENTS_OPERATIONS_INDUSTRY_CIVIC_CSS =
 .adlaire-application-review-board,
 .adlaire-volunteer-shift-board,
 .adlaire-shelter-status-board {
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
 }
 
 .adlaire-eligibility-check-item,

@@ -108,7 +108,7 @@ export const COMPONENTS_OPERATIONS_ADMIN_GOVERNANCE_CSS =
 
 .adlaire-admin-status-board {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
   gap: 12px;
   padding: 12px;
 }

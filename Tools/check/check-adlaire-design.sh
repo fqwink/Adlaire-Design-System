@@ -1933,7 +1933,7 @@ for editor_contract in \
   'TypeScript/Editor/index.ts|export * from "./history.ts"' \
   'TypeScript/Editor/index.ts|export * from "./events.ts"' \
   'TypeScript/Editor/index.ts|export * from "./validation.ts"' \
-  'TypeScript/Editor/index.ts|export * from "./commands.ts"' \
+  'TypeScript/Editor/index.ts|} from "./commands.ts"' \
   'TypeScript/Editor/index.ts|export * from "./core.ts"' \
   'TypeScript/Editor/index.ts|window.AdlaireEditor' \
   'TypeScript/Editor/core.ts|HeadlessEditorController' \
@@ -2106,6 +2106,12 @@ end
 
 index_text = File.read(File.join(root, "TypeScript/Editor/index.ts"))
 editor_modules.map { |entry| entry.fetch("module").delete_suffix(".ts") }.reject { |name| name == "index" }.each do |name|
+  if name == "commands"
+    exported = index_text[/export \{([^}]+)\} from "\.\/commands\.ts"/m, 1].to_s.split(",").map(&:strip).reject(&:empty?)
+    expected = %w[applyCommand deleteBlock insertBlock mergeBlock moveBlock prepareCommand setDocumentMeta splitBlock updateBlock validUpdate] + ["type CommandResult"]
+    abort("[Editor runtime structural check] public command exports differ") unless exported.sort == expected.sort && !index_text.include?('export * from "./commands.ts"')
+    next
+  end
   abort("[Editor runtime structural check] index.ts must re-export #{name}.ts") unless index_text.include?(%Q(export * from "./#{name}.ts"))
 end
 RUBY

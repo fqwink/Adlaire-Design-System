@@ -40,7 +40,6 @@ export function getCssCompilerManifest(): CssCompilerManifest {
 type DenoLike = {
   readonly args?: readonly string[];
   readTextFile?: (path: string) => Promise<string>;
-  writeTextFile?: (path: string, data: string) => Promise<void>;
   exit?: (code?: number) => never;
 };
 
@@ -48,17 +47,6 @@ declare const Deno: DenoLike | undefined;
 
 function printLine(line: string): void {
   globalThis.console.log(line);
-}
-
-async function writeGeneratedCss(
-  files: readonly GeneratedCssFile[],
-): Promise<void> {
-  if (typeof Deno === "undefined" || !Deno.writeTextFile) {
-    throw new Error("generate-css requires Deno.writeTextFile.");
-  }
-  for (const file of files) {
-    await Deno.writeTextFile(file.path, file.css);
-  }
 }
 
 async function checkGeneratedCss(
@@ -80,7 +68,6 @@ async function checkGeneratedCss(
 
 async function main(args: readonly string[]): Promise<void> {
   const command = args[0] ?? "--list";
-  const files = generateCssFiles();
 
   if (command === "--list") {
     getCssCompilerManifest().targets.forEach(printLine);
@@ -88,13 +75,23 @@ async function main(args: readonly string[]): Promise<void> {
   }
 
   if (command === "generate-css") {
-    await writeGeneratedCss(files);
-    files.forEach((file) => printLine(`generated ${file.path}`));
+    const { generateSafely } = await import("../JavaScript/generate.ts");
+    await generateSafely("generate-css", () => {
+      const encoder = new TextEncoder();
+      return Promise.resolve(
+        new Map(
+          generateCssFiles().map(
+            (file) => [file.path, encoder.encode(file.css)],
+          ),
+        ),
+      );
+    });
+    cssTargetPaths().forEach((path) => printLine(`generated ${path}`));
     return;
   }
 
   if (command === "check-generated-css") {
-    const failures = await checkGeneratedCss(files);
+    const failures = await checkGeneratedCss(generateCssFiles());
     if (failures > 0) {
       Deno?.exit?.(1);
       return;

@@ -55,6 +55,12 @@ body {
   color: var(--adlaire-surface-card);
 }
 
+.sample-hero-inner,
+.sample-shell {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+
 .sample-shell {
   display: grid;
   gap: 28px;
@@ -83,6 +89,11 @@ body {
   border-radius: var(--adlaire-radius-sm);
   font-weight: 700;
   text-decoration: none;
+}
+
+.sample-showcase-nav a[aria-current="location"] {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
 }
 
 .sample-showcase-nav a:hover,
@@ -245,7 +256,7 @@ body {
 
 .sample-product-list strong {
   line-height: 1.2;
-  white-space: nowrap;
+  white-space: normal;
 }
 
 .sample-product-accent {
@@ -301,7 +312,7 @@ body {
 
 .sample-overlay-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(260px, 0.9fr) minmax(240px, 0.8fr);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
   gap: 16px;
   align-items: start;
 }
@@ -318,6 +329,10 @@ body {
   max-width: none;
   min-height: 220px;
   transform: none;
+}
+
+.sample-overlay-grid :is(.adlaire-dialog-header, .adlaire-dialog-footer) {
+  flex-wrap: wrap;
 }
 
 .sample-overlay-stack {
@@ -398,7 +413,7 @@ body {
 
 .sample-swatch-green {
   background: var(--adlaire-color-agws-green-primary);
-  color: #ffffff;
+  color: #000000;
 }
 
 .sample-swatch-surface {
@@ -844,10 +859,33 @@ body {
   .adlaire-logo-placement-guide,
   .adlaire-token-override-panel,
   .adlaire-brand-compliance-checklist {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .sample-product-copy h2 {
     font-size: 28px;
+  }
+}
+
+.sample-section,
+.sample-section > *,
+.sample-section :is(.adlaire-card, .adlaire-panel, .adlaire-field, .adlaire-input-group, .adlaire-date-input, .adlaire-range-field) {
+  min-inline-size: 0;
+}
+
+.sample-shell :is(button, .adlaire-button, .adlaire-badge, .adlaire-input-hint),
+.sample-actions a {
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 768px) {
+  .sample-showcase-nav {
+    position: static;
+  }
+
+  .sample-shell :is(.adlaire-input-group, .adlaire-card-header, .adlaire-panel-header, .adlaire-toolbar, .adlaire-card-actions) {
+    flex-wrap: wrap;
   }
 }

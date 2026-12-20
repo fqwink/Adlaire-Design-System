@@ -78,7 +78,7 @@ export const COMPONENTS_OPERATIONS_WORKFLOW_RECORDS_CSS = `.adlaire-query-bar,
 .adlaire-record-list,
 .adlaire-sync-queue-panel,
 .adlaire-merge-suggestion-panel {
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
 }
 
 .adlaire-record-row,

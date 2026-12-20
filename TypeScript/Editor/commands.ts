@@ -3,6 +3,7 @@ import {
   cloneJson,
   collectBlockIds,
   createDefaultBlockRegistry,
+  createEmptyDocument,
   findBlock,
   findBlockLocation,
   flattenBlocks,
@@ -10,11 +11,16 @@ import {
   isSafeResource,
   jsonValue,
   normalizeBlock,
+  retainedFields,
   sameData,
   type ToolRegistry,
   validateInlineContent,
 } from "./document.ts";
-import { inspectStructure } from "./validation.ts";
+import {
+  inspectDocument,
+  inspectStructure,
+  validBlockMeta,
+} from "./validation.ts";
 import { isValidPosition } from "./selection.ts";
 import { editorError } from "./events.ts";
 import type {
@@ -85,17 +91,31 @@ export function applyCommand(
   registry?: ToolRegistry,
 ): CommandResult {
   if (!jsonValue(document)) {
+    let copy: EditorDocument;
+    try {
+      copy = structuredClone(document);
+    } catch {
+      copy = createEmptyDocument();
+    }
     return failed(
-      document,
+      copy,
       editorError("document.invalid", "Expected a JSON document."),
     );
   }
-  const result = prepareCommand(document, command, registry);
+  const result = prepareRevision(document, command, registry);
+  if (result.changed) {
+    const error = inspectDocument(result.document, registry).current.errors
+      .find((e) => e.code !== "validation.pending");
+    if (error) return failed(cloneJson(document), error);
+  }
   return { ...result, document: cloneJson(result.document) };
 }
 
-// Only the controller may share untouched subtrees between immutable revisions.
-export function prepareCommand(
+// Keep the original public entry point detached even for failed commands.
+export const prepareCommand = applyCommand;
+
+// Internal only. The controller owns immutable revisions and validates the final batch.
+export function prepareRevision(
   document: EditorDocument,
   command: EditorCommand,
   registry: ToolRegistry = createDefaultBlockRegistry(),
@@ -278,7 +298,7 @@ function runInsertBlock(
   for (const child of flattenBlocks({ ...document, blocks: [payload.block] })) {
     if (
       (Object.keys(child.data).length ||
-        ["image", "file"].includes(child.type)) &&
+        ["image", "file", "unsupported"].includes(child.type)) &&
       !validUpdate(child.type, child.data)
     ) {
       return failed(
@@ -383,10 +403,7 @@ function runUpdateBlock(
   }
   if (
     (payload.data !== undefined && !validUpdate(target.type, payload.data)) ||
-    (payload.meta !== undefined &&
-      (!isRecord(payload.meta) ||
-        (payload.meta.locked !== undefined &&
-          typeof payload.meta.locked !== "boolean")))
+    (payload.meta !== undefined && !validBlockMeta(payload.meta))
   ) {
     return failed(
       document,
@@ -592,7 +609,17 @@ function runSplitBlock(
     blockId: payload.blockId,
     ...(payload.position === undefined ? {} : { position: payload.position }),
   };
-  const split = splitBlockData(location.block, splitPayload);
+  if (!validUpdate(location.block.type, location.block.data)) {
+    return failed(
+      document,
+      editorError(
+        "block.data.invalid",
+        "Invalid split source.",
+        location.block.id,
+      ),
+    );
+  }
+  const split = splitBlockData(withoutRange(location.block), splitPayload);
   if ("error" in split) return failed(document, split.error);
   const [left, right] = split.blocks;
   right.id = newId;
@@ -611,6 +638,15 @@ function runSplitBlock(
       (parent) => ({ ...parent, children: nextSiblings }),
     ),
   });
+}
+
+function withoutRange(block: EditorBlock): EditorBlock {
+  if (!block.meta?.sourceRange) return block;
+  const meta = { ...block.meta };
+  delete meta.sourceRange;
+  const copy: EditorBlock = { ...block, meta };
+  if (!Object.keys(meta).length) delete copy.meta;
+  return copy;
 }
 
 function runMergeBlock(
@@ -676,9 +712,18 @@ function runMergeBlock(
       ),
     );
   }
+  for (const block of [target, source]) {
+    if (!validUpdate(block.type, block.data)) {
+      return failed(
+        document,
+        editorError("block.data.invalid", "Invalid merge source.", block.id),
+      );
+    }
+  }
   const tool = registry?.get(target.type, "block");
   if (
-    !tool?.merge || !sameData(target.meta, source.meta) ||
+    !tool?.merge ||
+    !sameData(withoutRange(target).meta, withoutRange(source).meta) ||
     (target.type === "heading" && target.data.level !== source.data.level) ||
     (target.type === "list" && target.data.style !== source.data.style) ||
     (target.type === "code" && target.data.language !== source.data.language)
@@ -709,8 +754,11 @@ function runMergeBlock(
       target.id,
       (block) =>
         registry
-          ? normalizeBlock({ ...block, data: mergedData }, registry)
-          : { ...block, data: mergedData },
+          ? normalizeBlock(
+            { ...withoutRange(block), data: mergedData },
+            registry,
+          )
+          : { ...withoutRange(block), data: mergedData },
     ),
   });
 }
@@ -850,8 +898,11 @@ function indexInRange(index: number, size: number): boolean {
   return Number.isSafeInteger(index) && index >= 0 && index <= size;
 }
 export function validUpdate(type: string, data: unknown): boolean {
-  if (!isRecord(data)) return false;
+  if (!isRecord(data) || !retainedFields(type, data)) return false;
   switch (type) {
+    case "unsupported":
+      return typeof data.originalType === "string" &&
+        isRecord(data.originalData);
     case "code":
       return typeof data.code === "string" &&
         (data.language === undefined || typeof data.language === "string");

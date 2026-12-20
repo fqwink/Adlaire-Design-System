@@ -32,7 +32,19 @@ export * from "./selection.ts";
 export * from "./history.ts";
 export * from "./events.ts";
 export * from "./validation.ts";
-export * from "./commands.ts";
+export {
+  applyCommand,
+  type CommandResult,
+  deleteBlock,
+  insertBlock,
+  mergeBlock,
+  moveBlock,
+  prepareCommand,
+  setDocumentMeta,
+  splitBlock,
+  updateBlock,
+  validUpdate,
+} from "./commands.ts";
 export * from "./core.ts";
 
 export const AdlaireEditor = {

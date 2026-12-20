@@ -75,7 +75,7 @@ export const COMPONENTS_OPERATIONS_BUSINESS_MESSAGING_CSS =
 .adlaire-publish-queue,
 .adlaire-inbox-triage-board,
 .adlaire-consent-channel-matrix {
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
 }
 
 .adlaire-channel-list-item,

@@ -94,42 +94,44 @@ export function setOptionalText(
   if (target) target.textContent = value;
 }
 
-const copyRequests = new WeakMap<Element, symbol>();
-export async function writeClipboardText(
-  copy: Element,
-  text: string,
-  status: Element | null = null,
-): Promise<void> {
-  const token = Symbol();
-  copyRequests.set(copy, token);
-  if (status) copyRequests.set(status, token);
-  copy.removeAttribute("data-adlaire-copied");
-  copy.classList.remove("is-selected");
-  if (status) status.textContent = "";
-  try {
-    const clipboard = navigator.clipboard;
-    await clipboard.writeText(text);
-  } catch {
-    if (
-      status && copyRequests.get(status) === token &&
-      copyRequests.get(copy) === token
-    ) {
-      status.textContent = "Copy unavailable";
-    }
-    return;
-  }
-  if (copyRequests.get(copy) !== token) return;
-  copy.setAttribute("data-adlaire-copied", "true");
-  copy.classList.add("is-selected");
-  if (status && copyRequests.get(status) === token) {
-    status.textContent = "Copied";
-  }
-  globalThis.setTimeout(() => {
-    if (copyRequests.get(copy) !== token) return;
+export const writeClipboardText = (() => {
+  const copyRequests = new WeakMap<Element, symbol>();
+  return async function writeClipboardText(
+    copy: Element,
+    text: string,
+    status: Element | null = null,
+  ): Promise<void> {
+    const token = Symbol();
+    copyRequests.set(copy, token);
+    if (status) copyRequests.set(status, token);
     copy.removeAttribute("data-adlaire-copied");
     copy.classList.remove("is-selected");
-    if (
-      status?.textContent === "Copied" && copyRequests.get(status) === token
-    ) status.textContent = "";
-  }, 2000);
-}
+    if (status) status.textContent = "";
+    try {
+      const clipboard = navigator.clipboard;
+      await clipboard.writeText(text);
+    } catch {
+      if (
+        status && copyRequests.get(status) === token &&
+        copyRequests.get(copy) === token
+      ) {
+        status.textContent = "Copy unavailable";
+      }
+      return;
+    }
+    if (copyRequests.get(copy) !== token) return;
+    copy.setAttribute("data-adlaire-copied", "true");
+    copy.classList.add("is-selected");
+    if (status && copyRequests.get(status) === token) {
+      status.textContent = "Copied";
+    }
+    globalThis.setTimeout(() => {
+      if (copyRequests.get(copy) !== token) return;
+      copy.removeAttribute("data-adlaire-copied");
+      copy.classList.remove("is-selected");
+      if (
+        status?.textContent === "Copied" && copyRequests.get(status) === token
+      ) status.textContent = "";
+    }, 2000);
+  };
+})();

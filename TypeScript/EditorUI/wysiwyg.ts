@@ -51,7 +51,8 @@ import {
     if (!source) return null;
     const trigger = source.closest(bindings.map((b) => b.selector).join(","));
     if (
-      !trigger || trigger.matches(".adlaire-wysiwyg") ||
+      !trigger || editorRoot(trigger) !== editorRoot(source) ||
+      trigger.matches(".adlaire-wysiwyg") ||
       isDisabledInteraction(trigger) || isWysiwygDisabled(trigger)
     ) return null;
     const binding = bindings.find((b) => trigger.matches(b.selector));
@@ -62,9 +63,21 @@ import {
     return element.closest(".adlaire-wysiwyg");
   }
 
+  function editorItems(root: Element | null, selector: string) {
+    return safeScopedQueryAll(root, selector).filter((item) =>
+      root && editorRoot(item) === editorRoot(root)
+    );
+  }
+  function editingText(source: Element | null) {
+    return source?.closest("input,textarea,select") ||
+      (source instanceof HTMLElement
+        ? source.isContentEditable
+        : source?.parentElement?.isContentEditable);
+  }
+
   function setMode(root: Element, mode: string): void {
     root.setAttribute("data-adlaire-wysiwyg-mode", mode);
-    safeScopedQueryAll(root, "[data-adlaire-wysiwyg-mode]").forEach(
+    editorItems(root, "[data-adlaire-wysiwyg-mode]").forEach(
       (trigger) => {
         const selected =
           trigger.getAttribute("data-adlaire-wysiwyg-mode") === mode;
@@ -81,10 +94,13 @@ import {
     const selector = trigger.getAttribute("data-adlaire-wysiwyg-target") ??
       trigger.getAttribute("aria-controls");
     if (!selector) return null;
-    if (selector.startsWith("#")) {
-      return document.getElementById(selector.slice(1));
-    }
-    return document.getElementById(selector) ?? safeDocumentQuery(selector);
+    const root = editorRoot(trigger);
+    const id = document.getElementById(
+      selector.startsWith("#") ? selector.slice(1) : selector,
+    );
+    if (id && editorRoot(id) === root) return id;
+    if (root) return editorItems(root, selector)[0] ?? null;
+    return safeDocumentQuery(selector);
   }
 
   const wysiwygPrimaryClickBindings: readonly WysiwygClickBinding[] = [
@@ -115,7 +131,7 @@ import {
 
   document.addEventListener("click", (event) => {
     const target = eventSourceElement(event);
-    if (target?.closest("input,textarea,select,[contenteditable=true]")) return;
+    if (editingText(target)) return;
     if (handleFirstWysiwygClick(target, wysiwygPrimaryClickBindings)) return;
     handleFirstWysiwygClick(target, wysiwygSelectionClickBindings);
   });
@@ -127,7 +143,7 @@ import {
     if (
       source &&
       (isWysiwygDisabled(source) ||
-        source.closest("input,textarea,select,[contenteditable=true]"))
+        editingText(source))
     ) return;
     if (moveCompositeSelection(event)) return;
     moveWysiwygControlSelection(event);
@@ -141,18 +157,26 @@ import {
 
   function togglePanel(toggle: Element): void {
     const panel = targetFor(toggle);
-    if (!panel) return;
+    if (!panel || editorRoot(toggle) !== editorRoot(panel)) return;
 
     setPanelState(
       toggle,
       panel,
-      toggle.getAttribute("aria-expanded") !== "true",
+      (panel as HTMLElement).hidden ||
+        panel.getAttribute("aria-hidden") === "true",
     );
   }
 
   function setPanelState(toggle: Element, panel: Element, open: boolean): void {
-    setBooleanAttribute(toggle, "aria-expanded", open);
-    toggle.classList.toggle("is-selected", open);
+    const root = editorRoot(toggle);
+    const controls = root
+      ? editorItems(root, "[data-adlaire-wysiwyg-toggle]")
+      : [toggle];
+    for (const button of controls) {
+      if (targetFor(button) !== panel) continue;
+      setBooleanAttribute(button, "aria-expanded", open);
+      button.classList.toggle("is-selected", open);
+    }
     setOpenState(panel as HTMLElement, open);
     setBooleanAttribute(panel, "aria-hidden", !open);
     panel.setAttribute(
@@ -166,14 +190,14 @@ import {
     const source = eventSourceElement(event);
     const root = source ? editorRoot(source) : null;
     if (!root) return false;
-    const toggles = safeScopedQueryAll(
+    const toggles = editorItems(
       root,
       "[data-adlaire-wysiwyg-toggle][aria-expanded='true']",
     ).filter((toggle) => editorRoot(toggle) === root && targetFor(toggle));
     const active = toggles.findLast((toggle) =>
       toggle === source || targetFor(toggle)?.contains(source)
     );
-    const panels = safeScopedQueryAll(
+    const panels = editorItems(
       root,
       ".adlaire-wysiwyg-mobile-sheet, .adlaire-wysiwyg-slash-menu, .adlaire-wysiwyg-suggestion-card, .adlaire-wysiwyg-assist-panel",
     ).filter((panel) => editorRoot(panel) === root && !panel.hidden);
@@ -204,7 +228,7 @@ import {
     if (!root) return;
     const group = trigger.getAttribute("data-adlaire-wysiwyg-toolbar-group") ??
       "";
-    safeScopedQueryAll(root, "[data-adlaire-wysiwyg-toolbar-group]").forEach(
+    editorItems(root, "[data-adlaire-wysiwyg-toolbar-group]").forEach(
       (item) => {
         const selected = item === trigger;
         setBooleanAttribute(item, "aria-pressed", selected);
@@ -219,7 +243,7 @@ import {
     const root = editorRoot(selectable);
     if (!root) return;
 
-    safeScopedQueryAll(
+    editorItems(
       root,
       "[data-adlaire-wysiwyg-select], .adlaire-wysiwyg-block-selected",
     ).forEach((item) => {
@@ -256,7 +280,7 @@ import {
   ): void {
     const root = item.closest(rootSelector) ?? editorRoot(item);
     if (!root) return;
-    safeScopedQueryAll(root, itemSelector).forEach((option) => {
+    editorItems(root, itemSelector).forEach((option) => {
       const selected = option === item;
       setBooleanAttribute(option, "aria-selected", selected);
       option.setAttribute("tabindex", selected ? "0" : "-1");
@@ -278,7 +302,7 @@ import {
       ".adlaire-wysiwyg-mobile-sheet, .adlaire-wysiwyg-slash-menu, .adlaire-wysiwyg-suggestion-card, .adlaire-wysiwyg-assist-panel",
     );
     if (!root) return false;
-    const items = safeScopedQueryAll(
+    const items = editorItems(
       root,
       "[data-adlaire-wysiwyg-slash-item], [data-adlaire-wysiwyg-suggestion], .adlaire-wysiwyg-slash-item, .adlaire-wysiwyg-suggestion, .adlaire-wysiwyg-assist-suggestion",
     )
@@ -339,7 +363,7 @@ import {
       ? "[data-adlaire-wysiwyg-toolbar-group]"
       : "[data-adlaire-wysiwyg-select]";
     const root = item.closest(".adlaire-wysiwyg-toolbar") ?? editorRoot(item);
-    const items = safeScopedQueryAll(root, selector).filter((option) =>
+    const items = editorItems(root, selector).filter((option) =>
       !option.hidden && !isDisabledInteraction(option)
     );
     const current = items.indexOf(item);
@@ -372,7 +396,7 @@ import {
     itemSelector: string,
   ): void {
     safeScopedQueryAll(document, rootSelector).forEach((root) => {
-      const items = safeScopedQueryAll(root, itemSelector).filter((item) =>
+      const items = editorItems(root, itemSelector).filter((item) =>
         !item.hidden && !isDisabledInteraction(item)
       );
       const selected = items.find((item) =>
@@ -393,7 +417,7 @@ import {
       const mode = root.getAttribute("data-adlaire-wysiwyg-mode");
       if (mode) setMode(root, mode);
 
-      const selectedToolbarGroup = safeScopedQueryAll(
+      const selectedToolbarGroup = editorItems(
         root,
         "[data-adlaire-wysiwyg-toolbar-group]",
       )
@@ -403,10 +427,10 @@ import {
         );
       if (selectedToolbarGroup) selectToolbarGroup(selectedToolbarGroup);
 
-      const selectedBlock = safeScopedQuery(
+      const selectedBlock = editorItems(
         root,
         "[data-adlaire-wysiwyg-select][aria-selected='true'], .adlaire-wysiwyg-block-selected",
-      );
+      )[0];
       if (selectedBlock) selectBlock(selectedBlock);
     });
   }
@@ -423,7 +447,7 @@ import {
   safeScopedQueryAll(document, "[data-adlaire-wysiwyg-toggle][aria-expanded]")
     .forEach((toggle) => {
       const panel = targetFor(toggle);
-      if (panel) {
+      if (panel && editorRoot(toggle) === editorRoot(panel)) {
         setPanelState(
           toggle,
           panel,

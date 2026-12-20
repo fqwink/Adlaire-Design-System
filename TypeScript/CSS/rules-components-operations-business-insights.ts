@@ -79,7 +79,7 @@ export const COMPONENTS_OPERATIONS_BUSINESS_INSIGHTS_CSS =
 .adlaire-funnel-stage-board,
 .adlaire-adoption-metric-grid,
 .adlaire-report-parameter-bar {
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
 }
 
 .adlaire-ticket-priority-item,

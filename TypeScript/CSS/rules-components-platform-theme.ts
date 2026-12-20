@@ -45,7 +45,7 @@ export const COMPONENTS_PLATFORM_THEME_CSS = `.adlaire-theme-workspace-panel,
 .adlaire-logo-placement-guide,
 .adlaire-token-override-panel,
 .adlaire-brand-compliance-checklist {
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
 }
 
 .adlaire-color-ramp-row,

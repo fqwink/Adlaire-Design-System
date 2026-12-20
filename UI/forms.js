@@ -142,8 +142,7 @@ function setOptionalText(target, value) {
     formBinding("data-adlaire-filter-input", handleFilterInput),
     inputBinding("data-adlaire-combobox-input", applyCombobox),
     inputBinding("data-adlaire-range-input", syncRangeInput),
-    fieldBinding("data-adlaire-character-count", updateCharacterCount),
-    fieldBinding("data-adlaire-validate", validateField)
+    fieldBinding("data-adlaire-character-count", updateCharacterCount)
   ];
   const formClickBindings = [
     formBinding("data-adlaire-combobox-option", selectComboboxOption),
@@ -184,12 +183,15 @@ function setOptionalText(target, value) {
       if (root) syncStepperOutput(input, root);
     }
     handleEveryFormInteraction(input, formInputBindings);
+    syncFieldGroup(input, true);
   });
   document.addEventListener("click", (event)=>{
     handleFirstFormInteraction(eventSourceElement(event), formClickBindings);
   });
   document.addEventListener("change", (event)=>{
-    handleEveryFormInteraction(eventSourceElement(event), formChangeBindings);
+    const input = eventSourceElement(event);
+    handleEveryFormInteraction(input, formChangeBindings);
+    syncFieldGroup(input, true);
   });
   document.addEventListener("keydown", (event)=>{
     if (event.defaultPrevented || event.isComposing) return;
@@ -210,19 +212,34 @@ function setOptionalText(target, value) {
   });
   new MutationObserver((records)=>{
     for (const { target } of records){
+      if (!(target instanceof Element)) continue;
       if (target instanceof HTMLFieldSetElement) {
-        safeScopedQueryAll(target, "[data-adlaire-validate]").forEach((el)=>{
-          if (isSupportedField(el)) syncValidationState(el, false);
-        });
+        for (const field of Array.from(target.elements)){
+          syncFieldGroup(field, false);
+        }
       }
-      if (target instanceof Element && isSupportedField(target) && target.hasAttribute("data-adlaire-validate")) syncValidationState(target, false);
+      syncFieldGroup(target, false);
+      const root = target.closest("[data-adlaire-combobox]");
+      const inputs = root ? safeScopedQueryAll(root, "[data-adlaire-combobox-input]") : safeScopedQueryAll(target, "[data-adlaire-combobox-input]");
+      for (const input of inputs){
+        syncComboboxState(input, input.getAttribute("aria-expanded") === "true");
+      }
     }
   }).observe(document, {
     attributes: true,
     attributeFilter: [
       "disabled",
+      "aria-disabled",
       "readonly",
-      "required"
+      "required",
+      "pattern",
+      "min",
+      "max",
+      "minlength",
+      "maxlength",
+      "step",
+      "multiple",
+      "type"
     ],
     subtree: true
   });
@@ -243,10 +260,26 @@ function setOptionalText(target, value) {
           const initial = initialTokens.get(list);
           if (initial) list.replaceChildren(...initial);
         });
-        safeScopedQueryAll(form, "[data-adlaire-field-touched], [data-adlaire-field-dirty]").forEach((wrapper)=>{
-          wrapper.removeAttribute("data-adlaire-field-touched");
-          wrapper.removeAttribute("data-adlaire-field-dirty");
-        });
+        for (const field of Array.from(form.elements)){
+          if (!isSupportedField(field)) continue;
+          const wrapper = field.closest(".adlaire-field");
+          wrapper?.removeAttribute("data-adlaire-field-touched");
+          wrapper?.removeAttribute("data-adlaire-field-dirty");
+          if (!form.contains(field)) {
+            syncFieldGroup(field, false);
+            if (field instanceof HTMLInputElement) {
+              if (field.hasAttribute("data-adlaire-range-input")) {
+                syncRangeInput(field);
+              }
+              if (field.hasAttribute("data-adlaire-combobox-input")) {
+                syncComboboxState(field, false);
+              }
+              if (field.hasAttribute("data-adlaire-toggle-input")) {
+                syncToggleInput(field);
+              }
+            }
+          }
+        }
         initializeFormState(form);
       }
     }, 0);
@@ -404,10 +437,19 @@ function setOptionalText(target, value) {
     }
     toggle.classList.toggle("is-selected", toggleInput.checked);
   }
-  function validateField(field) {
-    const wrapper = field?.closest(".adlaire-field");
-    if (!field || !wrapper) return;
-    syncValidationState(field, true);
+  // A radio group and its summary belong to a form even outside its subtree.
+  function syncFieldGroup(field, interaction) {
+    if (!field || !isSupportedField(field)) return;
+    const picker = field.closest("[data-adlaire-date-picker]");
+    if (picker) reflectDatePresets(picker);
+    if (field instanceof HTMLInputElement && field.type === "radio" && field.name) {
+      const group = field.form ? Array.from(field.form.elements) : safeScopedQueryAll(document, "input[type=radio]");
+      for (const other of group){
+        if (other instanceof HTMLInputElement && other.type === "radio" && other.form === field.form && other.name === field.name && other.hasAttribute("data-adlaire-validate")) syncValidationState(other, interaction);
+      }
+    } else if (field.hasAttribute("data-adlaire-validate")) {
+      syncValidationState(field, interaction);
+    }
   }
   function syncValidationState(field, markInteraction) {
     const wrapper = field.closest(".adlaire-field");
@@ -448,23 +490,35 @@ function setOptionalText(target, value) {
     if (field instanceof HTMLInputElement && (field.type === "checkbox" || field.type === "radio")) {
       return field.defaultChecked ? field.value || "on" : "";
     }
+    if (field instanceof HTMLInputElement && field.type === "range") {
+      const reset = field.cloneNode();
+      reset.removeAttribute("form");
+      const owner = document.createElement("form");
+      owner.append(reset);
+      owner.reset();
+      return reset.value;
+    }
     return field.defaultValue;
   }
   function updateValidationSummary(field) {
-    const form = field.closest("form");
+    const form = isSupportedField(field) ? field.form : null;
     const summary = safeScopedQuery(form, "[data-adlaire-validate-summary]");
     if (!form || !summary) return;
     if (!summary.hasAttribute("aria-live")) {
       summary.setAttribute("aria-live", "polite");
     }
     if (!summary.hasAttribute("role")) summary.setAttribute("role", "alert");
-    const invalidFields = safeScopedQueryAll(form, "[data-adlaire-validate]").filter((item)=>item.getAttribute("aria-invalid") === "true");
-    setOpenState(summary, invalidFields.length > 0);
-    summary.textContent = invalidFields.length === 0 ? "" : invalidFields.map((item)=>fieldLabel(item)).join(", ");
+    const invalidFields = Array.from(form.elements).filter(isSupportedField).filter((field)=>field.hasAttribute("data-adlaire-validate") && field.getAttribute("aria-invalid") === "true");
+    const message = invalidFields.map(fieldLabel).join(", ");
+    if (summary.hidden !== !invalidFields.length || summary.classList.contains("is-open") !== !!invalidFields.length) setOpenState(summary, invalidFields.length > 0);
+    if (summary.textContent !== message) summary.textContent = message;
   }
   function fieldLabel(field) {
-    const label = field.closest("label");
-    const labelText = label ? Array.from(label.childNodes).filter((node)=>node.nodeType === Node.TEXT_NODE).map((node)=>node.textContent?.trim() ?? "").filter((text)=>text !== "").join(" ") : "";
+    const labelText = Array.from(field.labels ?? []).map((label)=>{
+      const copy = label.cloneNode(true);
+      copy.querySelectorAll("input,select,textarea,button,[role=alert],[aria-hidden=true]").forEach((el)=>el.remove());
+      return copy.textContent?.trim() ?? "";
+    }).filter(Boolean).join(" ");
     return labelText || field.getAttribute("aria-label") || field.name || "Field";
   }
   let optionSequence = 0;
@@ -516,10 +570,13 @@ function setOptionalText(target, value) {
       option.setAttribute("tabindex", "-1");
       const visible = !query || normalize(option.textContent).includes(query);
       option.hidden = !visible;
-      if (visible) visibleCount += 1;
+      if (visible && !option.matches("[disabled],[aria-disabled=true]")) {
+        visibleCount += 1;
+      }
     });
-    syncComboboxOptionState(root, input.value);
-    const expanded = !input.matches(":disabled") && !input.readOnly && visibleCount > 0 && allowEmptyQuery;
+    const enabled = !isDisabledInteraction(input) && !input.readOnly;
+    syncComboboxOptionState(root, enabled ? input.value : "");
+    const expanded = enabled && visibleCount > 0 && allowEmptyQuery;
     list.hidden = !expanded;
     setBooleanAttribute(input, "aria-expanded", expanded);
     if (!expanded) {
@@ -532,7 +589,7 @@ function setOptionalText(target, value) {
     const selectedValue = normalize(value);
     safeScopedQueryAll(root, "[data-adlaire-combobox-option]").forEach((option)=>{
       const optionValue = option.getAttribute("data-adlaire-combobox-option") ?? option.textContent?.trim() ?? "";
-      const selected = selectedValue !== "" && normalize(optionValue) === selectedValue;
+      const selected = !option.matches("[disabled],[aria-disabled=true]") && selectedValue !== "" && normalize(optionValue) === selectedValue;
       setBooleanAttribute(option, "aria-selected", selected);
       option.classList.toggle("is-selected", selected);
     });
@@ -552,7 +609,7 @@ function setOptionalText(target, value) {
     const root = option.closest("[data-adlaire-combobox]");
     const input = safeScopedQuery(root, "[data-adlaire-combobox-input]");
     const list = safeScopedQuery(root, "[role='listbox'], .adlaire-combobox-listbox");
-    if (!root || !input || input.matches(":disabled") || input.readOnly || isDisabledInteraction(option)) return;
+    if (!root || !input || isDisabledInteraction(input) || input.readOnly || isDisabledInteraction(option)) return;
     const value = option.getAttribute("data-adlaire-combobox-option") ?? option.textContent?.trim() ?? "";
     const changed = input.value !== value;
     input.value = value;
@@ -701,9 +758,15 @@ function setOptionalText(target, value) {
     syncStatusTarget(output);
     setOptionalText(output, input.value);
   }
+  function tokenField(root) {
+    const add = safeScopedQuery(root, "[data-adlaire-token-add]");
+    const selector = add?.getAttribute("data-adlaire-token-input") || 'input:not([type="hidden"])';
+    const fields = safeScopedQueryAll(root, selector).filter((field)=>field instanceof HTMLInputElement && field.type !== "hidden");
+    return fields.length === 1 ? fields[0] : null;
+  }
   function addTokenFromTrigger(trigger) {
     const root = trigger.closest("[data-adlaire-token-input], .adlaire-token-input");
-    const input = safeScopedQuery(root, trigger.getAttribute("data-adlaire-token-input") ?? "input");
+    const input = tokenField(root);
     const list = safeScopedQuery(root, trigger.getAttribute("data-adlaire-token-list") ?? ".adlaire-token-list");
     const value = input?.value.trim() ?? "";
     if (!root || !input || !list || input.matches(":disabled") || input.readOnly || value === "") return;
@@ -732,10 +795,12 @@ function setOptionalText(target, value) {
   }
   function removeToken(trigger) {
     const root = trigger.closest("[data-adlaire-token-input], .adlaire-token-input");
-    const field = safeScopedQuery(root, "input");
-    if (!root || field?.matches(":disabled") || field?.readOnly) return;
+    const field = tokenField(root);
+    if (!root || !field || isDisabledInteraction(field) || field.readOnly) {
+      return;
+    }
     const removable = trigger.matches(".adlaire-token") ? trigger : trigger.closest(".adlaire-token") ?? trigger;
-    const nextFocus = removable.nextElementSibling ?? removable.previousElementSibling ?? safeScopedQuery(root, "input");
+    const nextFocus = removable.nextElementSibling ?? removable.previousElementSibling ?? field;
     removable.remove();
     updateTokenCount(root);
     if (field) {
@@ -765,6 +830,20 @@ function setOptionalText(target, value) {
   }
   function updateCharacterCount(field) {
     syncCharacterCount(field, true);
+  }
+  function reflectDatePresets(root) {
+    for (const preset of safeScopedQueryAll(root, "[data-adlaire-date-preset]")){
+      const selected = [
+        "start",
+        "end"
+      ].every((side)=>{
+        const name = "data-adlaire-date-" + side;
+        const input = safeScopedQuery(root, preset.getAttribute(name));
+        return input instanceof HTMLInputElement && input.value !== "" && input.value === preset.getAttribute(name + "-value");
+      });
+      if (preset.getAttribute("aria-pressed") !== booleanState(selected)) setBooleanAttribute(preset, "aria-pressed", selected);
+      preset.classList.toggle("is-selected", selected);
+    }
   }
   function applyDatePreset(preset) {
     syncDatePreset(preset, true);
@@ -855,7 +934,8 @@ function setOptionalText(target, value) {
     });
     safeScopedQueryAll(scope, "[data-adlaire-date-picker]").forEach((root)=>{
       const selected = safeScopedQuery(root, "[data-adlaire-date-preset][aria-pressed='true'], [data-adlaire-date-preset].is-selected");
-      if (selected) syncDatePreset(selected, false);
+      if (selected && scope === document) syncDatePreset(selected, false);
+      reflectDatePresets(root);
     });
     safeScopedQueryAll(scope, "[data-adlaire-file-input]").forEach(updateFileInput);
     safeScopedQueryAll(scope, "[data-adlaire-toggle-input]").forEach(syncToggleInput);
@@ -868,7 +948,9 @@ function setOptionalText(target, value) {
       syncCharacterCount(field, false);
     });
     safeScopedQueryAll(scope, "[data-adlaire-validate]").forEach((field)=>{
-      syncValidationState(field, false);
+      if (scope === document || field.form === scope) {
+        syncValidationState(field, false);
+      }
     });
   }
   initializeFormState();

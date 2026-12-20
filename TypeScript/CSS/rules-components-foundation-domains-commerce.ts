@@ -96,7 +96,7 @@ export const COMPONENTS_FOUNDATION_DOMAINS_COMMERCE_CSS =
 
 .adlaire-product-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
   gap: 12px;
 }
 

@@ -137,6 +137,8 @@ Editor runtime module registry contract に従い、上表、`TypeScript/Editor/
 | `const request = editor.save()` | `editor.completeSave({ requestId })` | `editor.failSave(message, requestId)` |
 | `const request = editor.requestPublish()` | `editor.completePublish({ requestId })` | `editor.failPublish(message, requestId)` |
 
-ここで `const requestId = request.state.requestId` とする。処理中の最新要求と異なる ID、完了済み要求への再通知は無視する。互換性のため単独要求では ID を省略できる。要求の重複や処理中の文書差し替えがあった後は、同じインスタンスの該当処理で以後の要求にも ID が必要になる。遅れて届く通知を区別できるよう非同期処理では常に ID を渡す。保存成功時はその要求で送った内容を基準にする。保存中に加えた変更が残る場合は `dirty` を維持する。
+ここで `const requestId = request.state.requestId` とする。処理中の最新要求と異なる ID、完了済み要求への再通知は無視する。互換性のため単独要求では ID を省略できる。ID を指定した応答を受理した後、要求が重複した後、または処理中に文書を差し替えた後は、同じインスタンスの該当処理で以後の要求にも ID が必要になる。遅れて届く通知を区別できるよう非同期処理では常に ID を渡す。保存成功時はその要求で送った内容を基準にする。保存中に加えた変更が残る場合は `dirty` を維持する。
+
+保存・発行の付随情報には JSON で往復できる値だけを使用する。発行要求の対象は要求時の文書である。`lastCompletedAt` は編集中の版が発行されたときだけ設定し、編集後や古い版の完了時には残さない。
 
 選択のみの変更は未保存の編集に含めず、取り消し履歴とやり直し履歴を維持する。挿入時は子孫も含めて ID の重複を検査する。子ブロックが失われる分割と結合は `block.split.children`、`block.merge.children` で拒否する。組み込み側は UI の読み取り専用状態と処理中状態を `aria-readonly` と `aria-busy` に反映する。

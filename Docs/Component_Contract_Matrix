@@ -115,3 +115,15 @@
 検証概要では入力欄と概要の表示先を分け、フォームの所有関係に従って結果を反映する。試験記録には操作ごとに成功、禁止、解除、複数配置のどれを確認したかと未確認条件を残す。複数箇所にあるクラスは掲載節ごとに調べ、意図的に非表示の要素を除き、必要な各要素の位置、幅、内容の欠け、操作可能性を確かめる。
 
 見本の `.adlaire-command-list` と `.adlaire-range-input` は構造を示す。`.adlaire-folder-item` は操作対象の識別にも使う。単独の CSS セレクターがない場合も、構造・操作・装飾の役割を確認してから扱う。
+
+### 初期化と再同期の確認箇所
+
+| 対象 | 初期化 | 更新と終了 | ブラウザ試験 |
+| --- | --- | --- | --- |
+| フォームと概要 | `forms.ts` の `initializeFormState` | `syncFieldGroup` が入力と制約変更を反映する。リセット確定後に `form.elements` で外部項目も再計算する | `checkFormOwnership` |
+| モーダルとサイドバー | `components.ts` の `initializeSelectedComponentState`、`initializeShellState` | `syncOverlayRootState`、`restoreFocus`、`setSidebarState` で追加・取り外し、開閉、幅変更を処理する | `checkFixtures`、`checkSharedControls` |
+| エディターの操作 | `wysiwyg.ts` の `initializeWysiwygState` | `editorItems` で範囲を絞り、`setPanelState` と `closeWysiwygSurface` で開閉を同期する | `checkSharedControls` |
+| 表の列と並べ替え | `components.ts` の `initialSpans`、`content.ts` の `sortTable` | `setColumnVisibility` は元の列数に基づいて復元する。`compareDecimal` は符号と各桁を比較する | `checkSharedControls` |
+| 宣言に基づく選択・切り替え | `interaction-contracts.ts` の `stateScope` と `stateAttribute` | 選択と切り替えを区別し、禁止時の状態保持、解除後の操作、元の状態への復帰を確認する | `checkContractStates` |
+
+`check-browser.sh` は画面幅ごとに観測した操作数と未確認数を出力する。観測したフックと未確認のフックは 1,440 px の結果で列挙する。各操作の成立条件は `TypeScript/Tests/browser.ts` の個別の判定で確認する。操作数は全状態の組み合わせの網羅率を示す値ではない。

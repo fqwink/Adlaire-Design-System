@@ -63,7 +63,7 @@ export const COMPONENTS_FOUNDATION_MEDIA_BASE_CSS = `.adlaire-hero-panel,
 }
 
 .adlaire-icon-list {
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
 }
 
 .adlaire-icon-list-item,

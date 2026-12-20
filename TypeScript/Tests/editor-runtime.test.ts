@@ -1,4 +1,5 @@
 import {
+  AdlaireEditor,
   applyCommand,
   createBlock,
   createDefaultToolRegistry,
@@ -7,6 +8,7 @@ import {
   type EditorDocument,
   handlePaste,
   isSafeHref,
+  prepareCommand,
   sanitizeDocument,
   updateBlock,
   validateDocument,
@@ -252,10 +254,11 @@ Deno.test("read-only locks undo, redo and batch without consuming history", () =
 
 Deno.test("distributed editor preserves locked history", async () => {
   const browser = {} as {
-    AdlaireEditor: { createEditor: typeof createEditor };
+    AdlaireEditor: typeof AdlaireEditor;
   };
   await withGlobals({ window: browser }, async () => {
     await import("../../EditorUI/editor.js");
+    await checkDrafts(browser.AdlaireEditor);
     checkDataSafety(browser.AdlaireEditor.createEditor);
     await checkRevisions(browser.AdlaireEditor.createEditor);
     checkLockedHistory(browser.AdlaireEditor.createEditor);
@@ -911,6 +914,358 @@ Deno.test("standalone editor commands respect locks and isolate returned documen
   document.meta = { circular: document };
   assert(
     !deleteBlock(document, { blockId: "a" }).changed,
-    "invalid documents must fail without cloning or modifying them",
+    "invalid commands must leave the input document unchanged",
   );
+});
+
+Deno.test("editor protects drafts, operation order and request identity", () =>
+  checkDrafts(AdlaireEditor));
+
+async function checkDrafts(api: typeof AdlaireEditor) {
+  const doc = (...blocks: EditorDocument["blocks"]): EditorDocument => ({
+    id: "draft",
+    schemaVersion: "1",
+    blocks,
+  });
+  const code = (value: string) => api.createBlock("code", { code: value }, "a");
+  const edit = (value: string) => ({
+    type: "update-block",
+    payload: { blockId: "a", data: { code: value } },
+  });
+  const merge = {
+    type: "merge-block",
+    payload: { targetBlockId: "a", sourceBlockId: "b" },
+  };
+  const split = { type: "split-block", payload: { blockId: "a" } };
+  const marked = { type: "text", text: "A😀B", marks: [{ type: "bold" }] };
+  const paragraph = (text: unknown, id = "a") =>
+    api.createBlock("paragraph", { text }, id);
+  for (
+    const bad of ["原稿本文", [marked, { type: "legacy", text: "OLD DATA" }]]
+  ) {
+    for (
+      const blocks of [[paragraph(bad), paragraph([marked], "b")], [
+        paragraph([marked]),
+        paragraph(bad, "b"),
+      ]]
+    ) {
+      const original = doc(...blocks);
+      const editor = api.createEditor({ document: original });
+      const point = { blockId: "a" };
+      editor.setSelection({ mode: "block", anchor: point, focus: point });
+      const selection = editor.getSelection();
+      for (const command of [merge, split]) {
+        assert(
+          !editor.canDispatch(command) && !editor.dispatch(command).changed,
+          "damaged source",
+        );
+        assert(
+          !editor.dispatchBatch([{
+            type: "set-document-meta",
+            payload: { meta: { v: 1 } },
+          }, command]).changed,
+          "atomic failure",
+        );
+      }
+      assertEquals(editor.getDocument(), original, "source intact");
+      assertEquals(editor.getSelection(), selection, "selection intact");
+      assert(
+        !editor.undo().changed && !editor.getSaveState().dirty,
+        "history intact",
+      );
+    }
+  }
+  const source = doc({
+    ...paragraph([marked]),
+    meta: { sourceRange: { start: 10, end: 14 } },
+  });
+  const e = api.createEditor({ document: source });
+  for (const offset of [2, 1, 3]) {
+    const point = { blockId: "a", path: ["text", 0, "text"], offset };
+    const command = {
+      type: "split-block",
+      payload: { ...split.payload, position: point },
+    };
+    assertEquals(
+      e.canDispatch({
+        type: "set-selection",
+        payload: { selection: { mode: "caret", anchor: point, focus: point } },
+      }),
+      offset !== 2,
+      "surrogate selection",
+    );
+    const result = e.dispatch(command);
+    assertEquals(result.changed, offset !== 2, "surrogate split");
+    if (offset === 2) continue;
+    assert(
+      result.document.blocks.every((block) => !block.meta?.sourceRange),
+      "split ranges",
+    );
+    assert(
+      e.dispatch({
+        type: merge.type,
+        payload: { ...merge.payload, sourceBlockId: "a-split" },
+      }).changed,
+      "merge",
+    );
+    assertEquals(
+      e.getDocument().blocks[0].data.text,
+      [marked],
+      "marks and text",
+    );
+    e.undo();
+    assertEquals(e.undo().document, source, "restore range");
+  }
+  for (
+    const meta of [
+      { sourceRange: { start: -1, end: 0 } },
+      { sourceRange: { start: 2, end: 1 } },
+      { sourceRange: { start: 1.5, end: 2 } },
+      { validationState: "typo" },
+    ]
+  ) {
+    const command = { type: "update-block", payload: { blockId: "a", meta } };
+    assert(
+      !e.canDispatch(command) && !e.dispatch(command).changed,
+      "invalid metadata",
+    );
+  }
+  const damaged = api.createEditor({
+    document: doc(code("original"), paragraph("unreadable", "b")),
+  });
+  assert(
+    !damaged.canDispatch(edit("change")) &&
+      !damaged.dispatch(edit("change")).changed,
+    "invalid sibling",
+  );
+  const locked = api.createEditor({
+    document: doc({ ...code(""), data: { code: 4 }, meta: { locked: true } }),
+  });
+  const unlock = {
+    type: "update-block",
+    payload: { blockId: "a", meta: { locked: false } },
+  };
+  assert(
+    !locked.canDispatch(unlock) && !locked.dispatch(unlock).changed,
+    "invalid locked data",
+  );
+  locked.setDocument(doc(code("restored")));
+  assert(
+    locked.canDispatch(edit("working")) &&
+      locked.dispatch(edit("working")).changed,
+    "recovered draft",
+  );
+  const draft = api.createEditor({ document: doc(code("old")) });
+  draft.dispatch(edit("unsaved"));
+  const sparse = Object.assign([1, 2], { extra: "hidden" });
+  delete sparse[0];
+  for (
+    const replacement of [
+      doc({ ...code(""), data: {} }),
+      doc({ ...code(""), data: { code: "", annotation: 42 } }),
+      doc(
+        api.createBlock("unsupported", {
+          originalType: "legacy",
+          originalData: [1],
+        }, "a"),
+      ),
+      { ...doc(code("new")), meta: { sparse } },
+    ]
+  ) {
+    assert(!api.validateDocument(replacement).valid, "invalid import");
+    draft.setDocument(replacement);
+    assertEquals(draft.getDocument(), doc(code("unsaved")), "draft retained");
+  }
+  assert(
+    draft.getSaveState().dirty && draft.undo().changed,
+    "import retains undo",
+  );
+  const raw = {
+    marks: [{ type: "link", href: "javascript:opaque" }],
+    nested: [{ value: 4 }],
+  };
+  const unknown = doc(api.createBlock("legacy", raw, "a"));
+  draft.setDocument(unknown);
+  const stored = draft.save().document;
+  assertEquals(
+    api.validateDocument(unknown).warnings,
+    api.validateDocument(stored).warnings,
+    "warning stability",
+  );
+  assertEquals(
+    api.sanitizeDocument(stored).blocks[0].data.originalData,
+    raw,
+    "opaque data",
+  );
+  draft.setDocument(stored);
+  assertEquals(draft.getDocument(), stored, "unknown round trip");
+  let action = () => {};
+  const tools = [{
+    type: "guard",
+    kind: "block" as const,
+    validate: () => {
+      action();
+      return true;
+    },
+  }];
+  const guarded = api.createEditor({
+    tools,
+    document: doc(code("base"), api.createBlock("guard", {}, "b")),
+  });
+  let nested = true;
+  action = () => {
+    action = () => {};
+    nested = guarded.dispatch(edit("inner")).changed;
+  };
+  assert(
+    guarded.dispatch(edit("outer")).changed && !nested,
+    "validator reentry",
+  );
+  action = () => guarded.setReadOnly(true);
+  assert(!guarded.dispatch(edit("blocked")).changed, "read-only at commit");
+  guarded.setReadOnly(false);
+  action = () => {
+    throw Error("validation");
+  };
+  assert(!guarded.dispatch(edit("exception")).changed, "exception");
+  action = () => {};
+  assertEquals(
+    guarded.undo().document.blocks[0],
+    code("base"),
+    "only accepted history",
+  );
+  const changes: unknown[] = [];
+  let first = true;
+  guarded.subscribe((event) => {
+    if (event.type === "validation:changed" && first) {
+      first = false;
+      guarded.dispatch(edit("B"));
+    }
+    if (event.type === "document:changed") {
+      changes.push(event.document.blocks[0].data.code);
+    }
+  });
+  assertEquals(
+    guarded.dispatch(edit("A")).document.blocks[0],
+    code("A"),
+    "return value",
+  );
+  assertEquals(changes, ["A", "B"], "ordered delivery");
+  assertEquals(guarded.undo().document.blocks[0], code("A"), "nested history");
+
+  const pending: Array<(value: boolean) => void> = [];
+  const delayed = api.createEditor({
+    document: doc(code("base")),
+    tools: [{
+      kind: "block",
+      type: "later",
+      validate: () => new Promise<boolean>((resolve) => pending.push(resolve)),
+    }],
+  });
+  const replace = (id: string) =>
+    delayed.setDocument(doc(api.createBlock("later", {}, id)));
+  async function settle(index: number, ok: boolean) {
+    pending[index](ok);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+  delayed.dispatch(edit("draft"));
+  replace("bad");
+  assertEquals(
+    delayed.getDocument(),
+    doc(code("draft")),
+    "pending retains data",
+  );
+  await settle(0, false);
+  assert(
+    delayed.getSaveState().dirty && delayed.undo().changed,
+    "rejected candidate retains history",
+  );
+  replace("outdated");
+  delayed.dispatch(edit("live"));
+  await settle(1, true);
+  assertEquals(delayed.getDocument(), doc(code("live")), "edit wins");
+  replace("old");
+  replace("new");
+  await settle(3, true);
+  await settle(2, true);
+  assertEquals(
+    delayed.getDocument().blocks[0].id,
+    "new",
+    "latest replacement wins",
+  );
+  assert(!delayed.undo().changed, "accepted replacement clears history");
+
+  const request = e.save();
+  e.completeSave(request.state);
+  const next = e.save();
+  assert(e.completeSave().saving, "ID required after identified response");
+  assert(!e.completeSave(next.state).saving, "current ID");
+  const publish = e.requestPublish();
+  e.dispatch(split);
+  assert(!e.completePublish(publish.state).lastCompletedAt, "older revision");
+  for (const kind of ["save", "requestPublish"] as const) {
+    let rejected = false;
+    try {
+      e[kind]({ reason: "manual", extra: NaN } as { reason: "manual" });
+    } catch (error) {
+      rejected = error instanceof TypeError;
+    }
+    assert(rejected, "non-JSON context");
+  }
+  let rejected = false;
+  try {
+    await api.handlePaste(
+      { type: "file", data: { name: "image" } },
+      api.createDefaultBlockRegistry(),
+    );
+  } catch (error) {
+    rejected = error instanceof TypeError;
+  }
+  assert(rejected, "unsupported file");
+  const normalized = await api.handlePaste(
+    { type: "text", data: "raw" },
+    api.createDefaultBlockRegistry([{
+      type: "custom",
+      kind: "block",
+      onPaste: () => ({ raw: true }),
+      normalize: () => ({ ok: true }),
+      validate: (data) => (data as { ok: boolean }).ok,
+    }]),
+  );
+  assertEquals(normalized[0].data, { ok: true }, "validate normalized paste");
+  const registry = api.createDefaultBlockRegistry([{
+    type: "custom",
+    kind: "block",
+    validate: () => false,
+  }]);
+  const invalid = api.applyCommand(
+    doc(code("draft"), api.createBlock("custom", {}, "b")),
+    edit("rejected"),
+    registry,
+  );
+  assert(
+    !invalid.changed && invalid.errors.length === 1,
+    "synchronous validation",
+  );
+}
+
+Deno.test("public preparation and invalid results never alias input", () => {
+  const input: EditorDocument = {
+    id: "d",
+    schemaVersion: "1",
+    blocks: [createBlock("code", { code: "source" }, "a")],
+  };
+  const command = { type: "set-document-meta", payload: { meta: { key: 1 } } };
+  const output = prepareCommand(input, command);
+  output.document.blocks[0].data.code = "changed";
+  assertEquals(input.blocks[0].data.code, "source", "public ownership");
+  input.meta = { value: NaN, cycle: input };
+  const result = applyCommand(input, command);
+  assert(
+    !result.changed && result.document.meta?.cycle === result.document &&
+      Number.isNaN(result.document.meta.value),
+    "detached invalid data",
+  );
+  result.document.blocks.length = 0;
+  assertEquals(input.blocks.length, 1, "failure ownership");
 });

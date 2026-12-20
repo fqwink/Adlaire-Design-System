@@ -1,10 +1,11 @@
-import { prepareCommand, validUpdate } from "./commands.ts";
+import { prepareRevision, validUpdate } from "./commands.ts";
 import {
   asRecord,
   cloneDocument,
   cloneJson,
   createDefaultBlockRegistry,
   createEmptyDocument,
+  findBlock,
   flattenBlocks,
   jsonValue,
   normalizeDocument,
@@ -14,7 +15,11 @@ import {
 import { editorError, EventBus } from "./events.ts";
 import { History } from "./history.ts";
 import { normalizeSelection, sameSelection } from "./selection.ts";
-import { inspectDocument, inspectStructure } from "./validation.ts";
+import {
+  inspectDocument,
+  inspectStructure,
+  validateBlock,
+} from "./validation.ts";
 import type {
   EditorCommand,
   EditorCommandResult,
@@ -84,6 +89,9 @@ export class HeadlessEditorController implements EditorController {
   #readOnly: boolean;
   #sequence = 0;
   #revision = 0;
+  #epoch = 0;
+  #busy = false;
+  #publishingRevision = -1;
   #saved: EditorDocument;
   #saving?: EditorDocument;
   #validation: EditorValidationResult = {
@@ -132,7 +140,40 @@ export class HeadlessEditorController implements EditorController {
     return cloneDocument(this.#document);
   }
 
+  #transaction<T>(work: () => T): T {
+    return this.#events.batch(() => {
+      this.#busy = true;
+      try {
+        return work();
+      } finally {
+        this.#busy = false;
+      }
+    });
+  }
+
+  #blocked(): EditorCommandResult {
+    return {
+      document: this.getDocument(),
+      selection: this.getSelection(),
+      changed: false,
+      errors: [editorError("command.busy", "An edit is in progress.")],
+    };
+  }
+
   setDocument(document: EditorDocument): void {
+    if (this.#busy) {
+      this.#emitError(
+        editorError(
+          "command.busy",
+          "Cannot replace a document during validation.",
+        ),
+      );
+      return;
+    }
+    this.#transaction(() => this.#replace(document, ++this.#epoch));
+  }
+
+  #replace(document: EditorDocument, epoch: number): void {
     if (this.#readOnly) {
       this.#emitError(
         editorError("command.readOnly", "Document is read-only."),
@@ -169,6 +210,21 @@ export class HeadlessEditorController implements EditorController {
       this.#emitError(error);
       return;
     }
+    if (check.ready) {
+      check.ready.then((validation) => {
+        if (this.#epoch !== epoch || this.#readOnly) return;
+        this.#transaction(() => {
+          if (!validation.valid) this.#emitError(validation.errors[0]);
+          else this.#install(candidate, validation);
+        });
+      });
+      return;
+    }
+    if (epoch !== this.#epoch || this.#readOnly) return;
+    this.#install(candidate, check.current);
+  }
+
+  #install(candidate: EditorDocument, current: EditorValidationResult): void {
     const previous = this.#selection;
     this.#document = candidate;
     this.#saved = candidate;
@@ -180,7 +236,7 @@ export class HeadlessEditorController implements EditorController {
     this.#publishState = { publishing: false };
     this.#history.clear();
     this.#revision++;
-    this.#emitValidation(check);
+    this.#emitValidation({ current, ready: undefined });
     this.#events.emit({
       type: "document:changed",
       document: this.#document,
@@ -199,6 +255,10 @@ export class HeadlessEditorController implements EditorController {
   }
 
   dispatch(command: EditorCommand): EditorCommandResult {
+    if (this.#busy) return this.#blocked();
+    return this.#transaction(() => this.#dispatch(command));
+  }
+  #dispatch(command: EditorCommand): EditorCommandResult {
     const validation = validateDispatchCommand(
       command,
       this.#readOnly,
@@ -221,6 +281,10 @@ export class HeadlessEditorController implements EditorController {
   }
 
   dispatchBatch(commands: EditorCommand[]): EditorCommandResult {
+    if (this.#busy) return this.#blocked();
+    return this.#transaction(() => this.#dispatchBatch(commands));
+  }
+  #dispatchBatch(commands: EditorCommand[]): EditorCommandResult {
     if (!Array.isArray(commands)) {
       return this.#error(
         "command.batch.invalid",
@@ -247,6 +311,7 @@ export class HeadlessEditorController implements EditorController {
   }
 
   #edit(commands: EditorCommand[]): EditorCommandResult {
+    const epoch = this.#epoch;
     const before = { document: this.#document, selection: this.#selection };
     let document = before.document, selection = before.selection;
     let check: ReturnType<typeof inspectDocument> | undefined;
@@ -260,7 +325,7 @@ export class HeadlessEditorController implements EditorController {
           }
           continue;
         }
-        const result = prepareCommand(document, command, this.#registry);
+        const result = prepareRevision(document, command, this.#registry);
         if (result.errors.length) return this.#fail(result.errors[0]);
         if (!result.changed) continue;
         document = result.document;
@@ -278,6 +343,15 @@ export class HeadlessEditorController implements EditorController {
           e.code !== "validation.pending"
         );
         if (error) return this.#fail(error);
+        if (
+          this.#readOnly || epoch !== this.#epoch ||
+          before.document !== this.#document
+        ) {
+          return this.#error(
+            "command.readOnly",
+            "Edit was invalidated before commit.",
+          );
+        }
         this.#history.push({
           before,
           after: { document, selection },
@@ -301,7 +375,10 @@ export class HeadlessEditorController implements EditorController {
   }
 
   canDispatch(command: EditorCommand): boolean {
-    if (!validateDispatchCommand(command, this.#readOnly, "single").ok) {
+    if (
+      this.#busy ||
+      !validateDispatchCommand(command, this.#readOnly, "single").ok
+    ) {
       return false;
     }
     if (command.type === "request-publish") return this.#validation.valid;
@@ -311,8 +388,32 @@ export class HeadlessEditorController implements EditorController {
       return value === null ||
         normalizeSelection(this.#document, value) !== null;
     }
-    return prepareCommand(this.#document, command, this.#preflight).errors
-      .length === 0;
+    const result = prepareRevision(this.#document, command, this.#preflight);
+    if (result.errors.length) return false;
+    if (!result.changed) return true;
+    // A data-only update cannot change IDs, nesting, locks or sibling content.
+    // Keep the full recovery check for damaged documents and structural edits.
+    if (this.#validation.valid && command.type === "update-block") {
+      const payload = asRecord(command.payload);
+      if (payload.meta === undefined && typeof payload.blockId === "string") {
+        const block = findBlock(result.document, payload.blockId);
+        if (
+          block && !block.children &&
+          [
+            "code",
+            "paragraph",
+            "quote",
+            "callout",
+            "heading",
+            "divider",
+            "image",
+            "file",
+            "list",
+          ].includes(block.type)
+        ) return validateBlock(block, this.#preflight).valid;
+      }
+    }
+    return inspectDocument(result.document, this.#preflight).current.valid;
   }
 
   getSelection(): EditorSelection | null {
@@ -320,7 +421,7 @@ export class HeadlessEditorController implements EditorController {
   }
 
   setSelection(selection: EditorSelection | null): void {
-    this.#setSelection(selection);
+    if (!this.#busy) this.#transaction(() => this.#setSelection(selection));
   }
 
   getSaveState(): SaveState {
@@ -344,6 +445,7 @@ export class HeadlessEditorController implements EditorController {
   setReadOnly(readOnly: boolean): void {
     const next = Boolean(readOnly);
     if (this.#readOnly === next) return;
+    this.#epoch++;
     this.#readOnly = next;
     this.#events.emit({ type: "readOnly:changed", readOnly: next });
   }
@@ -360,6 +462,10 @@ export class HeadlessEditorController implements EditorController {
   }
 
   undo(): EditorCommandResult {
+    if (this.#busy) return this.#blocked();
+    return this.#transaction(() => this.#undo());
+  }
+  #undo(): EditorCommandResult {
     if (this.#readOnly) {
       return this.#error("command.readOnly", "History is read-only.");
     }
@@ -386,6 +492,10 @@ export class HeadlessEditorController implements EditorController {
   }
 
   redo(): EditorCommandResult {
+    if (this.#busy) return this.#blocked();
+    return this.#transaction(() => this.#redo());
+  }
+  #redo(): EditorCommandResult {
     if (this.#readOnly) {
       return this.#error("command.readOnly", "History is read-only.");
     }
@@ -412,6 +522,7 @@ export class HeadlessEditorController implements EditorController {
   }
 
   save(context: SaveContext = { reason: "manual" }): SaveRequest {
+    if (!jsonValue(context)) throw new TypeError("Expected JSON save context.");
     const document = this.getDocument();
     const detachedContext = cloneJson(context);
     this.#overlappingSave ||= this.#saveState.saving;
@@ -440,6 +551,7 @@ export class HeadlessEditorController implements EditorController {
         ? this.#overlappingSave
         : state.requestId !== this.#saveState.requestId)
     ) return this.getSaveState();
+    this.#overlappingSave ||= state.requestId !== undefined;
     const normalizedState = normalizeCompletionError(state, "Save failed.");
     const failed =
       Object.prototype.hasOwnProperty.call(normalizedState, "error") &&
@@ -471,6 +583,7 @@ export class HeadlessEditorController implements EditorController {
         ? this.#overlappingSave
         : requestId !== this.#saveState.requestId)
     ) return this.getSaveState();
+    this.#overlappingSave ||= requestId !== undefined;
     this.#saving = undefined;
     this.#saveState = {
       ...this.#saveState,
@@ -487,6 +600,9 @@ export class HeadlessEditorController implements EditorController {
   requestPublish(
     context: PublishContext = { reason: "manual" },
   ): PublishRequest {
+    if (!jsonValue(context)) {
+      throw new TypeError("Expected JSON publish context.");
+    }
     const validation = cloneJson(this.#validation);
     const document = this.getDocument();
     if (!validation.valid) {
@@ -501,6 +617,7 @@ export class HeadlessEditorController implements EditorController {
     }
     const detachedContext = cloneJson(context);
     this.#overlappingPublish ||= this.#publishState.publishing;
+    this.#publishingRevision = this.#revision;
     this.#publishState = {
       ...this.#publishState,
       publishing: true,
@@ -525,6 +642,7 @@ export class HeadlessEditorController implements EditorController {
         ? this.#overlappingPublish
         : state.requestId !== this.#publishState.requestId)
     ) return this.getPublishState();
+    this.#overlappingPublish ||= state.requestId !== undefined;
     const normalizedState = normalizeCompletionError(state, "Publish failed.");
     this.#publishState = {
       ...this.#publishState,
@@ -551,6 +669,9 @@ export class HeadlessEditorController implements EditorController {
       });
       return this.getPublishState();
     }
+    if (this.#publishingRevision !== this.#revision) {
+      delete this.#publishState.lastCompletedAt;
+    }
     this.#events.emit({
       type: "publish:completed",
       state: this.getPublishState(),
@@ -566,7 +687,7 @@ export class HeadlessEditorController implements EditorController {
         : requestId !== this.#publishState.requestId)
     ) return this.getPublishState();
     return this.completePublish({
-      requestId: this.#publishState.requestId,
+      ...(requestId === undefined ? {} : { requestId }),
       error: normalizeStateError(error, "Publish failed."),
     });
   }
@@ -576,6 +697,7 @@ export class HeadlessEditorController implements EditorController {
   }
 
   destroy(): void {
+    this.#epoch++;
     this.#events.clear();
   }
 
@@ -632,7 +754,9 @@ export class HeadlessEditorController implements EditorController {
     check?: ReturnType<typeof inspectDocument>,
   ): void {
     if (documentChanged) {
+      this.#epoch++;
       this.#revision++;
+      delete this.#publishState.lastCompletedAt;
       this.#saveState = {
         ...this.#saveState,
         dirty: !sameData(this.#saved, this.#document),
@@ -694,7 +818,7 @@ export class HeadlessEditorController implements EditorController {
 
 function invalidContent(document: EditorDocument): boolean {
   return flattenBlocks(document).some((block) =>
-    Object.keys(block.data).length > 0 && !validUpdate(block.type, block.data)
+    !validUpdate(block.type, block.data)
   );
 }
 

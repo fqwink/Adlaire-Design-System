@@ -59,36 +59,38 @@ function safeDocumentQueryAll(selector) {
 function setOptionalText(target, value) {
   if (target) target.textContent = value;
 }
-const copyRequests = new WeakMap();
-async function writeClipboardText(copy, text, status = null) {
-  const token = Symbol();
-  copyRequests.set(copy, token);
-  if (status) copyRequests.set(status, token);
-  copy.removeAttribute("data-adlaire-copied");
-  copy.classList.remove("is-selected");
-  if (status) status.textContent = "";
-  try {
-    const clipboard = navigator.clipboard;
-    await clipboard.writeText(text);
-  } catch  {
-    if (status && copyRequests.get(status) === token && copyRequests.get(copy) === token) {
-      status.textContent = "Copy unavailable";
-    }
-    return;
-  }
-  if (copyRequests.get(copy) !== token) return;
-  copy.setAttribute("data-adlaire-copied", "true");
-  copy.classList.add("is-selected");
-  if (status && copyRequests.get(status) === token) {
-    status.textContent = "Copied";
-  }
-  globalThis.setTimeout(()=>{
-    if (copyRequests.get(copy) !== token) return;
+const writeClipboardText = (()=>{
+  const copyRequests = new WeakMap();
+  return async function writeClipboardText(copy, text, status = null) {
+    const token = Symbol();
+    copyRequests.set(copy, token);
+    if (status) copyRequests.set(status, token);
     copy.removeAttribute("data-adlaire-copied");
     copy.classList.remove("is-selected");
-    if (status?.textContent === "Copied" && copyRequests.get(status) === token) status.textContent = "";
-  }, 2000);
-}
+    if (status) status.textContent = "";
+    try {
+      const clipboard = navigator.clipboard;
+      await clipboard.writeText(text);
+    } catch  {
+      if (status && copyRequests.get(status) === token && copyRequests.get(copy) === token) {
+        status.textContent = "Copy unavailable";
+      }
+      return;
+    }
+    if (copyRequests.get(copy) !== token) return;
+    copy.setAttribute("data-adlaire-copied", "true");
+    copy.classList.add("is-selected");
+    if (status && copyRequests.get(status) === token) {
+      status.textContent = "Copied";
+    }
+    globalThis.setTimeout(()=>{
+      if (copyRequests.get(copy) !== token) return;
+      copy.removeAttribute("data-adlaire-copied");
+      copy.classList.remove("is-selected");
+      if (status?.textContent === "Copied" && copyRequests.get(status) === token) status.textContent = "";
+    }, 2000);
+  };
+})();
 (()=>{
   "use strict";
   const openers = new WeakMap();
@@ -139,6 +141,33 @@ async function writeClipboardText(copy, text, status = null) {
       document.body?.removeAttribute("data-adlaire-inert-background");
     }
   }
+  // Observe structural changes only. Updating inert and z-index cannot retrigger this.
+  new MutationObserver(()=>{
+    if (!layers.size) return;
+    const removed = [
+      ...layers.keys()
+    ].filter((panel)=>!panel.isConnected);
+    const top = [
+      ...layers.keys()
+    ].at(-1);
+    syncOverlayRootState();
+    for (const panel of removed.reverse()){
+      const triggers = new Set(triggersForTarget(panel));
+      const opener = openers.get(panel);
+      if (opener) triggers.add(opener);
+      for (const trigger of triggers){
+        setBooleanAttribute(trigger, "aria-expanded", false);
+        trigger.classList.remove("is-selected");
+      }
+      if (top && !top.isConnected) restoreFocus(panel);
+      else openers.delete(panel);
+    }
+    const modal = activeModal();
+    if (modal && !modal.contains(document.activeElement)) focusFirst(modal);
+  }).observe(document, {
+    childList: true,
+    subtree: true
+  });
   function getTarget(trigger) {
     const selector = trigger.getAttribute("data-adlaire-target") ?? trigger.getAttribute("href");
     if (!selector || !selector.startsWith("#")) return null;
@@ -339,7 +368,7 @@ async function writeClipboardText(copy, text, status = null) {
     const attribute = tab.hasAttribute("data-adlaire-tab") ? "data-adlaire-tab" : "data-adlaire-workspace-tab";
     const root = tab.closest(".adlaire-tabs, .adlaire-tab-workspace, [role=tablist]") ?? document;
     const group = tab.getAttribute("data-adlaire-group");
-    const tabs = safeScopedQueryAll(root, hookSelector(attribute)).filter((item)=>!item.hidden && !isDisabledInteraction(item) && item.getAttribute("data-adlaire-group") === group && (item.closest(".adlaire-tabs, .adlaire-tab-workspace, [role=tablist]") ?? document) === root);
+    const tabs = safeScopedQueryAll(root, hookSelector(attribute)).filter((item)=>!item.hidden && !isDisabledInteraction(item) && item.getClientRects().length > 0 && getComputedStyle(item).visibility === "visible" && !item.closest('[aria-hidden="true"]') && item.getAttribute("data-adlaire-group") === group && (item.closest(".adlaire-tabs, .adlaire-tab-workspace, [role=tablist]") ?? document) === root);
     const currentIndex = tabs.indexOf(tab);
     if (currentIndex < 0) return false;
     let nextIndex = currentIndex;
@@ -393,6 +422,7 @@ async function writeClipboardText(copy, text, status = null) {
     if (!Number.isSafeInteger(next)) next = 0;
     if (next < 0) next = slides.length - 1;
     if (next >= slides.length) next = 0;
+    const moveFocus = slides.some((slide, i)=>i !== next && slide.contains(document.activeElement));
     current = next;
     root.setAttribute("data-adlaire-carousel-index", String(current));
     track.style.transform = `translateX(-${current * 100}%)`;
@@ -403,6 +433,7 @@ async function writeClipboardText(copy, text, status = null) {
       setBooleanAttribute(slide, "aria-hidden", !currentSlide);
       slide.setAttribute("tabindex", currentSlide ? "0" : "-1");
     });
+    if (moveFocus) focusFirst(slides[current]);
     safeScopedQueryAll(root, "[data-adlaire-carousel-index]").filter((indicator)=>!indicator.hasAttribute("data-adlaire-carousel")).forEach((indicator, index)=>{
       const selected = Number(indicator.getAttribute("data-adlaire-carousel-index") ?? index) === current;
       indicator.classList.toggle("is-selected", selected);
@@ -702,11 +733,14 @@ async function writeClipboardText(copy, text, status = null) {
       sidebar.inert = collapsed && matchMedia("(max-width: 768px)").matches;
       if (sidebar.inert && sidebar.contains(document.activeElement) && trigger instanceof HTMLElement) trigger.focus();
     }
-    if (shell.id && !trigger.getAttribute("aria-controls")) {
-      trigger.setAttribute("aria-controls", shell.id);
+    for (const button of safeDocumentQueryAll("[data-adlaire-sidebar-toggle]")){
+      if (sidebarShellForTrigger(button) !== shell) continue;
+      if (shell.id && !button.getAttribute("aria-controls")) {
+        button.setAttribute("aria-controls", shell.id);
+      }
+      setBooleanAttribute(button, "aria-expanded", !collapsed);
+      setBooleanAttribute(button, "aria-pressed", collapsed);
     }
-    setBooleanAttribute(trigger, "aria-expanded", !collapsed);
-    setBooleanAttribute(trigger, "aria-pressed", collapsed);
   }
   function querySidebarShell(selector) {
     return safeDocumentQuery(selector);
@@ -816,9 +850,15 @@ async function writeClipboardText(copy, text, status = null) {
     const column = trigger.getAttribute("data-adlaire-column-toggle");
     const root = safeDocumentQuery(trigger.getAttribute("data-adlaire-column-root")) ?? trigger.closest("[data-adlaire-column-manager]") ?? document;
     if (!column) return;
+    const cells = safeScopedQueryAll(root, "[data-adlaire-column]").filter((cell)=>cell.getAttribute("data-adlaire-column") === column);
+    // Reject layouts that require a two-dimensional mapping before changing any cell.
+    for (const cell of cells){
+      const table = cell.closest("table");
+      if (table && ((table.tHead?.rows.length ?? 0) > 1 || Array.from(table.rows).some((row)=>Array.from(row.cells).some((c)=>c.rowSpan !== 1)))) return;
+    }
     setBooleanAttribute(trigger, "aria-checked", visible);
     trigger.classList.toggle("is-selected", visible);
-    safeScopedQueryAll(root, `[data-adlaire-column="${column}"]`).forEach((cell)=>{
+    cells.forEach((cell)=>{
       cell.hidden = !visible;
       if (!(cell instanceof HTMLTableCellElement) || !cell.closest("thead")) {
         return;
@@ -826,13 +866,14 @@ async function writeClipboardText(copy, text, status = null) {
       const headers = cell.parentElement;
       const table = cell.closest("table");
       if (!table) return;
+      const columns = Array.from(headers.cells).flatMap((header)=>Array(header.colSpan).fill(header));
       for (const row of Array.from(table.rows)){
         if (row === headers) continue;
         let offset = 0;
         for (const entry of Array.from(row.cells)){
           const span = initialSpans.get(entry) ?? entry.colSpan;
           initialSpans.set(entry, span);
-          const range = Array.from(headers.cells).slice(offset, offset + span);
+          const range = columns.slice(offset, offset + span);
           if (range.some((h)=>h.hasAttribute("data-adlaire-column"))) {
             const count = range.filter((h)=>!h.hidden).length;
             entry.hidden = !count;
@@ -921,7 +962,7 @@ async function writeClipboardText(copy, text, status = null) {
       const selector = ".adlaire-tabs, .adlaire-tab-workspace, [role=tablist]";
       const root = tab.closest(selector) ?? document;
       const items = safeScopedQueryAll(root, hookSelector(attribute)).filter((t)=>(t.closest(selector) ?? document) === root && t.getAttribute("data-adlaire-group") === tab.getAttribute("data-adlaire-group"));
-      const available = items.filter((t)=>!t.matches(":disabled,[disabled],[hidden],[aria-disabled=true]"));
+      const available = items.filter((t)=>!t.matches(":disabled,[disabled],[hidden],[aria-disabled=true]") && getComputedStyle(t).display !== "none" && getComputedStyle(t).visibility === "visible");
       const active = available.find((t)=>t.getAttribute("aria-selected") === "true") ?? available[0];
       for (const item of items){
         seen.add(item);
@@ -1058,7 +1099,8 @@ async function writeClipboardText(copy, text, status = null) {
     attributeFilter: [
       "hidden",
       "aria-disabled",
-      "disabled"
+      "disabled",
+      "style"
     ]
   });
   matchMedia("(max-width: 768px)").addEventListener("change", initializeShellState);
@@ -1079,6 +1121,16 @@ async function writeClipboardText(copy, text, status = null) {
     if (count) count.textContent = String(visibleCount);
     if (empty) setOpenState(empty, visibleCount === 0);
   }
+  document.addEventListener("reset", (event)=>{
+    const form = event.target;
+    if (!(form instanceof HTMLFormElement)) return;
+    globalThis.setTimeout(()=>{
+      if (event.defaultPrevented) return;
+      for (const field of Array.from(form.elements)){
+        if (field instanceof HTMLInputElement && field.hasAttribute("data-adlaire-preview-compare")) updatePreviewCompare(field);
+      }
+    }, 0);
+  });
   function updatePreviewCompare(input) {
     const compare = queryReferencedTarget(input, "data-adlaire-preview-compare") ?? input.closest(".adlaire-preview-compare");
     if (!compare) return;

@@ -63,6 +63,9 @@
 .form-control {
   display: block;
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
   padding: 0.75rem 1rem;
   background-color: var(--adlaire-surface-card);
   border: 1px solid var(--adlaire-status-gray-ddd);
@@ -71,6 +74,14 @@
   font-size: 1rem;
   line-height: 1.5;
   transition: border-color var(--adlaire-transition-fast), box-shadow var(--adlaire-transition-fast);
+}
+
+input[type="range"].adlaire-form-control {
+  margin-inline: 0;
+}
+
+input[type="date"].adlaire-form-control {
+  padding-inline: min(4%, 1rem);
 }
 
 .adlaire-form-control:focus,
@@ -862,6 +873,23 @@ select.form-control {
   .adlaire-date-range {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .adlaire-date-picker,
+  .adlaire-date-picker > * {
+    min-width: 0;
+  }
+
+  .adlaire-calendar-weekdays,
+  .adlaire-calendar-grid {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 2px;
+  }
+
+  .adlaire-calendar-day,
+  .adlaire-calendar-weekday {
+    padding-inline: 0;
+    min-width: 0;
   }
 
   .adlaire-settings-row,

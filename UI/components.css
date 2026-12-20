@@ -460,7 +460,7 @@
 
 .adlaire-surface-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
   gap: 16px;
 }
 
@@ -794,7 +794,7 @@
 
 .adlaire-card-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
   gap: 18px;
 }
 
@@ -1028,7 +1028,7 @@
 }
 
 .adlaire-icon-list {
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
 }
 
 .adlaire-icon-list-item,
@@ -1751,7 +1751,7 @@
 
 .adlaire-product-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
   gap: 12px;
 }
 
@@ -2020,7 +2020,7 @@
 
 .adlaire-task-board {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
   gap: 12px;
   padding: 12px;
   background-color: var(--adlaire-surface-soft);
@@ -3317,7 +3317,7 @@
 
 .adlaire-admin-status-board {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
   gap: 12px;
   padding: 12px;
 }
@@ -3392,7 +3392,7 @@
 
 .adlaire-admin-task-board {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
   gap: 12px;
   padding: 12px;
 }
@@ -4698,7 +4698,7 @@
 }
 
 .adlaire-kanban-board {
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
   align-items: start;
 }
 
@@ -4898,7 +4898,7 @@
 .adlaire-preview-compare-after {
   width: var(--adlaire-preview-compare-position, 50%);
   overflow: hidden;
-  background-color: var(--adlaire-semantic-success-color);
+  background-color: var(--adlaire-semantic-success-text);
 }
 
 .adlaire-document-outline {
@@ -5331,7 +5331,7 @@
 }
 
 .adlaire-budget-panel {
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
 }
 
 .adlaire-budget-metric,
@@ -5445,7 +5445,7 @@
 }
 
 .adlaire-dispatch-board {
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
 }
 
 .adlaire-work-order-card[data-priority="high"] {
@@ -5581,7 +5581,7 @@
 .adlaire-initiative-map,
 .adlaire-portfolio-overview,
 .adlaire-procurement-pipeline {
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
 }
 
 .adlaire-initiative-map-item,
@@ -5717,7 +5717,7 @@
 .adlaire-shipment-tracker,
 .adlaire-delivery-route-board,
 .adlaire-grading-rubric {
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
 }
 
 .adlaire-shipment-step[aria-current="step"],
@@ -5838,7 +5838,7 @@
 .adlaire-funnel-stage-board,
 .adlaire-adoption-metric-grid,
 .adlaire-report-parameter-bar {
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
 }
 
 .adlaire-ticket-priority-item,
@@ -5947,7 +5947,7 @@
 .adlaire-publish-queue,
 .adlaire-inbox-triage-board,
 .adlaire-consent-channel-matrix {
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
 }
 
 .adlaire-channel-list-item,
@@ -6061,7 +6061,7 @@
 .adlaire-locale-coverage-matrix,
 .adlaire-seo-checklist,
 .adlaire-moderation-queue {
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
 }
 
 .adlaire-review-gate-option,
@@ -6169,7 +6169,7 @@
 .adlaire-deployment-ring-selector,
 .adlaire-kiosk-status-board,
 .adlaire-store-device-map {
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
 }
 
 .adlaire-device-registry-row,
@@ -6276,7 +6276,7 @@
 .adlaire-event-schedule-board,
 .adlaire-gate-status-board,
 .adlaire-compensation-option-list {
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
 }
 
 .adlaire-fare-option-card,
@@ -6382,7 +6382,7 @@
 .adlaire-application-review-board,
 .adlaire-volunteer-shift-board,
 .adlaire-shelter-status-board {
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
 }
 
 .adlaire-eligibility-check-item,
@@ -6489,7 +6489,7 @@
 .adlaire-waste-pickup-schedule,
 .adlaire-sensor-threshold-board,
 .adlaire-remediation-task-list {
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
 }
 
 .adlaire-demand-response-option,
@@ -6610,7 +6610,7 @@
 
 .adlaire-content-group,
 .adlaire-responsive-stack-panel {
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
 }
 
 .adlaire-summary-rail {
@@ -6742,7 +6742,7 @@
 .adlaire-record-list,
 .adlaire-sync-queue-panel,
 .adlaire-merge-suggestion-panel {
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
 }
 
 .adlaire-record-row,
@@ -6868,7 +6868,7 @@
 .adlaire-context-attachment-tray,
 .adlaire-context-source-list,
 .adlaire-recovery-action-list {
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
 }
 
 .adlaire-instruction-stack,
@@ -6992,7 +6992,7 @@
 .adlaire-integration-setup-checklist,
 .adlaire-production-readiness-checklist,
 .adlaire-migration-step-list {
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
 }
 
 .adlaire-webhook-event-row,
@@ -7090,7 +7090,7 @@
 .adlaire-logo-placement-guide,
 .adlaire-token-override-panel,
 .adlaire-brand-compliance-checklist {
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
 }
 
 .adlaire-color-ramp-row,
@@ -7305,7 +7305,7 @@
 }
 
 .adlaire-gallery {
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
 }
 
 .adlaire-gallery-item {
@@ -7454,7 +7454,7 @@
 
 .adlaire-github-product-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
   gap: 12px;
 }
 

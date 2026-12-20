@@ -68,7 +68,7 @@ export const COMPONENTS_OPERATIONS_BUSINESS_ENTERPRISE_CSS =
 }
 
 .adlaire-budget-panel {
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
 }
 
 .adlaire-budget-metric,
@@ -182,7 +182,7 @@ export const COMPONENTS_OPERATIONS_BUSINESS_ENTERPRISE_CSS =
 }
 
 .adlaire-dispatch-board {
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
 }
 
 .adlaire-work-order-card[data-priority="high"] {

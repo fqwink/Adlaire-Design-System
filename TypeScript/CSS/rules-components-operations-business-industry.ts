@@ -74,7 +74,7 @@ export const COMPONENTS_OPERATIONS_BUSINESS_INDUSTRY_CSS =
 .adlaire-shipment-tracker,
 .adlaire-delivery-route-board,
 .adlaire-grading-rubric {
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
 }
 
 .adlaire-shipment-step[aria-current="step"],

@@ -3,6 +3,35 @@
 // Runs only in a temporary copy of the sample under an isolated browser profile.
 (() => {
   const errors: string[] = [];
+  const measured = new Set<string>();
+  const stateChecks: string[] = [];
+  const interactions = (globalThis as typeof globalThis & {
+    adlaireTestInteractions: {
+      hook: string;
+      event: string;
+      stateAttribute?: string;
+      stateScope: string;
+      surface: string;
+    }[];
+  }).adlaireTestInteractions;
+  // Count the contracted event at its actual source. A match alone is not a behavior assertion.
+  for (const name of new Set(interactions.map((i) => i.event))) {
+    document.addEventListener(name, (event) => {
+      if (!(event.target instanceof Element)) return;
+      for (const { hook, event: kind } of interactions) {
+        if (
+          kind === name && hook.startsWith("data-") &&
+          event.target.closest("[" + hook + "]") &&
+          !(hook === "data-adlaire-carousel-index" &&
+            event.target.closest("[data-adlaire-carousel-index]")?.hasAttribute(
+              "data-adlaire-carousel",
+            ))
+        ) measured.add(hook);
+      }
+    }, true);
+  }
+  let layoutCount = 0, gridCount = 0;
+
   globalThis.addEventListener(
     "error",
     (event) => errors.push(event.message || "resource error"),
@@ -32,6 +61,11 @@
     const parsed = new DOMParser().parseFromString(
       `
       <div data-adlaire-carousel id="test-carousel"><div class="adlaire-carousel-viewport"><div class="adlaire-carousel-track"><div class="adlaire-carousel-slide">A</div><div class="adlaire-carousel-slide"><button>B</button></div></div></div><button data-adlaire-carousel-action="next">next</button></div>
+      <div id="test-search"><input data-adlaire-search-input data-adlaire-search-root="#test-search" data-adlaire-search-item="p"><p>Alpha</p><p>Beta</p><span data-adlaire-search-count></span></div>
+      <div data-adlaire-filter id="chip-test"><button data-adlaire-filter-chip="a">A</button><button data-adlaire-filter-chip="b">B</button><div data-adlaire-filter-item="a">Alpha</div></div>
+      <div id="remove-test" class="adlaire-attachment-item"><button data-adlaire-remove>Remove</button></div>
+      <div class="adlaire-popover" id="dismiss-test"><button data-adlaire-dismiss>Dismiss</button></div>
+      <table id="key-sort"><thead><tr><th tabindex="0" data-adlaire-sort="number">N</th></tr></thead><tbody><tr><td>2</td></tr><tr><td>1</td></tr></tbody></table>
       <div id="test-list" data-adlaire-select-list><div role="option" data-adlaire-select aria-selected="true">A</div><div role="option" data-adlaire-select>B</div></div>
       <div role="tablist" id="test-tabs"><button data-adlaire-tab="#p1" disabled aria-selected="true">1</button><button data-adlaire-tab="#p2">2</button></div>
       <div id="p1">1</div><div id="p2">2</div>
@@ -43,6 +77,32 @@
       <div><div id="test-toast" class="adlaire-toast"><button data-adlaire-toast-dismiss>dismiss</button></div><button id="after-toast">after</button></div>
       <button id="open-a" data-adlaire-toggle data-adlaire-target="#modal-a">open</button><button id="alias-a" data-adlaire-toggle data-adlaire-target="#modal-a">alias</button>
       <div hidden id="modal-a" role="dialog" aria-modal="true" class="adlaire-dialog"><button id="open-b" data-adlaire-toggle data-adlaire-target="#modal-b">nested</button></div>
+      <div class="adlaire-wysiwyg" id="draft-outer">
+        <button id="draft-opener" data-adlaire-wysiwyg-toggle aria-controls="draft-panel" aria-expanded="false">Open</button>
+        <button id="draft-alias" data-adlaire-wysiwyg-toggle aria-controls="draft-panel" aria-expanded="false">Alias</button>
+        <div id="draft-panel" hidden>Panel</div>
+        <div data-adlaire-wysiwyg-select id="draft-block" tabindex="0"><span contenteditable></span><span contenteditable="plaintext-only"></span></div>
+        <div data-adlaire-wysiwyg-select id="draft-next" tabindex="-1">Next</div>
+        <div class="adlaire-wysiwyg"><button id="draft-inner" data-adlaire-wysiwyg-select>Inner</button></div>
+      </div>
+      <div role="tablist"><button id="visible-a" data-adlaire-tab="#va">A</button><button style="display:none" data-adlaire-tab="#vb">B</button><button id="visible-c" data-adlaire-tab="#vc">C</button></div>
+      <div id="va">A</div><div id="vb">B</div><div id="vc">C</div>
+      <button id="test-side-alias" data-adlaire-sidebar-toggle="#test-shell">side</button>
+      <div data-adlaire-column-manager><button data-adlaire-column-toggle="third" id="third" aria-checked="true">Third</button>
+      <table id="spans"><thead><tr><th colspan="2">A+B</th><th data-adlaire-column="third">C</th></tr></thead><tbody><tr><td>A</td><td>B</td><td>C</td></tr></tbody><tfoot><tr><td colspan="3">Total</td></tr></tfoot></table></div>
+      <table id="decimal"><thead><tr><th aria-sort="none"><button data-adlaire-sort="number">number</button></th></tr></thead>
+      <tbody><tr><td>9007199254740993</td></tr><tr><td>9007199254740992</td></tr><tr><td></td></tr><tr><td>1.09</td></tr><tr><td>-2</td></tr><tr><td>1.090</td></tr><tr><td>1.1</td></tr></tbody></table>
+      <form id="radios">
+        <label class="adlaire-field">Alpha<input id="alpha" type="radio" name="choice" required data-adlaire-validate></label>
+        <label class="adlaire-field">Beta<input id="beta" type="radio" name="choice" required data-adlaire-validate></label>
+        <label class="adlaire-field">Range<input id="midpoint" type="range" min="0" max="100" data-adlaire-validate data-adlaire-range-input></label>
+        <div data-adlaire-validate-summary></div>
+        <div id="compare" class="adlaire-preview-compare"><input type="range" value="20" data-adlaire-preview-compare="#compare"></div>
+      </form>
+      <form id="external-owner"><div data-adlaire-validate-summary></div></form>
+      <div class="adlaire-field"><label for="external-field">電話番号</label><label for="external-field">予備</label><input id="external-field" name="tel" form="external-owner" required data-adlaire-validate></div>
+      <div data-adlaire-token-input id="token-editor"><input type="hidden" value="id"><input readonly><button class="adlaire-token" data-adlaire-token-remove>one</button></div>
+      <div data-adlaire-combobox id="choice-box"><input data-adlaire-combobox-input><div role="listbox"><button data-adlaire-combobox-option="a">alpha</button><button data-adlaire-combobox-option="b">beta</button></div></div>
       <div hidden id="modal-b" role="dialog" aria-modal="true" class="adlaire-confirm-dialog"><button id="inside-b">close</button></div>
     `,
       "text/html",
@@ -203,41 +263,450 @@
       key(handle, "ArrowLeft");
       check(handle.getAttribute("aria-valuenow") === "264", "RTL remount");
     }
+    await checkFormOwnership();
+    await checkSharedControls();
+    const search = get<HTMLInputElement>("#test-search input");
+    search.value = "beta";
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+    check(
+      get("#test-search span").textContent === "1" &&
+        get("#test-search p").hidden,
+      "search count",
+    );
+    get("#chip-test button:last-of-type").click();
+    check(get("#chip-test div").hidden, "filter chip");
+    get("#remove-test button").click();
+    check(!document.querySelector("#remove-test"), "remove attachment");
+    get("#dismiss-test button").click();
+    check(get("#dismiss-test").hidden, "dismiss popover");
+    key(get("#key-sort th"), "Enter");
+    check(get("#key-sort td").textContent === "1", "keyboard sort");
+    measured.add("sortTable");
+    const dot = document.createElement("button");
+    dot.setAttribute("data-adlaire-carousel-index", "1");
+    get("#test-carousel").append(dot);
+    dot.click();
+    check(dot.getAttribute("aria-current") === "true", "go to slide");
     get("#test-fixtures").remove();
   }
 
-  globalThis.addEventListener("load", async () => {
-    try {
-      check(
-        document.documentElement.scrollWidth <= innerWidth,
-        "page overflow",
+  async function checkFormOwnership() {
+    const input = (selector: string) => get<HTMLInputElement>(selector);
+    const fire = (field: HTMLElement, name = "input") =>
+      field.dispatchEvent(new Event(name, { bubbles: true }));
+    const wait = () => new Promise((resolve) => setTimeout(resolve, 10));
+    const form = get<HTMLFormElement>("#radios");
+    const radioSummary = get("#radios [data-adlaire-validate-summary]");
+    const externalSummary = get(
+      "#external-owner [data-adlaire-validate-summary]",
+    );
+    const alpha = input("#alpha"), beta = input("#beta");
+    check(
+      !radioSummary.hidden && externalSummary.textContent === "電話番号 予備",
+      "labels and separate summaries",
+    );
+    alpha.click();
+    beta.click();
+    check(
+      alpha.ariaInvalid === "false" && beta.ariaInvalid === "false" &&
+        radioSummary.hidden && !externalSummary.hidden &&
+        alpha.parentElement?.dataset.adlaireFieldDirty === "false",
+      "radio group and owner",
+    );
+    const range = input("#midpoint");
+    range.value = "70";
+    fire(range);
+    check(
+      range.dataset.adlaireRangeValue === "70" &&
+        range.getAttribute("aria-valuenow") === "70",
+      "range output",
+    );
+    range.value = "50";
+    fire(range);
+    check(
+      range.parentElement?.dataset.adlaireFieldDirty === "false",
+      "effective range default",
+    );
+    const external = input("#external-field");
+    external.value = "hello";
+    fire(external, "change");
+    check(
+      externalSummary.hidden && external.ariaInvalid === "false",
+      "change only",
+    );
+    external.pattern = "[0-9]+";
+    await Promise.resolve();
+    check(
+      !externalSummary.hidden && !external.validity.valid,
+      "dynamic pattern",
+    );
+    external.removeAttribute("pattern");
+    await Promise.resolve();
+    check(externalSummary.hidden, "relax pattern");
+    external.form!.reset();
+    await wait();
+    check(
+      !externalSummary.hidden && !external.value &&
+        !external.parentElement?.hasAttribute("data-adlaire-field-dirty") &&
+        radioSummary.hidden,
+      "external reset",
+    );
+    const slider = input("#compare input");
+    const position = () =>
+      get("#compare").style.getPropertyValue(
+        "--adlaire-preview-compare-position",
       );
-      check(
-        Array.from(document.images).every((image) =>
-          image.complete && image.naturalWidth > 0
-        ),
-        "broken image",
+    slider.value = "80";
+    fire(slider);
+    form.addEventListener("reset", (event) => event.preventDefault(), {
+      once: true,
+    });
+    form.reset();
+    await wait();
+    check(position() === "80%" && beta.checked, "cancel reset");
+    form.reset();
+    await wait();
+    check(
+      position() === "20%" && !radioSummary.hidden && !beta.checked,
+      "native reset completion",
+    );
+    const token = get("#token-editor button"),
+      visible = input("#token-editor input:not([type=hidden])");
+    const notifications: EventTarget[] = [];
+    for (const name of ["input", "change"]) {
+      get("#token-editor").addEventListener(
+        name,
+        (event) => notifications.push(event.target!),
       );
-      check("AdlaireEditor" in window, "missing runtime");
-      const layouts = (globalThis as typeof globalThis & {
-        adlaireTestLayouts: { id: string; requiredClasses: string[] }[];
-      }).adlaireTestLayouts;
-      for (const { id, requiredClasses } of layouts) {
-        const elements = requiredClasses.map((selector) => get(selector));
-        check(
-          elements.some((el) => el.getBoundingClientRect().width > 0),
-          id + " invisible",
+    }
+    token.click();
+    check(token.isConnected && !notifications.length, "readonly token");
+    visible.readOnly = false;
+    token.click();
+    check(
+      !token.isConnected && notifications.length === 2 &&
+        notifications.every((target) => target === visible),
+      "token owner",
+    );
+    const combo = input("#choice-box input"),
+      option = get("#choice-box button");
+    fire(combo);
+    combo.readOnly = true;
+    await Promise.resolve();
+    check(
+      combo.ariaExpanded === "false" &&
+        !combo.hasAttribute("aria-activedescendant") &&
+        get("#choice-box [role=listbox]").hidden,
+      "readonly combo",
+    );
+    combo.readOnly = false;
+    fire(combo);
+    option.ariaDisabled = "true";
+    await Promise.resolve();
+    option.click();
+    check(
+      combo.getAttribute("aria-activedescendant") !== option.id && !combo.value,
+      "disabled option",
+    );
+    option.ariaDisabled = "false";
+    await Promise.resolve();
+    option.click();
+    check(combo.value === "a", "re-enabled option");
+    fire(combo);
+    key(combo, "Escape");
+    check(combo.getAttribute("aria-expanded") === "false", "combobox escape");
+    measured.add("closeFormPopup");
+    measured.add("data-adlaire-validate-summary");
+  }
+
+  async function checkSharedControls() {
+    const first = get("#draft-opener"),
+      alias = get("#draft-alias"),
+      panel = get("#draft-panel");
+    first.click();
+    check(!panel.hidden && alias.ariaExpanded === "true", "open both controls");
+    alias.click();
+    check(panel.hidden && first.ariaExpanded === "false", "alias closes panel");
+    const inner = get("#draft-inner"), outer = get("#draft-block");
+    inner.click();
+    outer.click();
+    for (
+      const field of outer.querySelectorAll<HTMLElement>("[contenteditable]")
+    ) {
+      field.focus();
+      check(
+        key(field, "ArrowDown") && document.activeElement === field,
+        "native text navigation",
+      );
+    }
+    outer.focus();
+    key(outer, "ArrowDown");
+    check(
+      inner.ariaSelected === "true" && inner.tabIndex === 0 &&
+        document.activeElement === get("#draft-next"),
+      "nested editor selection",
+    );
+    const a = get("#visible-a"), c = get("#visible-c");
+    a.click();
+    a.focus();
+    key(a, "ArrowRight");
+    check(
+      document.activeElement === c && get("#vb").hidden && !get("#vc").hidden,
+      "skip hidden tab",
+    );
+    key(c, "Home");
+    check(document.activeElement === a, "tab home");
+    key(a, "End");
+    check(document.activeElement === c, "tab end");
+    const side = get("#test-side-alias");
+    side.click();
+    check(
+      side.ariaExpanded === get("#test-side").ariaExpanded &&
+        side.ariaExpanded === "false",
+      "sidebar aliases",
+    );
+    const slides = get("#test-carousel").querySelectorAll<HTMLElement>(
+      ".adlaire-carousel-slide",
+    );
+    const back = get(
+      "#test-carousel .adlaire-carousel-slide:last-child button",
+    );
+    back.setAttribute("data-adlaire-carousel-action", "previous");
+    back.focus();
+    back.click();
+    check(
+      document.activeElement === slides[0] && !slides[0].inert,
+      "carousel focus transfer",
+    );
+    const table = get<HTMLTableElement>("#spans");
+    const row = table.tBodies[0].rows[0], foot = table.tFoot!.rows[0].cells[0];
+    for (let i = 0; i < 2; i++) {
+      get("#third").click();
+      check(
+        row.cells[2].hidden && !row.cells[1].hidden && foot.colSpan === 2,
+        "logical column",
+      );
+      get("#third").click();
+      check(!row.cells[2].hidden && foot.colSpan === 3, "restore span");
+    }
+    row.cells[0].rowSpan = 2;
+    get("#third").click();
+    check(!row.cells[2].hidden && foot.colSpan === 3, "unsupported rowspan");
+    get("#decimal button").click();
+    const order = () =>
+      Array.from(
+        get("#decimal").querySelectorAll("tbody td"),
+        (cell) => cell.textContent,
+      ).join("|");
+    check(
+      order() === "-2|1.09|1.090|1.1|9007199254740992|9007199254740993|",
+      "decimal precision",
+    );
+    get("#decimal button").click();
+    check(
+      order() === "9007199254740993|9007199254740992|1.1|1.09|1.090|-2|",
+      "descending stable order",
+    );
+    measured.add("componentKeyBinding");
+    const opener = get("#open-a");
+    opener.click();
+    const late = document.createElement("button");
+    document.body.append(late);
+    await Promise.resolve();
+    late.focus();
+    check(late.inert && document.activeElement !== late, "dynamic background");
+    get("#open-b").click();
+    get("#modal-b").remove();
+    await Promise.resolve();
+    check(
+      opener.inert &&
+        document.documentElement.dataset.adlaireOverlayDepth === "1",
+      "nested modal removed",
+    );
+    get("#modal-a").remove();
+    await Promise.resolve();
+    check(
+      !late.inert && !opener.inert &&
+        !document.documentElement.hasAttribute("data-adlaire-overlay-depth") &&
+        document.activeElement === opener,
+      "last modal removed",
+    );
+    late.remove();
+  }
+
+  // Exercise the remaining declarative contracts against their actual sample controls.
+  function checkContractStates() {
+    for (
+      const { hook, event, stateAttribute: attr, stateScope: scope }
+        of interactions
+    ) {
+      if (
+        measured.has(hook) || event !== "click" || !attr ||
+        !hook.startsWith("data-")
+      ) continue;
+      const items = Array.from(
+        document.querySelectorAll<HTMLElement>("[" + hook + "]"),
+      ).filter((el) =>
+        !el.closest("[hidden],[inert],[aria-disabled=true]") &&
+        !el.matches(":disabled")
+      );
+      if (!items.length) continue;
+      const active = (el: HTMLElement) =>
+        ["true", "step", "location", "page"].includes(
+          el.getAttribute(attr) ?? "",
         );
-        for (const el of elements) {
-          if (
-            !el.clientWidth ||
-            el.closest("pre,.adlaire-data-grid-scroll,[hidden]")
-          ) continue;
-          if (getComputedStyle(el).overflowX === "visible") {
-            check(
-              el.getBoundingClientRect().width <= innerWidth + 1,
-              id + " outside viewport",
-            );
+      const group = scope === "group" &&
+        !["data-adlaire-multi-select-option", "data-adlaire-switch-item"]
+          .includes(hook);
+      const previous = items.find(active);
+      const item = (group ? items.find((el) => !active(el)) : undefined) ??
+        items[0];
+      const before = item.getAttribute(attr);
+      const click = () => {
+        if (item instanceof HTMLAnchorElement) {
+          item.addEventListener("click", (e) => e.preventDefault(), {
+            once: true,
+          });
+        }
+        item.click();
+      };
+      item.setAttribute("aria-disabled", "true");
+      click();
+      check(item.getAttribute(attr) === before, "disabled " + hook);
+      item.removeAttribute("aria-disabled");
+      const wasActive = active(item);
+      click();
+      check(active(item) === (group || !wasActive), "change " + hook);
+      stateChecks.push(hook);
+      if (group && previous && item !== previous) {
+        if (previous instanceof HTMLAnchorElement) {
+          previous.addEventListener("click", (e) => e.preventDefault(), {
+            once: true,
+          });
+        }
+        previous.click();
+        check(active(previous), "restore " + hook);
+      } else if (!group) {
+        click();
+        check(active(item) === wasActive, "restore " + hook);
+      }
+    }
+    const file = get<HTMLInputElement>("[data-adlaire-file-input]");
+    file.dispatchEvent(new Event("change", { bubbles: true }));
+    check(file.getAttribute("data-adlaire-file-count") === "0", "clear files");
+    const toggle = get<HTMLInputElement>("[data-adlaire-toggle-input]");
+    toggle.click();
+    check(
+      get(toggle.getAttribute("data-adlaire-toggle-input")!).ariaChecked ===
+        String(toggle.checked),
+      "toggle input",
+    );
+    toggle.click();
+  }
+
+  function checkLayout() {
+    const layouts = (globalThis as typeof globalThis & {
+      adlaireTestLayouts: {
+        id: string;
+        requiredClasses: string[];
+        sections: string[];
+      }[];
+    }).adlaireTestLayouts;
+    const root = document.documentElement;
+    const normal = root.style.fontSize;
+    const initialSize = parseFloat(getComputedStyle(root).fontSize);
+    for (const size of [normal, "200%"]) {
+      root.style.fontSize = size;
+      if (size) {
+        check(
+          parseFloat(getComputedStyle(root).fontSize) >= initialSize * 2,
+          "font scale not applied",
+        );
+      }
+      const width = root.clientWidth;
+      const label = size || "normal";
+      check(
+        root.scrollWidth <= width,
+        "page overflow " + label + " " + root.scrollWidth + "/" + width,
+      );
+      for (const { id, requiredClasses, sections } of layouts) {
+        const scopes = sections.map((section) =>
+          get('section[aria-labelledby="' + section + '"]')
+        );
+        for (const selector of requiredClasses) {
+          const matches = scopes.flatMap(
+            (scope) => [
+              ...(scope.matches(selector) ? [scope] : []),
+              ...scope.querySelectorAll<HTMLElement>(selector),
+            ],
+          );
+          check(matches.length > 0, id + " missing " + selector);
+          for (const el of matches) {
+            if (el.closest("[hidden], [inert], [aria-hidden=true]")) continue;
+            const style = getComputedStyle(el);
+            if (
+              el.matches(
+                ".adlaire-resizable-panel.is-stacked > .adlaire-resize-handle",
+              ) || style.display === "contents"
+            ) continue;
+            if (!el.getClientRects().length || style.visibility === "hidden") {
+              check(false, "unexpected hidden " + id + " " + selector);
+              continue;
+            }
+            const box = el.getBoundingClientRect();
+            if (el.matches(".adlaire-focus-sentry")) {
+              check(
+                style.clipPath !== "none" && el.tabIndex === 0,
+                "focus boundary",
+              );
+            }
+            if (!size) layoutCount++;
+            const name = label + " " + id + " " + selector;
+            check(box.width > 0 && box.height > 0, "zero " + name);
+            if (
+              el.clientWidth && !el.matches(".adlaire-focus-sentry") &&
+              !["auto", "scroll"].includes(style.overflowX) &&
+              style.textOverflow !== "ellipsis"
+            ) {
+              check(
+                el.scrollWidth <= el.clientWidth + 2,
+                "content overflow " + name + " " + el.scrollWidth + "/" +
+                  el.clientWidth,
+              );
+            }
+            let local = false;
+            for (
+              let parent = el.parentElement;
+              parent && parent !== document.body;
+              parent = parent.parentElement
+            ) {
+              const overflow = getComputedStyle(parent).overflowX;
+              if (["hidden", "clip"].includes(overflow)) {
+                const clip = parent.getBoundingClientRect();
+                check(
+                  box.left >= clip.left - 1 && box.right <= clip.right + 1,
+                  "ancestor clips " + name,
+                );
+              }
+              if (
+                ["auto", "scroll"].includes(overflow)
+              ) {
+                local = true;
+                break;
+              }
+            }
+            if (!local) {
+              check(
+                box.left >= -1 && box.right <= width + 1,
+                "outside " + name + " " + Math.round(box.right),
+              );
+            }
+            if (
+              el.matches("input,button,select,textarea,a[href]") &&
+              !el.matches(":disabled,[aria-disabled=true]")
+            ) {
+              check(style.pointerEvents !== "none", "inactive " + name);
+            }
           }
         }
       }
@@ -248,9 +717,103 @@
       ) {
         check(
           el.scrollWidth <= el.clientWidth + 2,
-          "clipped " + (el.getAttribute("aria-labelledby") || el.className),
+          "clipped " + label + " " +
+            (el.getAttribute("aria-labelledby") || el.className) + " " +
+            el.scrollWidth + "/" + el.clientWidth,
         );
       }
+    }
+    root.style.fontSize = normal;
+    const gutter = root.style.scrollbarGutter, overflow = root.style.overflowY;
+    for (const mode of ["hidden", "scroll"]) {
+      root.style.scrollbarGutter = mode === "scroll" ? "stable" : "auto";
+      root.style.overflowY = mode;
+      check(
+        root.scrollWidth <= root.clientWidth,
+        "scrollbar " + mode + " overflow",
+      );
+    }
+    root.style.scrollbarGutter = gutter;
+    root.style.overflowY = overflow;
+  }
+
+  function checkGrids() {
+    const names = new Set<string>();
+    for (
+      const name
+        of (globalThis as typeof globalThis & { adlaireTestGrids: string[] })
+          .adlaireTestGrids
+    ) names.add(name);
+    check(names.size >= 97, "grid inventory");
+    gridCount = names.size;
+    const parent = document.createElement("div");
+    const grids = Array.from(names, (name) => {
+      const grid = document.createElement("div");
+      grid.className = name;
+      if (name === "adlaire-grid-auto") grid.classList.add("adlaire-grid");
+      for (let i = 0; i < 3; i++) {
+        const child = document.createElement("div");
+        child.textContent = "項目 " + (i + 1);
+        grid.append(child);
+      }
+      parent.append(grid);
+      return grid;
+    });
+    document.body.append(parent);
+    for (const width of [150, 200, 280, 900]) {
+      parent.style.width = width + "px";
+      for (const el of grids) {
+        if (width === 900 && innerWidth >= 1024) {
+          check(
+            el.children[0].getBoundingClientRect().left !==
+              el.children[1].getBoundingClientRect().left,
+            "wide grid " + el.className,
+          );
+        }
+        check(
+          el.scrollWidth <= el.clientWidth + 1,
+          "grid " + el.className + " " + width,
+        );
+      }
+    }
+    parent.remove();
+  }
+
+  function checkContrast() {
+    if (matchMedia("(forced-colors: active)").matches) return;
+    function light(color: string) {
+      const [r, g, b] = color.match(/[0-9]+/g)!.slice(0, 3).map((n) =>
+        Number(n) / 255
+      ).map((x) => x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4);
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    }
+    for (
+      const selector of [
+        ".sample-swatch-green",
+        ".adlaire-preview-compare-after",
+      ]
+    ) {
+      const style = getComputedStyle(get(selector));
+      const a = light(style.color), b = light(style.backgroundColor);
+      check(
+        (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) >= 4.5,
+        "contrast " + selector,
+      );
+    }
+  }
+
+  globalThis.addEventListener("load", async () => {
+    try {
+      check(
+        Array.from(document.images).every((image) =>
+          image.complete && image.naturalWidth > 0
+        ),
+        "broken image",
+      );
+      check("AdlaireEditor" in window, "missing runtime");
+      checkLayout();
+      checkGrids();
+      checkContrast();
       const motion = getComputedStyle(get("button")).getPropertyValue(
         "--adlaire-motion-duration-button",
       ).trim();
@@ -415,6 +978,12 @@
         start.value === "2026-10-01" && end.value === "2026-10-31",
         "paired dates",
       );
+      start.value = "2026-10-02";
+      start.dispatchEvent(new Event("input", { bubbles: true }));
+      check(preset.ariaPressed === "false", "manual dates");
+      start.value = "2026-10-01";
+      start.dispatchEvent(new Event("change", { bubbles: true }));
+      check(preset.ariaPressed === "true", "restored dates");
       await checkFixtures();
       for (
         const selector of [
@@ -508,6 +1077,16 @@
         },
         configurable: true,
       });
+      const plainCopy = document.createElement("button");
+      plainCopy.setAttribute("data-adlaire-copy", "example");
+      document.body.append(plainCopy);
+      plainCopy.click();
+      await Promise.resolve();
+      check(
+        copied === "example" && !plainCopy.hasAttribute("data-adlaire-copied"),
+        "plain clipboard rejection",
+      );
+      plainCopy.remove();
       copy.click();
       await Promise.resolve();
       await Promise.resolve();
@@ -662,12 +1241,45 @@
           get("[data-sample-token-count]").textContent === "1",
         "reset",
       );
+      checkContractStates();
+      const visit = async (hash: string, move = () => {
+        location.hash = hash;
+      }) => {
+        await new Promise<void>((resolve, reject) => {
+          const arrived = () => {
+            clearTimeout(timer);
+            resolve();
+          };
+          const timer = setTimeout(() => {
+            removeEventListener("hashchange", arrived);
+            reject(Error("Missing hashchange " + hash));
+          }, 600);
+          addEventListener("hashchange", arrived, { once: true });
+          move();
+        });
+        const selected = document.querySelectorAll<HTMLAnchorElement>(
+          ".sample-showcase-nav a[aria-current]",
+        );
+        check(
+          location.hash === hash &&
+            (hash
+              ? selected.length === 1 && selected[0].hash === hash
+              : !selected.length),
+          "sample location " + hash,
+        );
+      };
+      await visit("#product-title");
+      await visit("#generic-title");
+      await visit("#product-title", () => history.back());
+      await visit("#generic-title", () => history.forward());
+      await visit("");
       const toggle = get("[data-adlaire-wysiwyg-toggle]");
       const panel = get("[data-sample-a11y-panel]");
       panel.tabIndex = -1;
       panel.focus();
       key(panel, "Escape");
       check(panel.hidden && document.activeElement === toggle, "editor focus");
+      measured.add("closeWysiwygSurface");
       const editor = toggle.closest(".adlaire-wysiwyg")!;
       editor.setAttribute("aria-busy", "true");
       toggle.click();
@@ -693,6 +1305,21 @@
     } catch (error) {
       errors.push(String(error));
     }
-    parent.postMessage({ width: innerWidth, errors }, "*");
+    const untested = interactions.filter(({ hook }) => !measured.has(hook)).map(
+      ({ hook }) => hook,
+    );
+    check(
+      untested.length === 0,
+      "missing interaction coverage " + untested.join(","),
+    );
+    parent.postMessage({
+      width: innerWidth,
+      errors,
+      layoutCount,
+      gridCount,
+      measured: [...measured].sort(),
+      stateChecks: stateChecks.sort(),
+      untested,
+    }, "*");
   });
 })();

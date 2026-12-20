@@ -4,7 +4,8 @@ import {
   getCssCompilerManifest,
 } from "../CSS/index.ts";
 
-import { assert, assertEquals, unique } from "./assertions.ts";
+import { generateSafely } from "../JavaScript/generate.ts";
+import { assert, assertEquals, unique, withGlobals } from "./assertions.ts";
 
 Deno.test("CSS compiler manifest mirrors generated CSS targets", () => {
   const manifest = getCssCompilerManifest();
@@ -162,5 +163,83 @@ Deno.test("responsive declarations belong to the actual selector and media condi
     ]
   ) {
     assert(!reduced(decoy), "unrelated rules must not satisfy media coverage");
+  }
+});
+
+// Keep the test runner read-only. Model only writes and renames on a private overlay.
+Deno.test("CSS generation restores the complete set on early, middle and late failures", async () => {
+  const deno = Deno;
+  const encoder = new TextEncoder();
+  const targets = CSS_TARGETS.map(({ path }) => path);
+  const before = new Map(
+    targets.map((path) => [path, deno.readFileSync(path)]),
+  );
+  const outputs = new Map(
+    generateCssFiles().map((
+      { path, css },
+    ) => [path, encoder.encode(css + "\n/* staged */")]),
+  );
+  for (const failAt of [1, Math.ceil(targets.length / 2), targets.length]) {
+    const overlay = new Map<string, Uint8Array>();
+    const read = (path: string) => overlay.get(path) ?? deno.readFileSync(path);
+    let count = 0;
+    const injected = Error("install failure " + failAt);
+    const io = {
+      version: deno.version,
+      build: deno.build,
+      lstatSync: deno.lstatSync,
+      lstat: deno.lstat,
+      readFileSync: read,
+      readFile: read,
+      open(path: string) {
+        assert(!overlay.has(path), "temporary file reused");
+        overlay.set(path, new Uint8Array());
+        return {
+          close() {},
+          write(bytes: Uint8Array) {
+            overlay.set(path, bytes);
+            return bytes.length;
+          },
+        };
+      },
+      writeFile(path: string, bytes: Uint8Array) {
+        overlay.set(path, bytes);
+      },
+      rename(from: string, to: string) {
+        if (++count === failAt) throw injected;
+        const data = overlay.get(from);
+        assert(data, "missing staged content");
+        overlay.set(to, data);
+        overlay.delete(from);
+      },
+      remove(path: string) {
+        assert(overlay.delete(path), "unexpected cleanup " + path);
+      },
+    };
+    await withGlobals({ Deno: io }, async () => {
+      try {
+        await generateSafely("generate-css", () => Promise.resolve(outputs));
+      } catch (error) {
+        assert(
+          error instanceof AggregateError && error.errors.length === 1 &&
+            error.errors[0] === injected,
+          "unexpected generation result " + String(error),
+        );
+        return;
+      }
+      throw Error("accepted incomplete generation");
+    });
+    assert(
+      [...overlay.keys()].every((path) => before.has(path)),
+      "temporary file or lock leaked",
+    );
+    for (const [path, bytes] of before) {
+      const restored = read(path);
+      assert(
+        restored.length === bytes.length &&
+          restored.every((v, i) => v === bytes[i]),
+        "rollback mismatch " + path,
+      );
+    }
   }
 });

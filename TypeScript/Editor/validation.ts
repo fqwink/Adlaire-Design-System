@@ -6,6 +6,7 @@ import {
   isSafeResource,
   jsonValue,
   normalizeBlock,
+  retainedFields,
   type ToolRegistry,
 } from "./document.ts";
 import { isValidSelection } from "./selection.ts";
@@ -35,7 +36,14 @@ export function sanitizeBlock(
 ): EditorBlock {
   const normalized = registry ? normalizeBlock(block, registry) : block;
   const data = cloneJson(normalized.data ?? {});
-  sanitizeValue(data);
+  if (["paragraph", "quote", "heading", "callout"].includes(normalized.type)) {
+    sanitizeValue(data.text);
+  }
+  if (normalized.type === "list" && Array.isArray(data.items)) {
+    for (const item of data.items) {
+      if (isRecord(item)) sanitizeValue(item.content);
+    }
+  }
   if (normalized.type === "image" && !isSafeResource(data.src)) data.src = "";
   if (normalized.type === "file" && !isSafeResource(data.href)) data.href = "";
   return {
@@ -57,6 +65,20 @@ function result(
 ): EditorValidationResult {
   return { valid: errors.length === 0, errors, warnings };
 }
+export function validBlockMeta(meta: unknown): boolean {
+  if (!isRecord(meta)) return false;
+  const range = meta.sourceRange;
+  return (meta.locked === undefined || typeof meta.locked === "boolean") &&
+    (meta.validationState === undefined ||
+      ["valid", "invalid", "warning"].some((v) =>
+        v === meta.validationState
+      )) &&
+    (range === undefined ||
+      (isRecord(range) && typeof range.start === "number" &&
+        typeof range.end === "number" && Number.isSafeInteger(range.start) &&
+        Number.isSafeInteger(range.end) &&
+        range.start >= 0 && range.end >= range.start));
+}
 export function inspectStructure(
   document: EditorDocument,
   registry?: ToolRegistry,
@@ -70,6 +92,16 @@ export function inspectStructure(
   if (
     typeof document.schemaVersion !== "string" || !document.schemaVersion.trim()
   ) return editorError("document.schemaVersion.required", "Missing schema.");
+  if (
+    Object.keys(document).some((key) =>
+      !["id", "blocks", "schemaVersion", "meta"].includes(key)
+    )
+  ) {
+    return editorError(
+      "document.invalid",
+      "Use document metadata for extension fields.",
+    );
+  }
   if (document.meta !== undefined && !isRecord(document.meta)) {
     return editorError("document.meta.invalid", "Invalid document metadata.");
   }
@@ -84,10 +116,10 @@ export function inspectStructure(
         !isRecord(block) || typeof block.id !== "string" || !block.id.trim() ||
         typeof block.type !== "string" || !block.type.trim() ||
         !isRecord(block.data) ||
-        (block.meta !== undefined &&
-          (!isRecord(block.meta) ||
-            (block.meta.locked !== undefined &&
-              typeof block.meta.locked !== "boolean")))
+        Object.keys(block).some((key) =>
+          !["id", "type", "data", "meta", "children"].includes(key)
+        ) ||
+        (block.meta !== undefined && !validBlockMeta(block.meta))
       ) {
         return editorError(
           "block.invalid",
@@ -151,11 +183,22 @@ export function inspectDocument(
   } else {
     const visit = (blocks: EditorBlock[]) => {
       for (const block of blocks) {
-        if (block.type === "unsupported") {
+        if (
+          block.type === "unsupported" || !registry?.has(block.type, "block")
+        ) {
           warnings.push(
             editorError(
               "block.unsupported",
               "Unsupported block is preserved.",
+              block.id,
+            ),
+          );
+        }
+        if (!retainedFields(block.type, block.data)) {
+          errors.push(
+            editorError(
+              "block.data.invalid",
+              "Block contains unsupported fields.",
               block.id,
             ),
           );
@@ -260,5 +303,4 @@ function sanitizeValue(value: unknown): void {
   ) {
     delete record.href;
   }
-  for (const key of Object.keys(record)) sanitizeValue(record[key]);
 }

@@ -68,10 +68,26 @@ import {
     }
     return index;
   }
+  // Compare decimal strings without rounding through IEEE 754.
+  function compareDecimal(left: string, right: string): number {
+    function parts(text: string) {
+      const [whole, fraction = ""] = text.replace(/^[+-]/, "").split(".");
+      const digits = whole.replace(/^0+/, "") || "0";
+      const tail = fraction.replace(/0+$/, "");
+      const sign = text.startsWith("-") && (digits !== "0" || tail) ? -1 : 1;
+      return { digits, tail, sign };
+    }
+    const a = parts(left), b = parts(right);
+    if (a.sign !== b.sign) return a.sign - b.sign;
+    const compare = (x: string, y: string) => x === y ? 0 : x < y ? -1 : 1;
+    return a.sign *
+      (a.digits.length - b.digits.length || compare(a.digits, b.digits) ||
+        compare(a.tail, b.tail));
+  }
   function sortValue(text: string, type: string) {
     if (type === "number") {
       return /^[+-]?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/.test(text)
-        ? Number(text.replaceAll(",", ""))
+        ? text.replaceAll(",", "")
         : NaN;
     }
     if (type === "date") {
@@ -100,7 +116,9 @@ import {
       if (a === null || b === null) {
         return Number(a === null) - Number(b === null);
       }
-      const result = typeof a === "number" && typeof b === "number"
+      const result = type === "number"
+        ? compareDecimal(String(a), String(b))
+        : typeof a === "number" && typeof b === "number"
         ? a - b
         : String(a).localeCompare(String(b));
       return direction === "desc" ? -result : result;

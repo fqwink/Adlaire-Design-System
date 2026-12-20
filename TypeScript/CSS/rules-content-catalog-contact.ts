@@ -1,7 +1,7 @@
 export const CONTENT_CATALOG_CONTACT_CSS = `.adlaire-contact-info,
 .contact-info {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
   gap: 30px;
   margin-top: 30px;
 }

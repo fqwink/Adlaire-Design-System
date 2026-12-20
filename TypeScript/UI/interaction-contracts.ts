@@ -1057,7 +1057,9 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
     source: formSource,
     generated: formGenerated,
     sampleRequired: true,
-    stateScope: "trigger",
+    stateScope: "target",
+    stateTarget: "[data-adlaire-validate-summary]",
+    stateAttribute: "hidden",
     fallbackPolicy: "closest-root",
   },
   {

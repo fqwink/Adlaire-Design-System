@@ -9,4 +9,7 @@ DOCKER_BIN=$(command -v "$DOCKER_BIN") || { echo "Docker executable unavailable"
 PATH="$(dirname "$DOCKER_BIN"):$PATH"
 "$DOCKER_BIN" run --rm --network none -v "$PWD:/workspace" -w /workspace --entrypoint sh "$image" -ec '
   deno run --no-npm --allow-run=deno --allow-read --allow-write=Tokens,UI,EditorUI,Tools/check TypeScript/JavaScript/generate.ts generate-all
+  deno run --no-npm --allow-read TypeScript/CSS/index.ts check-generated-css
+  deno run --no-npm --allow-read TypeScript/JavaScript/index.ts check-generated-js
+  deno run --no-npm --allow-read --allow-run=deno TypeScript/JavaScript/generate.ts check-js
 '

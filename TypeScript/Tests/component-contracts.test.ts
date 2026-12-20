@@ -221,3 +221,14 @@ Deno.test("each runtime attribute has an explicit interaction or supporting role
     "sort writes to header",
   );
 });
+
+Deno.test("validation messages belong to the owner form summary", () => {
+  const summary = uiInteractionAuditRecords().find((item) =>
+    item.hook === "data-adlaire-validate-summary"
+  );
+  assertEquals(
+    [summary?.stateScope, summary?.stateTarget, summary?.stateAttribute],
+    ["target", "[data-adlaire-validate-summary]", "hidden"],
+    "validation summary target",
+  );
+});

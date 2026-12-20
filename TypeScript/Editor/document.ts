@@ -32,7 +32,10 @@ export function createBlock(
   data: Record<string, unknown> = {},
   id = createId(type),
 ): EditorBlock {
-  return { id, type, data };
+  const initial = Object.keys(data).length === 0
+    ? defaultBlockTools().find((tool) => tool.type === type)?.create?.()
+    : undefined;
+  return { id, type, data: isRecord(initial) ? initial : data };
 }
 
 export function createId(prefix = "block"): string {
@@ -150,7 +153,9 @@ export async function handlePaste(
 ): Promise<EditorBlock[]> {
   for (const tool of registry.list()) {
     if (tool.kind !== "block" || !tool.onPaste) continue;
-    const data = await tool.onPaste(structuredClone(event));
+    const raw = await tool.onPaste(structuredClone(event));
+    if (!isRecord(raw) || !jsonValue(raw)) continue;
+    const data = tool.normalize ? tool.normalize(cloneJson(raw)) : raw;
     if (!isRecord(data) || !jsonValue(data)) continue;
     if (tool.validate && (await tool.validate(cloneJson(data))) !== true) {
       continue;
@@ -161,7 +166,10 @@ export async function handlePaste(
   }
   const fallback = registry.get(defaultBlock, "block");
   if (!fallback) throw new Error("Missing paste tool: " + defaultBlock);
-  const value = String(event.data ?? "");
+  if (event.type === "file" || typeof event.data !== "string") {
+    throw new TypeError("No tool accepted this paste.");
+  }
+  const value = event.data;
   const data = defaultBlock === "code"
     ? { code: value }
     : { text: [{ type: "text", text: value }] };
@@ -203,6 +211,9 @@ export function normalizeBlock(
     : "unsupported";
   const type = registry.has(rawType, "block") ? rawType : "unsupported";
   const rawData = asRecord(cloneJson(block?.data ?? {}));
+  if (rawType === "unsupported" && !isRecord(rawData.originalData)) {
+    throw new TypeError("Expected original block data.");
+  }
   const tool = registry.get(type, "block");
   const data = type === "unsupported" && rawType !== "unsupported"
     ? ({
@@ -328,11 +339,42 @@ export function validateInlineContent(value: unknown): boolean {
   if (!Array.isArray(value)) return false;
   return value.every((item) => {
     if (!isRecord(item)) return false;
-    if (item.type === "hard-break") return true;
+    if (item.type === "hard-break") return Object.keys(item).length === 1;
+    if (Object.keys(item).some((k) => !["type", "text", "marks"].includes(k))) {
+      return false;
+    }
     if (item.type !== "text" || typeof item.text !== "string") return false;
     return item.marks === undefined ||
       (Array.isArray(item.marks) && item.marks.every(isInlineMark));
   });
+}
+
+// Keys discarded by the built-in normalizers must never disappear on import.
+const blockFields = new Map<string, string[]>([
+  ["paragraph", ["text"]],
+  ["heading", ["level", "text"]],
+  ["quote", ["text"]],
+  ["callout", ["text", "tone"]],
+  ["code", ["code", "language"]],
+  ["file", ["href", "label"]],
+  ["image", ["src", "alt"]],
+  ["list", ["items", "style"]],
+  ["divider", []],
+  ["unsupported", ["originalType", "originalData"]],
+]);
+export function retainedFields(
+  type: string,
+  data: Record<string, unknown>,
+): boolean {
+  const fields = blockFields.get(type);
+  if (fields && Object.keys(data).some((key) => !fields.includes(key))) {
+    return false;
+  }
+  return type !== "list" || !Array.isArray(data.items) ||
+    data.items.every((item) =>
+      isRecord(item) &&
+      Object.keys(item).every((key) => key === "content" || key === "checked")
+    );
 }
 
 function defaultBlockTools(): EditorTool[] {
@@ -513,7 +555,9 @@ function defaultBlockTools(): EditorTool[] {
           : "unknown",
         originalData: asRecord(asRecord(data).originalData),
       }),
-      validate: (data) => typeof asRecord(data).originalType === "string",
+      validate: (data) =>
+        typeof asRecord(data).originalType === "string" &&
+        isRecord(asRecord(data).originalData),
       sanitize: {},
     },
   ];
@@ -540,8 +584,10 @@ function isInlineMark(value: unknown): value is InlineMark {
   if (
     value.type === "bold" || value.type === "italic" || value.type === "code" ||
     value.type === "strike"
-  ) return true;
-  return value.type === "link" && typeof value.href === "string" &&
+  ) return Object.keys(value).length === 1;
+  return Object.keys(value).every((k) =>
+    ["type", "href", "title"].includes(k)
+  ) && value.type === "link" && typeof value.href === "string" &&
     isSafeHref(value.href) &&
     (value.title === undefined || typeof value.title === "string");
 }
@@ -594,10 +640,19 @@ export function jsonValue(value: unknown, depth = 0): boolean {
     Object.getPrototypeOf(value) !== Object.prototype &&
     Object.getPrototypeOf(value) !== null
   ) return false;
-  if (Array.isArray(value) && value.length !== Object.keys(value).length) {
-    return false;
-  }
-  return Object.values(value).every((v) => jsonValue(v, depth + 1));
+  const keys = Object.keys(value);
+  if (
+    Array.isArray(value) && (keys.length !== value.length ||
+      keys.some((key, i) => key !== String(i)))
+  ) return false;
+  if (
+    Reflect.ownKeys(value).length !==
+      keys.length + (Array.isArray(value) ? 1 : 0)
+  ) return false;
+  return keys.every((key) => {
+    const field = Object.getOwnPropertyDescriptor(value, key);
+    return !!field && "value" in field && jsonValue(field.value, depth + 1);
+  });
 }
 
 function mergeAdjacentText(content: InlineContent[]): InlineContent[] {

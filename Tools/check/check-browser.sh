@@ -58,6 +58,13 @@ for width in 320 375 480 481 768 769 1024 1440; do
     setting = { "768" => "reduced", "1024" => "forced" }[ARGV[1]]
     abort("[Browser check] #{setting} not active at #{ARGV[1]}px") if setting && !result.fetch(setting)
     abort(data.inspect) unless data.fetch("width")==ARGV[1].to_i && data.fetch("errors").empty?
-    puts "browser-ok #{ARGV[1]}px reduced-motion=#{result.fetch("reduced")} forced-colors=#{result.fetch("forced")}"
+    measured = data.fetch("measured")
+    untested = data.fetch("untested")
+    abort("Missing interaction coverage") if measured.empty? || !(measured & untested).empty?
+    states = data.fetch("stateChecks")
+    abort("Missing state checks") if states.empty? || !(states - measured).empty?
+    puts "states #{ARGV[1]} #{states.join(",")}"
+    puts "events #{measured.join(",")} remaining #{untested.join(",")}" if ARGV[1]=="1440"
+    puts "browser-ok #{ARGV[1]}px elements=#{data.fetch("layoutCount")} grids=#{data.fetch("gridCount")} events=#{measured.size} remaining=#{untested.size} reduced-motion=#{result.fetch("reduced")} forced-colors=#{result.fetch("forced")}"
   ' "$tmp/result.html" "$width"
 done

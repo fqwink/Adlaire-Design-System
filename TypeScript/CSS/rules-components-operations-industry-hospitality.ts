@@ -72,7 +72,7 @@ export const COMPONENTS_OPERATIONS_INDUSTRY_HOSPITALITY_CSS =
 .adlaire-event-schedule-board,
 .adlaire-gate-status-board,
 .adlaire-compensation-option-list {
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
 }
 
 .adlaire-fare-option-card,

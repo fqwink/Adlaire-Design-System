@@ -16,10 +16,11 @@ function cloneJson(value) {
   return value === undefined ? value : JSON.parse(JSON.stringify(value));
 }
 function createBlock(type, data = {}, id = createId(type)) {
+  const initial = Object.keys(data).length === 0 ? defaultBlockTools().find((tool)=>tool.type === type)?.create?.() : undefined;
   return {
     id,
     type,
-    data
+    data: isRecord(initial) ? initial : data
   };
 }
 function createId(prefix = "block") {
@@ -130,7 +131,9 @@ function createDefaultInlineTools() {
 async function handlePaste(event, registry, defaultBlock = "paragraph") {
   for (const tool of registry.list()){
     if (tool.kind !== "block" || !tool.onPaste) continue;
-    const data = await tool.onPaste(structuredClone(event));
+    const raw = await tool.onPaste(structuredClone(event));
+    if (!isRecord(raw) || !jsonValue(raw)) continue;
+    const data = tool.normalize ? tool.normalize(cloneJson(raw)) : raw;
     if (!isRecord(data) || !jsonValue(data)) continue;
     if (tool.validate && await tool.validate(cloneJson(data)) !== true) {
       continue;
@@ -141,7 +144,10 @@ async function handlePaste(event, registry, defaultBlock = "paragraph") {
   }
   const fallback = registry.get(defaultBlock, "block");
   if (!fallback) throw new Error("Missing paste tool: " + defaultBlock);
-  const value = String(event.data ?? "");
+  if (event.type === "file" || typeof event.data !== "string") {
+    throw new TypeError("No tool accepted this paste.");
+  }
+  const value = event.data;
   const data = defaultBlock === "code" ? {
     code: value
   } : {
@@ -173,6 +179,9 @@ function normalizeBlock(block, registry) {
   const rawType = typeof block?.type === "string" && block.type.length > 0 ? block.type : "unsupported";
   const type = registry.has(rawType, "block") ? rawType : "unsupported";
   const rawData = asRecord(cloneJson(block?.data ?? {}));
+  if (rawType === "unsupported" && !isRecord(rawData.originalData)) {
+    throw new TypeError("Expected original block data.");
+  }
   const tool = registry.get(type, "block");
   const data = type === "unsupported" && rawType !== "unsupported" ? {
     originalType: rawType,
@@ -280,10 +289,92 @@ function validateInlineContent(value) {
   if (!Array.isArray(value)) return false;
   return value.every((item)=>{
     if (!isRecord(item)) return false;
-    if (item.type === "hard-break") return true;
+    if (item.type === "hard-break") return Object.keys(item).length === 1;
+    if (Object.keys(item).some((k)=>![
+        "type",
+        "text",
+        "marks"
+      ].includes(k))) {
+      return false;
+    }
     if (item.type !== "text" || typeof item.text !== "string") return false;
     return item.marks === undefined || Array.isArray(item.marks) && item.marks.every(isInlineMark);
   });
+}
+// Keys discarded by the built-in normalizers must never disappear on import.
+const blockFields = new Map([
+  [
+    "paragraph",
+    [
+      "text"
+    ]
+  ],
+  [
+    "heading",
+    [
+      "level",
+      "text"
+    ]
+  ],
+  [
+    "quote",
+    [
+      "text"
+    ]
+  ],
+  [
+    "callout",
+    [
+      "text",
+      "tone"
+    ]
+  ],
+  [
+    "code",
+    [
+      "code",
+      "language"
+    ]
+  ],
+  [
+    "file",
+    [
+      "href",
+      "label"
+    ]
+  ],
+  [
+    "image",
+    [
+      "src",
+      "alt"
+    ]
+  ],
+  [
+    "list",
+    [
+      "items",
+      "style"
+    ]
+  ],
+  [
+    "divider",
+    []
+  ],
+  [
+    "unsupported",
+    [
+      "originalType",
+      "originalData"
+    ]
+  ]
+]);
+function retainedFields(type, data) {
+  const fields = blockFields.get(type);
+  if (fields && Object.keys(data).some((key)=>!fields.includes(key))) {
+    return false;
+  }
+  return type !== "list" || !Array.isArray(data.items) || data.items.every((item)=>isRecord(item) && Object.keys(item).every((key)=>key === "content" || key === "checked"));
 }
 function defaultBlockTools() {
   return [
@@ -459,7 +550,7 @@ function defaultBlockTools() {
           originalType: typeof asRecord(data).originalType === "string" ? asRecord(data).originalType : "unknown",
           originalData: asRecord(asRecord(data).originalData)
         }),
-      validate: (data)=>typeof asRecord(data).originalType === "string",
+      validate: (data)=>typeof asRecord(data).originalType === "string" && isRecord(asRecord(data).originalData),
       sanitize: {}
     }
   ];
@@ -489,8 +580,12 @@ function normalizeMarks(value) {
 }
 function isInlineMark(value) {
   if (!isRecord(value) || typeof value.type !== "string") return false;
-  if (value.type === "bold" || value.type === "italic" || value.type === "code" || value.type === "strike") return true;
-  return value.type === "link" && typeof value.href === "string" && isSafeHref(value.href) && (value.title === undefined || typeof value.title === "string");
+  if (value.type === "bold" || value.type === "italic" || value.type === "code" || value.type === "strike") return Object.keys(value).length === 1;
+  return Object.keys(value).every((k)=>[
+      "type",
+      "href",
+      "title"
+    ].includes(k)) && value.type === "link" && typeof value.href === "string" && isSafeHref(value.href) && (value.title === undefined || typeof value.title === "string");
 }
 function isSafeResource(value) {
   if (typeof value !== "string" || !value || /[\s\\]/.test(value) || Array.from(value).some((c)=>c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127) || value.startsWith("//")) return false;
@@ -521,10 +616,13 @@ function jsonValue(value, depth = 0) {
   if (typeof value === "number") return Number.isFinite(value);
   if (!isContainer(value)) return false;
   if (!Array.isArray(value) && Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null) return false;
-  if (Array.isArray(value) && value.length !== Object.keys(value).length) {
-    return false;
-  }
-  return Object.values(value).every((v)=>jsonValue(v, depth + 1));
+  const keys = Object.keys(value);
+  if (Array.isArray(value) && (keys.length !== value.length || keys.some((key, i)=>key !== String(i)))) return false;
+  if (Reflect.ownKeys(value).length !== keys.length + (Array.isArray(value) ? 1 : 0)) return false;
+  return keys.every((key)=>{
+    const field = Object.getOwnPropertyDescriptor(value, key);
+    return !!field && "value" in field && jsonValue(field.value, depth + 1);
+  });
 }
 function mergeAdjacentText(content) {
   const merged = [];
@@ -578,10 +676,13 @@ function createStableFallbackId(type, data) {
   }
   return `block-${Math.abs(hash)}`;
 }
-return { createEmptyDocument, cloneDocument, cloneJson, createBlock, createId, ToolRegistry, BlockRegistry, createDefaultToolRegistry, createDefaultBlockRegistry, createDefaultInlineTools, handlePaste, normalizeDocument, normalizeBlock, flattenBlocks, findBlockLocation, findBlock, hasBlockId, collectBlockIds, asRecord, normalizeInlineContent, sanitizeInlineContent, validateInlineContent, isSafeResource, isSafeHref, sameData, jsonValue, isRecord };
+return { createEmptyDocument, cloneDocument, cloneJson, createBlock, createId, ToolRegistry, BlockRegistry, createDefaultToolRegistry, createDefaultBlockRegistry, createDefaultInlineTools, handlePaste, normalizeDocument, normalizeBlock, flattenBlocks, findBlockLocation, findBlock, hasBlockId, collectBlockIds, asRecord, normalizeInlineContent, sanitizeInlineContent, validateInlineContent, retainedFields, isSafeResource, isSafeHref, sameData, jsonValue, isRecord };
 })();
 const module_selection = (() => {
 const { findBlock, flattenBlocks } = module_document;
+function textBoundary(text, offset) {
+  return offset <= text.length && !(offset > 0 && /[\uD800-\uDBFF]/.test(text.charAt(offset - 1)) && /[\uDC00-\uDFFF]/.test(text.charAt(offset)));
+}
 function isValidPosition(document, position) {
   const block = position && findBlock(document, position.blockId);
   if (!block || position.path !== undefined && !Array.isArray(position.path)) return false;
@@ -594,11 +695,11 @@ function isValidPosition(document, position) {
   const offset = position.offset;
   if (offset === undefined) return value !== undefined;
   if (!Number.isSafeInteger(offset) || offset < 0) return false;
-  if (typeof value === "string") return offset <= value.length;
+  if (typeof value === "string") return textBoundary(value, offset);
   if (position.path?.length) return false;
   const text = block.data.text;
-  const length = Array.isArray(text) ? text.reduce((n, item)=>n + (item?.type === "hard-break" ? 1 : typeof item?.text === "string" ? item.text.length : 0), 0) : typeof block.data.code === "string" ? block.data.code.length : 0;
-  return offset <= length;
+  const content = Array.isArray(text) ? text.map((item)=>item?.type === "hard-break" ? "\n" : typeof item?.text === "string" ? item.text : "").join("") : typeof block.data.code === "string" ? block.data.code : "";
+  return textBoundary(content, offset);
 }
 function isValidSelection(document, selection) {
   return selection === null || !!selection && [
@@ -667,7 +768,27 @@ class EventBus {
     this.#listeners.add(listener);
     return ()=>this.#listeners.delete(listener);
   }
+  #queue = [];
+  #draining = false;
+  // Flush complete transactions in commit order, including edits by subscribers.
+  batch(work) {
+    if (this.#draining) return work();
+    this.#draining = true;
+    try {
+      return work();
+    } finally{
+      try {
+        for (const event of this.#queue)this.#deliver(event);
+      } finally{
+        this.#queue.length = 0;
+        this.#draining = false;
+      }
+    }
+  }
   emit(event) {
+    this.batch(()=>this.#queue.push(event));
+  }
+  #deliver(event) {
     for (const listener of [
       ...this.#listeners
     ]){
@@ -697,7 +818,7 @@ function editorError(code, message, blockId, path) {
 return { EventBus, editorError };
 })();
 const module_validation = (() => {
-const { cloneJson, createDefaultBlockRegistry, isRecord, isSafeHref, isSafeResource, jsonValue, normalizeBlock } = module_document;
+const { cloneJson, createDefaultBlockRegistry, isRecord, isSafeHref, isSafeResource, jsonValue, normalizeBlock, retainedFields } = module_document;
 const { isValidSelection } = module_selection;
 const { editorError } = module_events;
 function sanitizeDocument(document, registry) {
@@ -712,7 +833,19 @@ function sanitizeDocument(document, registry) {
 function sanitizeBlock(block, registry) {
   const normalized = registry ? normalizeBlock(block, registry) : block;
   const data = cloneJson(normalized.data ?? {});
-  sanitizeValue(data);
+  if ([
+    "paragraph",
+    "quote",
+    "heading",
+    "callout"
+  ].includes(normalized.type)) {
+    sanitizeValue(data.text);
+  }
+  if (normalized.type === "list" && Array.isArray(data.items)) {
+    for (const item of data.items){
+      if (isRecord(item)) sanitizeValue(item.content);
+    }
+  }
   if (normalized.type === "image" && !isSafeResource(data.src)) data.src = "";
   if (normalized.type === "file" && !isSafeResource(data.href)) data.href = "";
   return {
@@ -733,6 +866,15 @@ function result(errors, warnings = []) {
     warnings
   };
 }
+function validBlockMeta(meta) {
+  if (!isRecord(meta)) return false;
+  const range = meta.sourceRange;
+  return (meta.locked === undefined || typeof meta.locked === "boolean") && (meta.validationState === undefined || [
+    "valid",
+    "invalid",
+    "warning"
+  ].some((v)=>v === meta.validationState)) && (range === undefined || isRecord(range) && typeof range.start === "number" && typeof range.end === "number" && Number.isSafeInteger(range.start) && Number.isSafeInteger(range.end) && range.start >= 0 && range.end >= range.start);
+}
 function inspectStructure(document, registry) {
   if (!isRecord(document) || !Array.isArray(document.blocks)) {
     return editorError("document.invalid", "Document needs a blocks array.");
@@ -741,6 +883,14 @@ function inspectStructure(document, registry) {
     return editorError("document.id.required", "Missing document ID.");
   }
   if (typeof document.schemaVersion !== "string" || !document.schemaVersion.trim()) return editorError("document.schemaVersion.required", "Missing schema.");
+  if (Object.keys(document).some((key)=>![
+      "id",
+      "blocks",
+      "schemaVersion",
+      "meta"
+    ].includes(key))) {
+    return editorError("document.invalid", "Use document metadata for extension fields.");
+  }
   if (document.meta !== undefined && !isRecord(document.meta)) {
     return editorError("document.meta.invalid", "Invalid document metadata.");
   }
@@ -751,7 +901,13 @@ function inspectStructure(document, registry) {
         ...path,
         index
       ];
-      if (!isRecord(block) || typeof block.id !== "string" || !block.id.trim() || typeof block.type !== "string" || !block.type.trim() || !isRecord(block.data) || block.meta !== undefined && (!isRecord(block.meta) || block.meta.locked !== undefined && typeof block.meta.locked !== "boolean")) {
+      if (!isRecord(block) || typeof block.id !== "string" || !block.id.trim() || typeof block.type !== "string" || !block.type.trim() || !isRecord(block.data) || Object.keys(block).some((key)=>![
+          "id",
+          "type",
+          "data",
+          "meta",
+          "children"
+        ].includes(key)) || block.meta !== undefined && !validBlockMeta(block.meta)) {
         return editorError("block.invalid", "Invalid block, ID, type or data.", undefined, at);
       }
       if (ids.has(block.id)) {
@@ -787,8 +943,11 @@ function inspectDocument(document, registry, selection) {
   } else {
     const visit = (blocks)=>{
       for (const block of blocks){
-        if (block.type === "unsupported") {
+        if (block.type === "unsupported" || !registry?.has(block.type, "block")) {
           warnings.push(editorError("block.unsupported", "Unsupported block is preserved.", block.id));
+        }
+        if (!retainedFields(block.type, block.data)) {
+          errors.push(editorError("block.data.invalid", "Block contains unsupported fields.", block.id));
         }
         const validate = registry?.get(block.type, "block")?.validate;
         if (validate) {
@@ -864,13 +1023,12 @@ function sanitizeValue(value) {
   if (record.type === "link" && typeof record.href === "string" && !isSafeHref(record.href)) {
     delete record.href;
   }
-  for (const key of Object.keys(record))sanitizeValue(record[key]);
 }
-return { sanitizeDocument, sanitizeBlock, inspectStructure, inspectDocument, validateDocument, validateDocumentAsync, validateBlock };
+return { sanitizeDocument, sanitizeBlock, validBlockMeta, inspectStructure, inspectDocument, validateDocument, validateDocumentAsync, validateBlock };
 })();
 const module_commands = (() => {
-const { asRecord, cloneJson, collectBlockIds, createDefaultBlockRegistry, findBlock, findBlockLocation, flattenBlocks, isRecord, isSafeResource, jsonValue, normalizeBlock, sameData, validateInlineContent } = module_document;
-const { inspectStructure } = module_validation;
+const { asRecord, cloneJson, collectBlockIds, createDefaultBlockRegistry, createEmptyDocument, findBlock, findBlockLocation, flattenBlocks, isRecord, isSafeResource, jsonValue, normalizeBlock, retainedFields, sameData, validateInlineContent } = module_document;
+const { inspectDocument, inspectStructure, validBlockMeta } = module_validation;
 const { isValidPosition } = module_selection;
 const { editorError } = module_events;
 const documentCommandHandlers = {
@@ -884,16 +1042,28 @@ const documentCommandHandlers = {
 };
 function applyCommand(document, command, registry) {
   if (!jsonValue(document)) {
-    return failed(document, editorError("document.invalid", "Expected a JSON document."));
+    let copy;
+    try {
+      copy = structuredClone(document);
+    } catch  {
+      copy = createEmptyDocument();
+    }
+    return failed(copy, editorError("document.invalid", "Expected a JSON document."));
   }
-  const result = prepareCommand(document, command, registry);
+  const result = prepareRevision(document, command, registry);
+  if (result.changed) {
+    const error = inspectDocument(result.document, registry).current.errors.find((e)=>e.code !== "validation.pending");
+    if (error) return failed(cloneJson(document), error);
+  }
   return {
     ...result,
     document: cloneJson(result.document)
   };
 }
-// Only the controller may share untouched subtrees between immutable revisions.
-function prepareCommand(document, command, registry = createDefaultBlockRegistry()) {
+// Keep the original public entry point detached even for failed commands.
+const prepareCommand = applyCommand;
+// Internal only. The controller owns immutable revisions and validates the final batch.
+function prepareRevision(document, command, registry = createDefaultBlockRegistry()) {
   if (!command || typeof command.type !== "string") {
     return failed(document, editorError("command.invalid", "Command must be valid."));
   }
@@ -1027,7 +1197,8 @@ function runInsertBlock(document, payload, registry) {
   })){
     if ((Object.keys(child.data).length || [
       "image",
-      "file"
+      "file",
+      "unsupported"
     ].includes(child.type)) && !validUpdate(child.type, child.data)) {
       return failed(document, editorError("block.data.invalid", "Invalid block data.", child.id));
     }
@@ -1085,7 +1256,7 @@ function runUpdateBlock(document, payload, registry) {
   if (!target) {
     return failed(document, editorError("block.notFound", `Block '${payload.blockId}' was not found.`, payload.blockId));
   }
-  if (payload.data !== undefined && !validUpdate(target.type, payload.data) || payload.meta !== undefined && (!isRecord(payload.meta) || payload.meta.locked !== undefined && typeof payload.meta.locked !== "boolean")) {
+  if (payload.data !== undefined && !validUpdate(target.type, payload.data) || payload.meta !== undefined && !validBlockMeta(payload.meta)) {
     return failed(document, editorError("block.data.invalid", "Invalid data or metadata.", target.id));
   }
   if (target.type === "unsupported" && payload.data !== undefined) {
@@ -1193,7 +1364,10 @@ function runSplitBlock(document, payload, registry) {
       position: payload.position
     }
   };
-  const split = splitBlockData(location.block, splitPayload);
+  if (!validUpdate(location.block.type, location.block.data)) {
+    return failed(document, editorError("block.data.invalid", "Invalid split source.", location.block.id));
+  }
+  const split = splitBlockData(withoutRange(location.block), splitPayload);
   if ("error" in split) return failed(document, split.error);
   const [left, right] = split.blocks;
   right.id = newId;
@@ -1214,6 +1388,19 @@ function runSplitBlock(document, payload, registry) {
         children: nextSiblings
       }))
   });
+}
+function withoutRange(block) {
+  if (!block.meta?.sourceRange) return block;
+  const meta = {
+    ...block.meta
+  };
+  delete meta.sourceRange;
+  const copy = {
+    ...block,
+    meta
+  };
+  if (!Object.keys(meta).length) delete copy.meta;
+  return copy;
 }
 function runMergeBlock(document, payload, registry) {
   if (typeof payload?.sourceBlockId !== "string" || typeof payload.targetBlockId !== "string") {
@@ -1236,8 +1423,16 @@ function runMergeBlock(document, payload, registry) {
   if (source.type !== target.type) {
     return failed(document, editorError("block.merge.typeMismatch", "Only blocks of the same type can be merged."));
   }
+  for (const block of [
+    target,
+    source
+  ]){
+    if (!validUpdate(block.type, block.data)) {
+      return failed(document, editorError("block.data.invalid", "Invalid merge source.", block.id));
+    }
+  }
   const tool = registry?.get(target.type, "block");
-  if (!tool?.merge || !sameData(target.meta, source.meta) || target.type === "heading" && target.data.level !== source.data.level || target.type === "list" && target.data.style !== source.data.style || target.type === "code" && target.data.language !== source.data.language) {
+  if (!tool?.merge || !sameData(withoutRange(target).meta, withoutRange(source).meta) || target.type === "heading" && target.data.level !== source.data.level || target.type === "list" && target.data.style !== source.data.style || target.type === "code" && target.data.language !== source.data.language) {
     return failed(document, editorError("block.merge.unsupported", "No lossless merge for these blocks."));
   }
   const mergedData = tool.merge(cloneJson(target.data), cloneJson(source.data));
@@ -1248,10 +1443,10 @@ function runMergeBlock(document, payload, registry) {
   return changed({
     ...document,
     blocks: updateBlockById(withoutSource, target.id, (block)=>registry ? normalizeBlock({
-        ...block,
+        ...withoutRange(block),
         data: mergedData
       }, registry) : {
-        ...block,
+        ...withoutRange(block),
         data: mergedData
       })
   });
@@ -1398,8 +1593,10 @@ function indexInRange(index, size) {
   return Number.isSafeInteger(index) && index >= 0 && index <= size;
 }
 function validUpdate(type, data) {
-  if (!isRecord(data)) return false;
+  if (!isRecord(data) || !retainedFields(type, data)) return false;
   switch(type){
+    case "unsupported":
+      return typeof data.originalType === "string" && isRecord(data.originalData);
     case "code":
       return typeof data.code === "string" && (data.language === undefined || typeof data.language === "string");
     case "heading":
@@ -1504,7 +1701,7 @@ function validOffset(value, length) {
   if (typeof value !== "number" || !Number.isInteger(value)) return null;
   return value >= 0 && value <= length ? value : null;
 }
-return { applyCommand, prepareCommand, insertBlock, deleteBlock, updateBlock, moveBlock, splitBlock, mergeBlock, setDocumentMeta, validUpdate };
+return { applyCommand, prepareCommand, prepareRevision, insertBlock, deleteBlock, updateBlock, moveBlock, splitBlock, mergeBlock, setDocumentMeta, validUpdate };
 })();
 const module_history = (() => {
 const { cloneDocument } = module_document;
@@ -1573,12 +1770,12 @@ function cloneState(state) {
 return { History };
 })();
 const module_core = (() => {
-const { prepareCommand, validUpdate } = module_commands;
-const { asRecord, cloneDocument, cloneJson, createDefaultBlockRegistry, createEmptyDocument, flattenBlocks, jsonValue, normalizeDocument, sameData } = module_document;
+const { prepareRevision, validUpdate } = module_commands;
+const { asRecord, cloneDocument, cloneJson, createDefaultBlockRegistry, createEmptyDocument, findBlock, flattenBlocks, jsonValue, normalizeDocument, sameData } = module_document;
 const { editorError, EventBus } = module_events;
 const { History } = module_history;
 const { normalizeSelection, sameSelection } = module_selection;
-const { inspectDocument, inspectStructure } = module_validation;
+const { inspectDocument, inspectStructure, validateBlock } = module_validation;
 const mutableCommands = new Set([
   "insert-block",
   "delete-block",
@@ -1615,6 +1812,9 @@ class HeadlessEditorController {
   #readOnly;
   #sequence = 0;
   #revision = 0;
+  #epoch = 0;
+  #busy = false;
+  #publishingRevision = -1;
   #saved;
   #saving;
   #validation = {
@@ -1662,7 +1862,34 @@ class HeadlessEditorController {
   getDocument() {
     return cloneDocument(this.#document);
   }
+  #transaction(work) {
+    return this.#events.batch(()=>{
+      this.#busy = true;
+      try {
+        return work();
+      } finally{
+        this.#busy = false;
+      }
+    });
+  }
+  #blocked() {
+    return {
+      document: this.getDocument(),
+      selection: this.getSelection(),
+      changed: false,
+      errors: [
+        editorError("command.busy", "An edit is in progress.")
+      ]
+    };
+  }
   setDocument(document) {
+    if (this.#busy) {
+      this.#emitError(editorError("command.busy", "Cannot replace a document during validation."));
+      return;
+    }
+    this.#transaction(()=>this.#replace(document, ++this.#epoch));
+  }
+  #replace(document, epoch) {
     if (this.#readOnly) {
       this.#emitError(editorError("command.readOnly", "Document is read-only."));
       return;
@@ -1689,6 +1916,20 @@ class HeadlessEditorController {
       this.#emitError(error);
       return;
     }
+    if (check.ready) {
+      check.ready.then((validation)=>{
+        if (this.#epoch !== epoch || this.#readOnly) return;
+        this.#transaction(()=>{
+          if (!validation.valid) this.#emitError(validation.errors[0]);
+          else this.#install(candidate, validation);
+        });
+      });
+      return;
+    }
+    if (epoch !== this.#epoch || this.#readOnly) return;
+    this.#install(candidate, check.current);
+  }
+  #install(candidate, current) {
     const previous = this.#selection;
     this.#document = candidate;
     this.#saved = candidate;
@@ -1705,7 +1946,10 @@ class HeadlessEditorController {
     };
     this.#history.clear();
     this.#revision++;
-    this.#emitValidation(check);
+    this.#emitValidation({
+      current,
+      ready: undefined
+    });
     this.#events.emit({
       type: "document:changed",
       document: this.#document
@@ -1723,6 +1967,10 @@ class HeadlessEditorController {
     });
   }
   dispatch(command) {
+    if (this.#busy) return this.#blocked();
+    return this.#transaction(()=>this.#dispatch(command));
+  }
+  #dispatch(command) {
     const validation = validateDispatchCommand(command, this.#readOnly, "single");
     if (!validation.ok) return this.#fail(validation.error);
     const dispatchCommand = validation.command;
@@ -1740,6 +1988,10 @@ class HeadlessEditorController {
     ]);
   }
   dispatchBatch(commands) {
+    if (this.#busy) return this.#blocked();
+    return this.#transaction(()=>this.#dispatchBatch(commands));
+  }
+  #dispatchBatch(commands) {
     if (!Array.isArray(commands)) {
       return this.#error("command.batch.invalid", "Batch payload must be an array of commands.");
     }
@@ -1757,6 +2009,7 @@ class HeadlessEditorController {
     return this.#edit(commands);
   }
   #edit(commands) {
+    const epoch = this.#epoch;
     const before = {
       document: this.#document,
       selection: this.#selection
@@ -1773,7 +2026,7 @@ class HeadlessEditorController {
           }
           continue;
         }
-        const result = prepareCommand(document, command, this.#registry);
+        const result = prepareRevision(document, command, this.#registry);
         if (result.errors.length) return this.#fail(result.errors[0]);
         if (!result.changed) continue;
         document = result.document;
@@ -1795,6 +2048,9 @@ class HeadlessEditorController {
         check = inspectDocument(document, this.#registry);
         const error = check.current.errors.find((e)=>e.code !== "validation.pending");
         if (error) return this.#fail(error);
+        if (this.#readOnly || epoch !== this.#epoch || before.document !== this.#document) {
+          return this.#error("command.readOnly", "Edit was invalidated before commit.");
+        }
         this.#history.push({
           before,
           after: {
@@ -1817,7 +2073,7 @@ class HeadlessEditorController {
     }
   }
   canDispatch(command) {
-    if (!validateDispatchCommand(command, this.#readOnly, "single").ok) {
+    if (this.#busy || !validateDispatchCommand(command, this.#readOnly, "single").ok) {
       return false;
     }
     if (command.type === "request-publish") return this.#validation.valid;
@@ -1826,13 +2082,35 @@ class HeadlessEditorController {
       const value = commandSelection(command);
       return value === null || normalizeSelection(this.#document, value) !== null;
     }
-    return prepareCommand(this.#document, command, this.#preflight).errors.length === 0;
+    const result = prepareRevision(this.#document, command, this.#preflight);
+    if (result.errors.length) return false;
+    if (!result.changed) return true;
+    // A data-only update cannot change IDs, nesting, locks or sibling content.
+    // Keep the full recovery check for damaged documents and structural edits.
+    if (this.#validation.valid && command.type === "update-block") {
+      const payload = asRecord(command.payload);
+      if (payload.meta === undefined && typeof payload.blockId === "string") {
+        const block = findBlock(result.document, payload.blockId);
+        if (block && !block.children && [
+          "code",
+          "paragraph",
+          "quote",
+          "callout",
+          "heading",
+          "divider",
+          "image",
+          "file",
+          "list"
+        ].includes(block.type)) return validateBlock(block, this.#preflight).valid;
+      }
+    }
+    return inspectDocument(result.document, this.#preflight).current.valid;
   }
   getSelection() {
     return this.#selection ? JSON.parse(JSON.stringify(this.#selection)) : null;
   }
   setSelection(selection) {
-    this.#setSelection(selection);
+    if (!this.#busy) this.#transaction(()=>this.#setSelection(selection));
   }
   getSaveState() {
     return {
@@ -1856,6 +2134,7 @@ class HeadlessEditorController {
   setReadOnly(readOnly) {
     const next = Boolean(readOnly);
     if (this.#readOnly === next) return;
+    this.#epoch++;
     this.#readOnly = next;
     this.#events.emit({
       type: "readOnly:changed",
@@ -1876,6 +2155,10 @@ class HeadlessEditorController {
     return checkpoint;
   }
   undo() {
+    if (this.#busy) return this.#blocked();
+    return this.#transaction(()=>this.#undo());
+  }
+  #undo() {
     if (this.#readOnly) {
       return this.#error("command.readOnly", "History is read-only.");
     }
@@ -1901,6 +2184,10 @@ class HeadlessEditorController {
     };
   }
   redo() {
+    if (this.#busy) return this.#blocked();
+    return this.#transaction(()=>this.#redo());
+  }
+  #redo() {
     if (this.#readOnly) {
       return this.#error("command.readOnly", "History is read-only.");
     }
@@ -1928,6 +2215,7 @@ class HeadlessEditorController {
   save(context = {
     reason: "manual"
   }) {
+    if (!jsonValue(context)) throw new TypeError("Expected JSON save context.");
     const document = this.getDocument();
     const detachedContext = cloneJson(context);
     this.#overlappingSave ||= this.#saveState.saving;
@@ -1953,6 +2241,7 @@ class HeadlessEditorController {
   }
   completeSave(state = {}) {
     if (!this.#saveState.saving || (state.requestId === undefined ? this.#overlappingSave : state.requestId !== this.#saveState.requestId)) return this.getSaveState();
+    this.#overlappingSave ||= state.requestId !== undefined;
     const normalizedState = normalizeCompletionError(state, "Save failed.");
     const failed = Object.prototype.hasOwnProperty.call(normalizedState, "error") && normalizedState.error !== undefined;
     if (!failed && this.#saving) this.#saved = this.#saving;
@@ -1971,6 +2260,7 @@ class HeadlessEditorController {
   }
   failSave(error, requestId) {
     if (!this.#saveState.saving || (requestId === undefined ? this.#overlappingSave : requestId !== this.#saveState.requestId)) return this.getSaveState();
+    this.#overlappingSave ||= requestId !== undefined;
     this.#saving = undefined;
     this.#saveState = {
       ...this.#saveState,
@@ -1984,6 +2274,9 @@ class HeadlessEditorController {
   requestPublish(context = {
     reason: "manual"
   }) {
+    if (!jsonValue(context)) {
+      throw new TypeError("Expected JSON publish context.");
+    }
     const validation = cloneJson(this.#validation);
     const document = this.getDocument();
     if (!validation.valid) {
@@ -2001,6 +2294,7 @@ class HeadlessEditorController {
     }
     const detachedContext = cloneJson(context);
     this.#overlappingPublish ||= this.#publishState.publishing;
+    this.#publishingRevision = this.#revision;
     this.#publishState = {
       ...this.#publishState,
       publishing: true,
@@ -2022,6 +2316,7 @@ class HeadlessEditorController {
   }
   completePublish(state = {}) {
     if (!this.#publishState.publishing || (state.requestId === undefined ? this.#overlappingPublish : state.requestId !== this.#publishState.requestId)) return this.getPublishState();
+    this.#overlappingPublish ||= state.requestId !== undefined;
     const normalizedState = normalizeCompletionError(state, "Publish failed.");
     this.#publishState = {
       ...this.#publishState,
@@ -2040,6 +2335,9 @@ class HeadlessEditorController {
       });
       return this.getPublishState();
     }
+    if (this.#publishingRevision !== this.#revision) {
+      delete this.#publishState.lastCompletedAt;
+    }
     this.#events.emit({
       type: "publish:completed",
       state: this.getPublishState()
@@ -2049,7 +2347,9 @@ class HeadlessEditorController {
   failPublish(error, requestId) {
     if (!this.#publishState.publishing || (requestId === undefined ? this.#overlappingPublish : requestId !== this.#publishState.requestId)) return this.getPublishState();
     return this.completePublish({
-      requestId: this.#publishState.requestId,
+      ...requestId === undefined ? {} : {
+        requestId
+      },
       error: normalizeStateError(error, "Publish failed.")
     });
   }
@@ -2057,6 +2357,7 @@ class HeadlessEditorController {
     return this.#events.subscribe(listener);
   }
   destroy() {
+    this.#epoch++;
     this.#events.clear();
   }
   #setSelection(selection) {
@@ -2100,7 +2401,9 @@ class HeadlessEditorController {
   }
   #emitChanged(documentChanged, selected, check) {
     if (documentChanged) {
+      this.#epoch++;
       this.#revision++;
+      delete this.#publishState.lastCompletedAt;
       this.#saveState = {
         ...this.#saveState,
         dirty: !sameData(this.#saved, this.#document)
@@ -2163,7 +2466,7 @@ class HeadlessEditorController {
   }
 }
 function invalidContent(document) {
-  return flattenBlocks(document).some((block)=>Object.keys(block.data).length > 0 && !validUpdate(block.type, block.data));
+  return flattenBlocks(document).some((block)=>!validUpdate(block.type, block.data));
 }
 function createEditor(config = {}) {
   return new HeadlessEditorController(config);

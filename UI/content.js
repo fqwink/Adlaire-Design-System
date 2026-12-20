@@ -59,36 +59,38 @@ function safeDocumentQueryAll(selector) {
 function setOptionalText(target, value) {
   if (target) target.textContent = value;
 }
-const copyRequests = new WeakMap();
-async function writeClipboardText(copy, text, status = null) {
-  const token = Symbol();
-  copyRequests.set(copy, token);
-  if (status) copyRequests.set(status, token);
-  copy.removeAttribute("data-adlaire-copied");
-  copy.classList.remove("is-selected");
-  if (status) status.textContent = "";
-  try {
-    const clipboard = navigator.clipboard;
-    await clipboard.writeText(text);
-  } catch  {
-    if (status && copyRequests.get(status) === token && copyRequests.get(copy) === token) {
-      status.textContent = "Copy unavailable";
-    }
-    return;
-  }
-  if (copyRequests.get(copy) !== token) return;
-  copy.setAttribute("data-adlaire-copied", "true");
-  copy.classList.add("is-selected");
-  if (status && copyRequests.get(status) === token) {
-    status.textContent = "Copied";
-  }
-  globalThis.setTimeout(()=>{
-    if (copyRequests.get(copy) !== token) return;
+const writeClipboardText = (()=>{
+  const copyRequests = new WeakMap();
+  return async function writeClipboardText(copy, text, status = null) {
+    const token = Symbol();
+    copyRequests.set(copy, token);
+    if (status) copyRequests.set(status, token);
     copy.removeAttribute("data-adlaire-copied");
     copy.classList.remove("is-selected");
-    if (status?.textContent === "Copied" && copyRequests.get(status) === token) status.textContent = "";
-  }, 2000);
-}
+    if (status) status.textContent = "";
+    try {
+      const clipboard = navigator.clipboard;
+      await clipboard.writeText(text);
+    } catch  {
+      if (status && copyRequests.get(status) === token && copyRequests.get(copy) === token) {
+        status.textContent = "Copy unavailable";
+      }
+      return;
+    }
+    if (copyRequests.get(copy) !== token) return;
+    copy.setAttribute("data-adlaire-copied", "true");
+    copy.classList.add("is-selected");
+    if (status && copyRequests.get(status) === token) {
+      status.textContent = "Copied";
+    }
+    globalThis.setTimeout(()=>{
+      if (copyRequests.get(copy) !== token) return;
+      copy.removeAttribute("data-adlaire-copied");
+      copy.classList.remove("is-selected");
+      if (status?.textContent === "Copied" && copyRequests.get(status) === token) status.textContent = "";
+    }, 2000);
+  };
+})();
 (()=>{
   "use strict";
   function hookSelector(attribute) {
@@ -130,9 +132,27 @@ async function writeClipboardText(copy, text, status = null) {
     }
     return index;
   }
+  // Compare decimal strings without rounding through IEEE 754.
+  function compareDecimal(left, right) {
+    function parts(text) {
+      const [whole, fraction = ""] = text.replace(/^[+-]/, "").split(".");
+      const digits = whole.replace(/^0+/, "") || "0";
+      const tail = fraction.replace(/0+$/, "");
+      const sign = text.startsWith("-") && (digits !== "0" || tail) ? -1 : 1;
+      return {
+        digits,
+        tail,
+        sign
+      };
+    }
+    const a = parts(left), b = parts(right);
+    if (a.sign !== b.sign) return a.sign - b.sign;
+    const compare = (x, y)=>x === y ? 0 : x < y ? -1 : 1;
+    return a.sign * (a.digits.length - b.digits.length || compare(a.digits, b.digits) || compare(a.tail, b.tail));
+  }
   function sortValue(text, type) {
     if (type === "number") {
-      return /^[+-]?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/.test(text) ? Number(text.replaceAll(",", "")) : NaN;
+      return /^[+-]?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/.test(text) ? text.replaceAll(",", "") : NaN;
     }
     if (type === "date") {
       const time = Date.parse(text);
@@ -155,7 +175,7 @@ async function writeClipboardText(copy, text, status = null) {
       if (a === null || b === null) {
         return Number(a === null) - Number(b === null);
       }
-      const result = typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b));
+      const result = type === "number" ? compareDecimal(String(a), String(b)) : typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b));
       return direction === "desc" ? -result : result;
     };
   }

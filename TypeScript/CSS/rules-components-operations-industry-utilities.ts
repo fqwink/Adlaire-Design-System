@@ -73,7 +73,7 @@ export const COMPONENTS_OPERATIONS_INDUSTRY_UTILITIES_CSS =
 .adlaire-waste-pickup-schedule,
 .adlaire-sensor-threshold-board,
 .adlaire-remediation-task-list {
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
 }
 
 .adlaire-demand-response-option,
