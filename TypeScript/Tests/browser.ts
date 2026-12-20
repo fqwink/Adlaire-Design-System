@@ -22,6 +22,10 @@
         if (
           kind === name && hook.startsWith("data-") &&
           event.target.closest("[" + hook + "]") &&
+          !(hook === "data-adlaire-wysiwyg-mode" &&
+            event.target.closest("[data-adlaire-wysiwyg-mode]")?.matches(
+              ".adlaire-wysiwyg",
+            )) &&
           !(hook === "data-adlaire-carousel-index" &&
             event.target.closest("[data-adlaire-carousel-index]")?.hasAttribute(
               "data-adlaire-carousel",
@@ -878,6 +882,31 @@
           "dark label",
         );
       }
+      const editMode = get("button[data-adlaire-wysiwyg-mode=edit]");
+      const reviewMode = get("button[data-adlaire-wysiwyg-mode=review]");
+      const modeRoot = editMode.closest(".adlaire-wysiwyg")!;
+      reviewMode.setAttribute("aria-disabled", "true");
+      reviewMode.click();
+      check(
+        modeRoot.getAttribute("data-adlaire-wysiwyg-mode") === "edit",
+        "disabled mode",
+      );
+      reviewMode.removeAttribute("aria-disabled");
+      for (
+        const [selected, other] of [[reviewMode, editMode], [
+          editMode,
+          reviewMode,
+        ]]
+      ) {
+        selected.click();
+        check(
+          modeRoot.getAttribute("data-adlaire-wysiwyg-mode") ===
+              selected.getAttribute("data-adlaire-wysiwyg-mode") &&
+            selected.ariaPressed === "true" && selected.tabIndex === 0 &&
+            other.ariaPressed === "false" && other.tabIndex === -1,
+          "mode selection",
+        );
+      }
       const insert = get("[data-adlaire-wysiwyg-toolbar-group=insert]");
       insert.click();
       check(
@@ -1218,6 +1247,10 @@
           ) === String(value !== "State"),
           "dirty field " + value,
         );
+        check(
+          get("[data-sample-field-count]").textContent === value.length + "/24",
+          "character feedback",
+        );
       }
       validated.value = "";
       validated.dispatchEvent(new Event("input", { bubbles: true }));
@@ -1238,6 +1271,7 @@
       await new Promise((resolve) => setTimeout(resolve, 10));
       check(
         validated.getAttribute("aria-invalid") === "false" &&
+          get("[data-sample-field-count]").textContent === "5/24" &&
           get("[data-sample-token-count]").textContent === "1",
         "reset",
       );
