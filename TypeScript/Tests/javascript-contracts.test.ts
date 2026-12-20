@@ -4,23 +4,7 @@ import {
   getGeneratedJavaScriptCompilerManifest,
 } from "../JavaScript/index.ts";
 
-function assert(condition: unknown, message: string): asserts condition {
-  if (!condition) throw new Error(message);
-}
-
-function assertEquals<T>(actual: T, expected: T, message: string): void {
-  if (JSON.stringify(actual) !== JSON.stringify(expected)) {
-    throw new Error(
-      `${message}: expected ${JSON.stringify(expected)}, got ${
-        JSON.stringify(actual)
-      }`,
-    );
-  }
-}
-
-function unique(values: readonly string[]): readonly string[] {
-  return Array.from(new Set(values));
-}
+import { assert, assertEquals, unique } from "./assertions.ts";
 
 Deno.test("generated JavaScript compiler manifest mirrors integrity targets", () => {
   const manifest = getGeneratedJavaScriptCompilerManifest();
@@ -93,4 +77,46 @@ Deno.test("generated JavaScript files keep recorded integrity", async () => {
     ),
     "generated JavaScript integrity metadata must be complete",
   );
+});
+
+Deno.test("source and output parity failures identify the affected file", async () => {
+  const target = GENERATED_JAVASCRIPT_TARGETS[0];
+  for (const path of [target.source, target.generated]) {
+    const failures = await checkGeneratedJavaScriptTargets((file) =>
+      file === path ? Promise.resolve(new Uint8Array()) : Deno.readFile(file)
+    );
+    assertEquals(
+      failures.filter((f) => f.reason === "parityTerm").map(
+        (f) => [f.path, f.expected],
+      ),
+      target.parityTerms.map((term) => [path, term]),
+      "missing parity terms",
+    );
+    assertEquals(
+      failures.filter((f) => f.reason !== "parityTerm").map((f) => f.reason),
+      path === target.generated ? ["header", "bytes", "sha256"] : [],
+      "output diagnostics",
+    );
+  }
+});
+
+Deno.test("contract comparison ignores record order but preserves array order and keys", () => {
+  assertEquals({ pair: { source: "a", output: "b" } }, {
+    pair: { output: "b", source: "a" },
+  }, "equivalent records");
+  for (
+    const [actual, expected] of [
+      [["a", "b"], ["b", "a"]],
+      [{ a: undefined }, {}],
+      [{ a: 1 }, { b: 1 }],
+    ]
+  ) {
+    let rejected = false;
+    try {
+      assertEquals(actual, expected, "different records");
+    } catch {
+      rejected = true;
+    }
+    assert(rejected, "the comparator must preserve array order and keys");
+  }
 });

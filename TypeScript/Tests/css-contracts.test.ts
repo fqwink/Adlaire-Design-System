@@ -4,23 +4,7 @@ import {
   getCssCompilerManifest,
 } from "../CSS/index.ts";
 
-function assert(condition: unknown, message: string): asserts condition {
-  if (!condition) throw new Error(message);
-}
-
-function assertEquals<T>(actual: T, expected: T, message: string): void {
-  if (JSON.stringify(actual) !== JSON.stringify(expected)) {
-    throw new Error(
-      `${message}: expected ${JSON.stringify(expected)}, got ${
-        JSON.stringify(actual)
-      }`,
-    );
-  }
-}
-
-function unique(values: readonly string[]): readonly string[] {
-  return Array.from(new Set(values));
-}
+import { assert, assertEquals, unique } from "./assertions.ts";
 
 Deno.test("CSS compiler manifest mirrors generated CSS targets", () => {
   const manifest = getCssCompilerManifest();

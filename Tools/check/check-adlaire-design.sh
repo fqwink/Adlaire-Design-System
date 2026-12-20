@@ -130,6 +130,11 @@ end
 test_targets = deno.fetch("testTargets")
 abort("[Contract manifest] Deno test targets must not be empty.") if test_targets.empty?
 require_unique_values(test_targets, "Deno test target")
+actual_tests = Dir.chdir(root) { Dir.glob("TypeScript/Tests/**/*.test.ts").sort }
+missing_tests = actual_tests - test_targets
+extra_tests = test_targets - actual_tests
+abort("[Deno unit test target coverage] missing targets: #{missing_tests.join(", ")}") unless missing_tests.empty?
+abort("[Deno unit test target coverage] unexpected targets: #{extra_tests.join(", ")}") unless extra_tests.empty?
 test_targets.each do |target|
   abort("[Contract manifest] Deno test target must be TypeScript test source: #{target}") unless target.start_with?("TypeScript/Tests/") && target.end_with?(".test.ts")
   require_existing_file(root, target, "Deno test target")
@@ -260,6 +265,13 @@ typescript_sources = typescript_source_groups.flat_map do |group|
   values
 end
 require_unique_values(typescript_sources, "repositoryInventory TypeScript source")
+source_hashes = manifest.fetch("javaScriptSourceHashes")
+inputs = pairs.map { |pair| pair.fetch("source") } | typescript_sources_by_group.fetch("editor")
+abort("[JavaScript source integrity] source inventory mismatch") unless source_hashes.keys.sort == inputs.sort
+inputs.each do |path|
+  actual = Digest::SHA256.file(File.join(root, path)).hexdigest
+  abort("[JavaScript source integrity] #{path} changed; review generated output before updating SHA-256: #{actual}") unless actual == source_hashes.fetch(path)
+end
 actual_ts_sources = Dir.chdir(root) { Dir.glob("TypeScript/**/*.ts").sort }
 missing_ts_sources = actual_ts_sources - typescript_sources
 extra_ts_sources = typescript_sources - actual_ts_sources
@@ -363,7 +375,13 @@ required_terms = visual.fetch("requiredTerms")
 required_docs = visual.fetch("requiredDocs")
 require_unique_values(required_terms, "Visual Baseline required term")
 require_unique_values(required_docs, "Visual Baseline required doc")
-required_docs.each { |path| require_existing_file(root, path, "Visual Baseline required doc") }
+required_docs.each do |doc|
+  require_existing_file(root, doc, "Visual Baseline required doc")
+  text = File.read(File.join(root, doc))
+  abort("[Visual baseline contract] #{doc} missing contract manifest reference.") unless text.include?(ENV.fetch("CONTRACT_MANIFEST"))
+  missing_terms = required_terms.reject { |term| text.include?(term) }
+  abort("[Visual baseline contract] #{doc} missing terms: #{missing_terms.join(", ")}") unless missing_terms.empty?
+end
 procedure = visual.fetch("procedure")
 abort("[Visual baseline contract] procedure captureSurface must match sample.") unless procedure.fetch("captureSurface") == sample
 abort("[Visual baseline contract] procedure viewportWidth must match width.") unless procedure.fetch("viewportWidth") == visual.fetch("width")
@@ -3516,38 +3534,11 @@ RUBY
 
 ROOT="$ROOT" CONTRACT_MANIFEST="$CONTRACT_MANIFEST" ruby <<'RUBY'
 require "json"
-require "digest"
 
 root = ENV.fetch("ROOT")
 manifest = JSON.parse(File.read(File.join(root, ENV.fetch("CONTRACT_MANIFEST"))))
-
-pairs = manifest.fetch("generatedJavaScriptPairs")
 coverage_docs = manifest.fetch("contractCoverage").fetch("requiredContractDocs")
-abort("[Generated JavaScript pair contract] contract manifest must define generated JavaScript pairs.") if pairs.empty?
-
-pairs.each do |pair|
-  source_path = File.join(root, pair.fetch("source"))
-  generated_path = File.join(root, pair.fetch("generated"))
-  abort("[Generated JavaScript pair contract] #{pair.fetch("label")} missing source: #{pair.fetch("source")}") unless File.file?(source_path)
-  abort("[Generated JavaScript pair contract] #{pair.fetch("label")} missing generated output: #{pair.fetch("generated")}") unless File.file?(generated_path)
-
-  first_line = File.open(generated_path, &:gets)&.chomp
-  abort("[Generated JavaScript pair contract] #{pair.fetch("generated")} first line must be #{pair.fetch("header")}") unless first_line == pair.fetch("header")
-
-  generated_bytes = File.binread(generated_path)
-  actual_sha256 = Digest::SHA256.hexdigest(generated_bytes)
-  abort("[Generated JavaScript integrity contract] #{pair.fetch("generated")} byte size mismatch: #{generated_bytes.bytesize}") unless generated_bytes.bytesize == pair.fetch("bytes")
-  abort("[Generated JavaScript integrity contract] #{pair.fetch("generated")} SHA-256 mismatch: #{actual_sha256}") unless actual_sha256 == pair.fetch("sha256")
-
-  source_text = File.read(source_path)
-  generated_text = File.read(generated_path)
-  parity_terms = pair.fetch("parityTerms")
-  abort("[Generated JavaScript parity contract] #{pair.fetch("label")} must define parity terms.") if parity_terms.empty?
-  missing_source_terms = parity_terms.reject { |term| source_text.include?(term) }
-  missing_generated_terms = parity_terms.reject { |term| generated_text.include?(term) }
-  abort("[Generated JavaScript parity contract] #{pair.fetch("source")} missing parity terms: #{missing_source_terms.join(", ")}") unless missing_source_terms.empty?
-  abort("[Generated JavaScript parity contract] #{pair.fetch("generated")} missing parity terms: #{missing_generated_terms.join(", ")}") unless missing_generated_terms.empty?
-
+manifest.fetch("generatedJavaScriptPairs").each do |pair|
   coverage_docs.each do |doc|
     text = File.read(File.join(root, doc))
     unless text.include?(pair.fetch("source")) && text.include?(pair.fetch("generated"))
@@ -3986,27 +3977,6 @@ abort("[Deno format target coverage] unexpected targets: #{extra.join(", ")}") u
 abort("[Deno format target coverage] targets missing paths: #{missing_paths.join(", ")}") unless missing_paths.empty?
 RUBY
 
-ROOT="$ROOT" CONTRACT_MANIFEST="$CONTRACT_MANIFEST" DENO_TEST_TARGETS="$DENO_TEST_TARGETS" ruby <<'RUBY'
-require "json"
-
-root = ENV.fetch("ROOT")
-deno_targets = ENV.fetch("DENO_TEST_TARGETS").split
-manifest = JSON.parse(File.read(File.join(root, ENV.fetch("CONTRACT_MANIFEST"))))
-expected_targets = manifest.fetch("denoValidation").fetch("testTargets")
-
-counts = Hash.new(0)
-deno_targets.each { |target| counts[target] += 1 }
-duplicates = counts.select { |_target, count| count > 1 }.keys
-missing = expected_targets - deno_targets
-extra = deno_targets - expected_targets
-missing_files = deno_targets.reject { |target| File.file?(File.join(root, target)) }
-
-abort("[Deno unit test target coverage] duplicate targets: #{duplicates.join(", ")}") unless duplicates.empty?
-abort("[Deno unit test target coverage] missing targets: #{missing.join(", ")}") unless missing.empty?
-abort("[Deno unit test target coverage] unexpected targets: #{extra.join(", ")}") unless extra.empty?
-abort("[Deno unit test target coverage] targets missing files: #{missing_files.join(", ")}") unless missing_files.empty?
-RUBY
-
 ROOT="$ROOT" CONTRACT_MANIFEST="$CONTRACT_MANIFEST" ruby <<'RUBY'
 require "json"
 
@@ -4024,42 +3994,6 @@ RUBY
 if grep -R -n -E 'TODO|FIXME|未修正|未完了タスク|保留' "$ROOT/README.md" "$ROOT/Docs" "$ROOT/Samples/README.md" "$ROOT/Brand/README.md" >/dev/null 2>&1; then
   fail "Documentation governance" "documentation must not contain unresolved task markers."
 fi
-
-ROOT="$ROOT" CONTRACT_MANIFEST="$CONTRACT_MANIFEST" ruby <<'RUBY'
-require "json"
-
-root = ENV.fetch("ROOT")
-manifest_path = ENV.fetch("CONTRACT_MANIFEST")
-manifest = JSON.parse(File.read(File.join(root, manifest_path)))
-visual = manifest.fetch("visualBaseline")
-reference = visual.fetch("reference")
-sample = visual.fetch("sample")
-abort("[Visual baseline contract] missing reference screenshot: #{reference}") unless File.file?(File.join(root, reference))
-abort("[Visual baseline contract] missing sample surface: #{sample}") unless File.file?(File.join(root, sample))
-File.open(File.join(root, reference), "rb") do |file|
-  header = file.read(24)
-  abort("[Visual baseline contract] #{reference} must be a PNG reference screenshot.") unless header && header.bytesize == 24 && header.start_with?("\x89PNG\r\n\x1a\n".b)
-  width = header[16, 4].unpack("N").first
-  height = header[20, 4].unpack("N").first
-  abort("[Visual baseline contract] #{reference} width mismatch: #{width}") unless width == visual.fetch("width")
-  abort("[Visual baseline contract] #{reference} height mismatch: #{height}") unless height == visual.fetch("height")
-end
-
-required_terms = visual.fetch("requiredTerms")
-visual.fetch("requiredDocs").each do |doc|
-  text = File.read(File.join(root, doc))
-  abort("[Visual baseline contract] #{doc} missing contract manifest reference.") unless text.include?(manifest_path)
-  missing_terms = required_terms.reject { |term| text.include?(term) }
-  abort("[Visual baseline contract] #{doc} missing terms: #{missing_terms.join(", ")}") unless missing_terms.empty?
-end
-
-procedure = visual.fetch("procedure")
-abort("[Visual baseline contract] procedure captureSurface must match sample.") unless procedure.fetch("captureSurface") == sample
-abort("[Visual baseline contract] procedure viewportWidth must match width.") unless procedure.fetch("viewportWidth") == visual.fetch("width")
-abort("[Visual baseline contract] procedure viewportHeight must match height.") unless procedure.fetch("viewportHeight") == visual.fetch("height")
-abort("[Visual baseline contract] procedure reviewUnit must mention Reference screenshot changes require.") unless procedure.fetch("reviewUnit").include?("Reference screenshot changes require")
-abort("[Visual baseline contract] procedure evidenceMode must mention local browser visual review.") unless procedure.fetch("evidenceMode").include?("local browser visual review")
-RUBY
 
 DOCKER_BIN=$(command -v docker 2>/dev/null || true)
 if [ -z "$DOCKER_BIN" ] && [ -x "/Applications/Docker.app/Contents/Resources/bin/docker" ]; then

@@ -470,6 +470,7 @@
     return { document: this.getDocument(), selection: this.getSelection(), changed: true };
   };
   HeadlessEditorController.prototype.undo = function () {
+    if (this.readOnly) return this.fail("command.readOnly", "History is read-only.");
     var snapshot = this.history.undo({ document: this.getDocument(), selection: this.getSelection() });
     if (!snapshot) return { document: this.getDocument(), selection: this.getSelection(), changed: false };
     this.document = snapshot.before.document;
@@ -479,6 +480,7 @@
     return { document: this.getDocument(), selection: this.getSelection(), changed: true };
   };
   HeadlessEditorController.prototype.redo = function () {
+    if (this.readOnly) return this.fail("command.readOnly", "History is read-only.");
     var snapshot = this.history.redo({ document: this.getDocument(), selection: this.getSelection() });
     if (!snapshot) return { document: this.getDocument(), selection: this.getSelection(), changed: false };
     this.document = snapshot.after.document;
