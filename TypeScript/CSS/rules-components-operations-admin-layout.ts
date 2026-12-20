@@ -1,8 +1,8 @@
 export const COMPONENTS_OPERATIONS_ADMIN_LAYOUT_CSS = `
 .adlaire-admin-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(220px, 320px);
-  gap: 24px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: var(--adlaire-space-6);
   align-items: start;
 }
 
@@ -13,28 +13,28 @@ export const COMPONENTS_OPERATIONS_ADMIN_LAYOUT_CSS = `
 
 .adlaire-admin-aside {
   display: grid;
-  gap: 12px;
+  gap: var(--adlaire-space-3);
   align-content: start;
 }
 
 .adlaire-admin-panel-grid,
 .adlaire-admin-dashboard-grid {
   display: grid;
-  gap: 16px;
+  gap: var(--adlaire-space-4);
 }
 
 .adlaire-admin-panel-grid {
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
 }
 
 .adlaire-admin-dashboard-grid {
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
 }
 
 .adlaire-admin-form-layout,
 .adlaire-admin-detail-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(220px, 300px);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
   gap: 20px;
   align-items: start;
 }
@@ -44,11 +44,11 @@ export const COMPONENTS_OPERATIONS_ADMIN_LAYOUT_CSS = `
 .adlaire-admin-data-list,
 .adlaire-admin-bulk-action {
   display: grid;
-  gap: 16px;
+  gap: var(--adlaire-space-4);
 }
 
 .adlaire-admin-dashboard {
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
 }
 
 .adlaire-admin-settings,
@@ -86,7 +86,7 @@ export const COMPONENTS_OPERATIONS_ADMIN_LAYOUT_CSS = `
 
 .adlaire-admin-section {
   display: grid;
-  gap: 16px;
+  gap: var(--adlaire-space-4);
 }
 
 .adlaire-admin-section-header,
@@ -134,7 +134,7 @@ export const COMPONENTS_OPERATIONS_ADMIN_LAYOUT_CSS = `
 .adlaire-admin-card-actions {
   display: inline-flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--adlaire-space-2);
   align-items: center;
 }
 

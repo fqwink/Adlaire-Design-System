@@ -63,6 +63,7 @@ const copyRequests = new WeakMap();
 async function writeClipboardText(copy, text, status = null) {
   const token = Symbol();
   copyRequests.set(copy, token);
+  if (status) copyRequests.set(status, token);
   copy.removeAttribute("data-adlaire-copied");
   copy.classList.remove("is-selected");
   if (status) status.textContent = "";
@@ -70,7 +71,7 @@ async function writeClipboardText(copy, text, status = null) {
     const clipboard = navigator.clipboard;
     await clipboard.writeText(text);
   } catch  {
-    if (status && copyRequests.get(copy) === token) {
+    if (status && copyRequests.get(status) === token && copyRequests.get(copy) === token) {
       status.textContent = "Copy unavailable";
     }
     return;
@@ -78,12 +79,14 @@ async function writeClipboardText(copy, text, status = null) {
   if (copyRequests.get(copy) !== token) return;
   copy.setAttribute("data-adlaire-copied", "true");
   copy.classList.add("is-selected");
-  if (status) status.textContent = "Copied";
-  window.setTimeout(()=>{
+  if (status && copyRequests.get(status) === token) {
+    status.textContent = "Copied";
+  }
+  globalThis.setTimeout(()=>{
     if (copyRequests.get(copy) !== token) return;
     copy.removeAttribute("data-adlaire-copied");
     copy.classList.remove("is-selected");
-    if (status?.textContent === "Copied") status.textContent = "";
+    if (status?.textContent === "Copied" && copyRequests.get(status) === token) status.textContent = "";
   }, 2000);
 }
 (()=>{
@@ -96,10 +99,35 @@ async function writeClipboardText(copy, text, status = null) {
     if (opener?.isConnected && !isDisabledInteraction(opener)) opener.focus();
     openers.delete(target);
   }
-  const overlaySelector = ".adlaire-modal, .adlaire-dialog, .adlaire-drawer, .adlaire-bottom-sheet";
-  const openOverlaySelector = ".adlaire-modal.is-open, .adlaire-dialog.is-open, .adlaire-drawer.is-open, .adlaire-bottom-sheet.is-open";
+  const overlaySelector = ".adlaire-modal, .adlaire-dialog, .adlaire-drawer, .adlaire-bottom-sheet, .adlaire-confirm-dialog, .adlaire-notice-dialog";
+  const openOverlaySelector = overlaySelector.split(", ").map((x)=>x + ".is-open:not([hidden]):not([aria-modal=false])").join(", ");
+  const background = new Set();
+  const layers = new Map();
+  function activeModal() {
+    return surfaces.findLast((item)=>item.isConnected && item.matches(openOverlaySelector)) ?? safeDocumentQueryAll(openOverlaySelector).at(-1);
+  }
   function syncOverlayRootState() {
+    for (const item of background)item.inert = false;
+    background.clear();
     const openOverlays = safeDocumentQueryAll(openOverlaySelector);
+    for(let layer = activeModal(); layer?.parentElement && layer !== document.body; layer = layer.parentElement){
+      for (const sibling of Array.from(layer.parentElement.children)){
+        if (sibling !== layer && sibling instanceof HTMLElement && !sibling.inert && !sibling.matches("script,style,link")) {
+          background.add(sibling);
+          sibling.inert = true;
+        }
+      }
+    }
+    for (const [panel, z] of layers)panel.style.zIndex = z;
+    layers.clear();
+    const ordered = [
+      ...openOverlays.filter((panel)=>!surfaces.includes(panel)),
+      ...surfaces.filter((panel)=>openOverlays.includes(panel))
+    ];
+    ordered.forEach((panel, index)=>{
+      layers.set(panel, panel.style.zIndex);
+      panel.style.zIndex = "calc(var(--adlaire-layer-modal) + " + index + ")";
+    });
     const open = openOverlays.length > 0;
     document.documentElement.classList.toggle("adlaire-overlay-open", open);
     document.documentElement.toggleAttribute("data-adlaire-overlay-inert", open);
@@ -133,6 +161,13 @@ async function writeClipboardText(copy, text, status = null) {
     }
     trigger.classList.toggle("is-selected", expanded);
     if (!target) return;
+    for (const other of triggersForTarget(target)){
+      setBooleanAttribute(other, "aria-expanded", expanded);
+      if (other.hasAttribute("aria-pressed")) {
+        setBooleanAttribute(other, "aria-pressed", expanded);
+      }
+      other.classList.toggle("is-selected", expanded);
+    }
     surfaces = surfaces.filter((item)=>item !== target && item.isConnected && !item.hidden);
     if (expanded && trigger instanceof HTMLElement) {
       openers.set(target, trigger);
@@ -166,7 +201,7 @@ async function writeClipboardText(copy, text, status = null) {
     const group = trigger.getAttribute("data-adlaire-group");
     if (!group) return;
     safeDocumentQueryAll("[data-adlaire-toggle][data-adlaire-group]").forEach((item)=>{
-      if (item.getAttribute("data-adlaire-group") !== group || item === trigger) return;
+      if (item.getAttribute("data-adlaire-group") !== group || item === trigger || getTarget(item) === target) return;
       setExpanded(item, getTarget(item), false);
     });
     if (target?.getAttribute("role") === "tabpanel") {
@@ -199,11 +234,33 @@ async function writeClipboardText(copy, text, status = null) {
   ];
   document.addEventListener("keydown", (event)=>{
     const source = eventSourceElement(event);
-    if (event.defaultPrevented || event.key === "Escape" && (source?.closest("[data-adlaire-combobox]")?.querySelector("[aria-expanded=true]") || source?.closest(".adlaire-wysiwyg")?.querySelector("[data-adlaire-wysiwyg-toggle][aria-expanded=true]"))) return;
+    if (event.defaultPrevented || event.isComposing || event.key === "Escape" && (source?.closest("[data-adlaire-combobox]")?.querySelector("[aria-expanded=true]") || source?.closest(".adlaire-wysiwyg")?.querySelector("[data-adlaire-wysiwyg-toggle][aria-expanded=true], .adlaire-wysiwyg-slash-menu:not([hidden]), .adlaire-wysiwyg-suggestion-card:not([hidden]), .adlaire-wysiwyg-assist-panel:not([hidden]), .adlaire-wysiwyg-mobile-sheet:not([hidden])"))) return;
+    if (source instanceof HTMLElement && [
+      "ArrowUp",
+      "ArrowDown",
+      "ArrowLeft",
+      "ArrowRight",
+      "Home",
+      "End"
+    ].includes(event.key)) {
+      const list = source.closest("[data-adlaire-select-list], [data-adlaire-saved-view-root], .adlaire-view-preset-switcher, .adlaire-saved-view-bar");
+      const items = safeScopedQueryAll(list, "[data-adlaire-select], [data-adlaire-saved-view-apply], [data-adlaire-saved-view-select]").filter((item)=>!isDisabledInteraction(item));
+      const index = items.indexOf(source);
+      if (index >= 0) {
+        event.preventDefault();
+        const next = items[event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 : (items.length + index + ([
+          "ArrowUp",
+          "ArrowLeft"
+        ].includes(event.key) ? -1 : 1)) % items.length];
+        next.click();
+        next.focus();
+        return;
+      }
+    }
     handleFirstComponentKey(event, componentKeyBindings);
   });
   function dismissSurface(dismiss) {
-    const dismissTarget = getTarget(dismiss) ?? dismiss.closest(".adlaire-modal, .adlaire-dialog, .adlaire-drawer, .adlaire-bottom-sheet, .adlaire-popover, .adlaire-dropdown-menu, .adlaire-toast");
+    const dismissTarget = getTarget(dismiss) ?? dismiss.closest(overlaySelector + ", .adlaire-popover, .adlaire-dropdown-menu, .adlaire-toast");
     if (dismissTarget) {
       markDismissReason(dismissTarget, dismiss.getAttribute("data-adlaire-dismiss-reason") ?? "dismiss-control");
       setOpenState(dismissTarget, false);
@@ -222,18 +279,19 @@ async function writeClipboardText(copy, text, status = null) {
     const isExpanded = trigger.getAttribute("aria-expanded") === "true";
     closeSiblings(trigger, target);
     setExpanded(trigger, target, !isExpanded);
-    if (!isExpanded && target.matches(overlaySelector)) focusFirst(target);
+    if (!isExpanded && target.matches(openOverlaySelector)) focusFirst(target);
   }
   function containActiveOverlayFocus(event) {
-    const activeOverlay = surfaces.findLast((item)=>item.isConnected && item.matches(openOverlaySelector)) ?? safeDocumentQuery(openOverlaySelector);
+    const activeOverlay = activeModal();
     if (!activeOverlay) return false;
     containFocus(event, activeOverlay);
     return true;
   }
-  function closeOpenSurfaces() {
+  function closeOpenSurfaces(event) {
     const open = safeDocumentQueryAll(`${openOverlaySelector}, .adlaire-popover.is-open, .adlaire-dropdown-menu.is-open, .adlaire-context-menu.is-open, .adlaire-overflow-toolbar-menu.is-open`);
     const target = surfaces.findLast((item)=>open.includes(item)) ?? open.at(-1);
     if (!target) return false;
+    event.preventDefault();
     markDismissReason(target, "escape");
     setOpenState(target, false);
     setBooleanAttribute(target, "aria-hidden", true);
@@ -279,9 +337,9 @@ async function writeClipboardText(copy, text, status = null) {
     const tab = source?.closest("[data-adlaire-tab], [data-adlaire-workspace-tab]");
     if (!(tab instanceof HTMLElement)) return false;
     const attribute = tab.hasAttribute("data-adlaire-tab") ? "data-adlaire-tab" : "data-adlaire-workspace-tab";
-    const root = tab.closest(".adlaire-tabs, .adlaire-tab-workspace") ?? document;
+    const root = tab.closest(".adlaire-tabs, .adlaire-tab-workspace, [role=tablist]") ?? document;
     const group = tab.getAttribute("data-adlaire-group");
-    const tabs = safeScopedQueryAll(root, hookSelector(attribute)).filter((item)=>!item.hidden && !isDisabledInteraction(item) && item.getAttribute("data-adlaire-group") === group && (item.closest(".adlaire-tabs, .adlaire-tab-workspace") ?? document) === root);
+    const tabs = safeScopedQueryAll(root, hookSelector(attribute)).filter((item)=>!item.hidden && !isDisabledInteraction(item) && item.getAttribute("data-adlaire-group") === group && (item.closest(".adlaire-tabs, .adlaire-tab-workspace, [role=tablist]") ?? document) === root);
     const currentIndex = tabs.indexOf(tab);
     if (currentIndex < 0) return false;
     let nextIndex = currentIndex;
@@ -331,8 +389,8 @@ async function writeClipboardText(copy, text, status = null) {
     let current = Number(root.getAttribute("data-adlaire-carousel-index") || "0");
     const requested = control?.getAttribute("data-adlaire-carousel-index");
     const action = control?.getAttribute("data-adlaire-carousel-action");
-    let next = requested !== null && requested !== undefined ? Number(requested) : current + (action === "previous" ? -1 : 1);
-    if (!Number.isFinite(next)) next = 0;
+    let next = requested !== null && requested !== undefined ? Number(requested) : current + (action === "previous" ? -1 : action === "next" ? 1 : 0);
+    if (!Number.isSafeInteger(next)) next = 0;
     if (next < 0) next = slides.length - 1;
     if (next >= slides.length) next = 0;
     current = next;
@@ -340,12 +398,13 @@ async function writeClipboardText(copy, text, status = null) {
     track.style.transform = `translateX(-${current * 100}%)`;
     slides.forEach((slide, index)=>{
       const currentSlide = index === current;
+      slide.inert = !currentSlide;
       slide.classList.toggle("is-current", currentSlide);
       setBooleanAttribute(slide, "aria-hidden", !currentSlide);
       slide.setAttribute("tabindex", currentSlide ? "0" : "-1");
     });
     safeScopedQueryAll(root, "[data-adlaire-carousel-index]").filter((indicator)=>!indicator.hasAttribute("data-adlaire-carousel")).forEach((indicator, index)=>{
-      const selected = index === current;
+      const selected = Number(indicator.getAttribute("data-adlaire-carousel-index") ?? index) === current;
       indicator.classList.toggle("is-selected", selected);
       if (!isNativeInteractive(indicator)) {
         indicator.setAttribute("tabindex", selected ? "0" : "-1");
@@ -484,6 +543,11 @@ async function writeClipboardText(copy, text, status = null) {
     const choice = closestBoundTrigger(source, interactiveChoiceBindings);
     if (choice) {
       const [trigger, binding] = choice;
+      if (trigger.hasAttribute("data-adlaire-saved-view-select")) {
+        event.preventDefault();
+        applySavedView(trigger);
+        return true;
+      }
       event.preventDefault();
       selectInteractiveChoice(trigger, binding.rootSelector, binding.itemSelector, binding.selectedAttribute);
       return true;
@@ -583,7 +647,17 @@ async function writeClipboardText(copy, text, status = null) {
     if (nextFocus instanceof HTMLElement) nextFocus.focus();
   }
   function dismissToast(toastDismiss) {
-    toastDismiss.closest(".adlaire-toast")?.remove();
+    const toast = toastDismiss.closest(".adlaire-toast");
+    if (!toast) return;
+    const parent = toast.parentElement;
+    const focused = toast.contains(document.activeElement);
+    const next = parent && getFocusable(parent).find((el)=>!toast.contains(el));
+    toast.remove();
+    if (focused && parent) {
+      const target = next ?? parent;
+      if (!next && !target.hasAttribute("tabindex")) target.tabIndex = -1;
+      target.focus();
+    }
   }
   function selectListItem(select) {
     const list = select.closest("[data-adlaire-select-list]");
@@ -597,9 +671,9 @@ async function writeClipboardText(copy, text, status = null) {
     });
   }
   function selectGenericTab(trigger) {
-    const root = trigger.closest(".adlaire-tabs") ?? document;
+    const root = trigger.closest(".adlaire-tabs, .adlaire-tab-workspace, [role=tablist]") ?? document;
     const group = trigger.getAttribute("data-adlaire-group");
-    const tabs = safeScopedQueryAll(root, "[data-adlaire-tab]").filter((tab)=>tab.getAttribute("data-adlaire-group") === group && (tab.closest(".adlaire-tabs") ?? document) === root);
+    const tabs = safeScopedQueryAll(root, "[data-adlaire-tab]").filter((tab)=>tab.getAttribute("data-adlaire-group") === group && (tab.closest(".adlaire-tabs, .adlaire-tab-workspace, [role=tablist]") ?? document) === root);
     tabs.forEach((tab)=>{
       const selected = tab === trigger;
       setBooleanAttribute(tab, "aria-selected", selected);
@@ -623,6 +697,11 @@ async function writeClipboardText(copy, text, status = null) {
   }
   function setSidebarState(trigger, shell, collapsed) {
     shell.classList.toggle("adlaire-sidebar-collapsed", collapsed);
+    const sidebar = safeScopedQuery(shell, ".adlaire-app-sidebar");
+    if (sidebar) {
+      sidebar.inert = collapsed && matchMedia("(max-width: 768px)").matches;
+      if (sidebar.inert && sidebar.contains(document.activeElement) && trigger instanceof HTMLElement) trigger.focus();
+    }
     if (shell.id && !trigger.getAttribute("aria-controls")) {
       trigger.setAttribute("aria-controls", shell.id);
     }
@@ -652,9 +731,9 @@ async function writeClipboardText(copy, text, status = null) {
     return safeScopedQuery(trigger.closest(".adlaire-tree-item"), ".adlaire-tree-branch");
   }
   function selectWorkspaceTab(trigger) {
-    const root = trigger.closest(".adlaire-tab-workspace") ?? document;
+    const root = trigger.closest(".adlaire-tabs, .adlaire-tab-workspace, [role=tablist]") ?? document;
     const group = trigger.getAttribute("data-adlaire-group");
-    const tabs = safeScopedQueryAll(root, "[data-adlaire-workspace-tab]").filter((tab)=>tab.getAttribute("data-adlaire-group") === group && (tab.closest(".adlaire-tab-workspace") ?? document) === root);
+    const tabs = safeScopedQueryAll(root, "[data-adlaire-workspace-tab]").filter((tab)=>tab.getAttribute("data-adlaire-group") === group && (tab.closest(".adlaire-tabs, .adlaire-tab-workspace, [role=tablist]") ?? document) === root);
     tabs.forEach((tab)=>{
       const selected = tab === trigger;
       setBooleanAttribute(tab, "aria-selected", selected);
@@ -722,11 +801,17 @@ async function writeClipboardText(copy, text, status = null) {
     setBooleanAttribute(trigger, stateAttribute, active);
     if (stateAttribute !== "aria-pressed" && trigger.hasAttribute("aria-pressed")) setBooleanAttribute(trigger, "aria-pressed", active);
     trigger.classList.toggle("is-selected", active);
+    const row = trigger.closest("tr");
+    if (row && trigger.matches("[data-adlaire-selection-item],[data-adlaire-record-row-toggle]")) {
+      setBooleanAttribute(row, "aria-selected", active);
+      row.classList.toggle("adlaire-data-grid-row-selected", active);
+    }
     syncSelectionCounter(trigger.closest("[data-adlaire-selection-root]") ?? trigger.parentElement);
   }
   function toggleColumnVisibility(trigger) {
     setColumnVisibility(trigger, trigger.getAttribute("aria-checked") !== "true");
   }
+  const initialSpans = new WeakMap();
   function setColumnVisibility(trigger, visible) {
     const column = trigger.getAttribute("data-adlaire-column-toggle");
     const root = safeDocumentQuery(trigger.getAttribute("data-adlaire-column-root")) ?? trigger.closest("[data-adlaire-column-manager]") ?? document;
@@ -735,12 +820,45 @@ async function writeClipboardText(copy, text, status = null) {
     trigger.classList.toggle("is-selected", visible);
     safeScopedQueryAll(root, `[data-adlaire-column="${column}"]`).forEach((cell)=>{
       cell.hidden = !visible;
+      if (!(cell instanceof HTMLTableCellElement) || !cell.closest("thead")) {
+        return;
+      }
+      const headers = cell.parentElement;
+      const table = cell.closest("table");
+      if (!table) return;
+      for (const row of Array.from(table.rows)){
+        if (row === headers) continue;
+        let offset = 0;
+        for (const entry of Array.from(row.cells)){
+          const span = initialSpans.get(entry) ?? entry.colSpan;
+          initialSpans.set(entry, span);
+          const range = Array.from(headers.cells).slice(offset, offset + span);
+          if (range.some((h)=>h.hasAttribute("data-adlaire-column"))) {
+            const count = range.filter((h)=>!h.hidden).length;
+            entry.hidden = !count;
+            if (span > 1) entry.colSpan = Math.max(count, 1);
+          }
+          offset += span;
+        }
+      }
     });
     setOptionalText(safeDocumentQuery(trigger.getAttribute("data-adlaire-column-status")), `${column} column ${visible ? "shown" : "hidden"}`);
   }
   function selectPaginationPage(trigger) {
     const root = trigger.closest("[data-adlaire-pagination]");
     if (!root) return;
+    const action = trigger.getAttribute("data-adlaire-page-select");
+    if (action === "next" || action === "previous" || action === "prev") {
+      const pages = safeScopedQueryAll(root, "[data-adlaire-page-select]").filter((item)=>![
+          "next",
+          "prev",
+          "previous"
+        ].includes(item.getAttribute("data-adlaire-page-select") ?? ""));
+      const index = pages.findIndex((item)=>item.getAttribute("aria-current") === "page");
+      const next = pages[index + (action === "next" ? 1 : -1)];
+      if (!next || isDisabledInteraction(next)) return;
+      trigger = next;
+    }
     const page = trigger.getAttribute("data-adlaire-page-select") ?? trigger.textContent?.trim() ?? "";
     safeScopedQueryAll(root, "[data-adlaire-page-select]").forEach((item)=>{
       const selected = item === trigger;
@@ -796,21 +914,27 @@ async function writeClipboardText(copy, text, status = null) {
       tray.setAttribute("data-adlaire-selected-count", String(selected));
     });
   }
-  function tabGroupHasSelected(tab, attribute) {
-    const root = tab.closest(".adlaire-tabs, .adlaire-tab-workspace") ?? document;
-    const group = tab.getAttribute("data-adlaire-group");
-    return safeScopedQueryAll(root, hookSelector(attribute)).some((item)=>item.getAttribute("aria-selected") === "true" && item.getAttribute("data-adlaire-group") === group && (item.closest(".adlaire-tabs, .adlaire-tab-workspace") ?? document) === root);
-  }
   function initializeTabState(attribute) {
-    safeDocumentQueryAll(hookSelector(attribute)).forEach((tab)=>{
-      const selected = tab.getAttribute("aria-selected") === "true";
-      tab.setAttribute("tabindex", selected ? "0" : "-1");
-      const panel = queryReferencedTarget(tab, attribute);
-      if (panel && (selected || tabGroupHasSelected(tab, attribute))) {
-        setOpenState(panel, selected);
-        setBooleanAttribute(panel, "aria-hidden", !selected);
+    const seen = new Set();
+    for (const tab of safeDocumentQueryAll(hookSelector(attribute))){
+      if (seen.has(tab)) continue;
+      const selector = ".adlaire-tabs, .adlaire-tab-workspace, [role=tablist]";
+      const root = tab.closest(selector) ?? document;
+      const items = safeScopedQueryAll(root, hookSelector(attribute)).filter((t)=>(t.closest(selector) ?? document) === root && t.getAttribute("data-adlaire-group") === tab.getAttribute("data-adlaire-group"));
+      const available = items.filter((t)=>!t.matches(":disabled,[disabled],[hidden],[aria-disabled=true]"));
+      const active = available.find((t)=>t.getAttribute("aria-selected") === "true") ?? available[0];
+      for (const item of items){
+        seen.add(item);
+        const selected = item === active;
+        item.tabIndex = selected ? 0 : -1;
+        setBooleanAttribute(item, "aria-selected", selected);
+        const panel = queryReferencedTarget(item, attribute);
+        if (panel) {
+          setOpenState(panel, selected);
+          setBooleanAttribute(panel, "aria-hidden", !selected);
+        }
       }
-    });
+    }
   }
   function initializeListState() {
     safeDocumentQueryAll("[data-adlaire-select-list]").forEach((list)=>{
@@ -914,6 +1038,30 @@ async function writeClipboardText(copy, text, status = null) {
     handleEveryComponentInput(eventSourceElement(event), componentInputBindings);
   });
   initializeSelectedComponentState();
+  new MutationObserver((records)=>{
+    for (const attribute of [
+      "data-adlaire-tab",
+      "data-adlaire-workspace-tab"
+    ]){
+      const selector = hookSelector(attribute);
+      if (records.some((record)=>record.type === "attributes" ? record.target instanceof Element && record.target.matches(selector) : [
+          ...Array.from(record.addedNodes),
+          ...Array.from(record.removedNodes)
+        ].some((node)=>node instanceof Element && (node.matches(selector) || node.querySelector(selector))))) {
+        initializeTabState(attribute);
+      }
+    }
+  }).observe(document, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: [
+      "hidden",
+      "aria-disabled",
+      "disabled"
+    ]
+  });
+  matchMedia("(max-width: 768px)").addEventListener("change", initializeShellState);
   function applyTextFilter(input) {
     const selector = input.getAttribute("data-adlaire-filter-root") ?? input.getAttribute("data-adlaire-search-root");
     const root = safeDocumentQuery(selector);
@@ -955,10 +1103,14 @@ async function writeClipboardText(copy, text, status = null) {
   }
   function applyResizablePanelSize(root, handle, size) {
     const min = numberAttribute(root, "data-adlaire-panel-min", 180);
-    const max = numberAttribute(root, "data-adlaire-panel-max", 520);
+    const available = root.clientWidth - 8 - min;
+    const stacked = available < min;
+    root.classList.toggle("is-stacked", stacked);
+    const configured = Math.max(min, numberAttribute(root, "data-adlaire-panel-max", 520));
+    const max = stacked ? configured : Math.min(available, configured);
     const next = Math.round(clamp(size, min, max));
     root.setAttribute("data-adlaire-panel-size", String(next));
-    root.style.gridTemplateColumns = `minmax(${min}px, ${next}px) 8px minmax(0, 1fr)`;
+    root.style.setProperty("--adlaire-panel-size", next + "px");
     handle.setAttribute("aria-valuemin", String(min));
     handle.setAttribute("aria-valuemax", String(max));
     handle.setAttribute("aria-valuenow", String(next));
@@ -966,7 +1118,7 @@ async function writeClipboardText(copy, text, status = null) {
   function resizePanelWithKeyboard(root, handle, event) {
     const min = numberAttribute(root, "data-adlaire-panel-min", 180);
     const max = numberAttribute(root, "data-adlaire-panel-max", 520);
-    const step = numberAttribute(root, "data-adlaire-panel-step", 24);
+    const step = numberAttribute(root, "data-adlaire-panel-step", 24) * (getComputedStyle(root).direction === "rtl" ? -1 : 1);
     let next = panelSize(root, handle, min, max);
     if (event.key === "ArrowLeft") {
       next -= step;
@@ -982,12 +1134,19 @@ async function writeClipboardText(copy, text, status = null) {
     event.preventDefault();
     applyResizablePanelSize(root, handle, next);
   }
-  function startResizablePanelDrag(root, handle, event) {
+  function startResizablePanelDrag(root, handle, event, split = false) {
     if (event.button !== 0 || !event.isPrimary || isDisabledInteraction(handle)) return;
     const rect = root.getBoundingClientRect();
     const move = (moveEvent)=>{
       if (moveEvent.pointerId !== event.pointerId) return;
-      applyResizablePanelSize(root, handle, moveEvent.clientX - rect.left);
+      if (!root.isConnected || !handle.getClientRects().length) {
+        stop(moveEvent);
+        return;
+      }
+      const x = getComputedStyle(root).direction === "rtl" ? rect.right - moveEvent.clientX : moveEvent.clientX - rect.left;
+      if (split && rect.width > 0) {
+        applySplitPaneRatio(root, handle, 100 * x / rect.width);
+      } else if (!split) applyResizablePanelSize(root, handle, x);
     };
     const stop = (stopEvent)=>{
       if (stopEvent.pointerId !== event.pointerId) return;
@@ -1012,50 +1171,81 @@ async function writeClipboardText(copy, text, status = null) {
     document.addEventListener("pointercancel", stop);
     handle.addEventListener("lostpointercapture", stop);
   }
-  safeDocumentQueryAll("[data-adlaire-resizable-panel]").forEach((root)=>{
-    const handle = safeScopedQuery(root, "[data-adlaire-resize-handle], .adlaire-resize-handle");
-    if (!handle) return;
-    if (!handle.hasAttribute("tabindex")) handle.setAttribute("tabindex", "0");
-    if (!handle.hasAttribute("role")) handle.setAttribute("role", "separator");
-    handle.setAttribute("aria-orientation", "vertical");
-    applyResizablePanelSize(root, handle, panelSize(root, handle, numberAttribute(root, "data-adlaire-panel-min", 180), numberAttribute(root, "data-adlaire-panel-max", 520)));
-    handle.addEventListener("keydown", (event)=>{
-      if (!isDisabledInteraction(handle)) {
-        resizePanelWithKeyboard(root, handle, event);
+  const panelObserver = new ResizeObserver((entries)=>{
+    for (const { target } of entries){
+      const handle = safeScopedQuery(target, "[data-adlaire-resize-handle], .adlaire-resize-handle");
+      if (handle && target instanceof HTMLElement) {
+        applyResizablePanelSize(target, handle, numberAttribute(target, "data-adlaire-panel-size", 320));
       }
-    });
-    handle.addEventListener("pointerdown", (event)=>startResizablePanelDrag(root, handle, event));
+    }
   });
-  safeDocumentQueryAll("[data-adlaire-split-pane]").forEach((root)=>{
-    const handle = safeScopedQuery(root, ".adlaire-pane-resize-handle");
-    const panes = safeScopedQueryAll(root, ".adlaire-pane");
-    if (!handle || panes.length < 2) return;
-    if (!handle.hasAttribute("tabindex")) handle.setAttribute("tabindex", "0");
-    if (!handle.hasAttribute("role")) handle.setAttribute("role", "separator");
-    handle.setAttribute("aria-orientation", "vertical");
-    applySplitPaneRatio(root, handle, numberAttribute(root, "data-adlaire-pane-ratio", 50));
-    handle.addEventListener("keydown", (event)=>{
-      if (isDisabledInteraction(handle)) return;
-      let current = Number(root.getAttribute("data-adlaire-pane-ratio") || "50");
-      if (event.key === "ArrowLeft") {
-        current = Math.max(20, current - 5);
-      } else if (event.key === "ArrowRight") {
-        current = Math.min(80, current + 5);
-      } else if (event.key === "Home") {
-        current = 20;
-      } else if (event.key === "End") {
-        current = 80;
-      } else {
-        return;
+  const initializedHandles = new WeakSet();
+  function bindPanels() {
+    safeDocumentQueryAll("[data-adlaire-resizable-panel]").forEach((root)=>{
+      const handle = safeScopedQuery(root, "[data-adlaire-resize-handle], .adlaire-resize-handle");
+      if (!handle || initializedHandles.has(handle)) return;
+      initializedHandles.add(handle);
+      panelObserver.observe(root);
+      if (!handle.hasAttribute("tabindex")) {
+        handle.setAttribute("tabindex", "0");
       }
-      event.preventDefault();
-      applySplitPaneRatio(root, handle, current);
+      if (!handle.hasAttribute("role")) {
+        handle.setAttribute("role", "separator");
+      }
+      handle.setAttribute("aria-orientation", "vertical");
+      applyResizablePanelSize(root, handle, panelSize(root, handle, numberAttribute(root, "data-adlaire-panel-min", 180), numberAttribute(root, "data-adlaire-panel-max", 520)));
+      handle.addEventListener("keydown", (event)=>{
+        if (!event.defaultPrevented && !event.isComposing && !isDisabledInteraction(handle)) {
+          resizePanelWithKeyboard(root, handle, event);
+        }
+      });
+      handle.addEventListener("pointerdown", (event)=>startResizablePanelDrag(root, handle, event));
     });
+    safeDocumentQueryAll("[data-adlaire-split-pane]").forEach((root)=>{
+      const handle = safeScopedQuery(root, ".adlaire-pane-resize-handle");
+      const panes = safeScopedQueryAll(root, ".adlaire-pane");
+      if (!handle || panes.length < 2 || initializedHandles.has(handle)) return;
+      initializedHandles.add(handle);
+      if (!handle.hasAttribute("tabindex")) {
+        handle.setAttribute("tabindex", "0");
+      }
+      if (!handle.hasAttribute("role")) {
+        handle.setAttribute("role", "separator");
+      }
+      handle.setAttribute("aria-orientation", "vertical");
+      applySplitPaneRatio(root, handle, numberAttribute(root, "data-adlaire-pane-ratio", 50));
+      handle.addEventListener("pointerdown", (event)=>startResizablePanelDrag(root, handle, event, true));
+      handle.addEventListener("keydown", (event)=>{
+        if (event.defaultPrevented || event.isComposing || isDisabledInteraction(handle)) return;
+        let current = Number(root.getAttribute("data-adlaire-pane-ratio") || "50");
+        if (event.key === "ArrowLeft") {
+          current += getComputedStyle(root).direction === "rtl" ? 5 : -5;
+        } else if (event.key === "ArrowRight") {
+          current += getComputedStyle(root).direction === "rtl" ? -5 : 5;
+        } else if (event.key === "Home") {
+          current = 20;
+        } else if (event.key === "End") {
+          current = 80;
+        } else {
+          return;
+        }
+        event.preventDefault();
+        applySplitPaneRatio(root, handle, current);
+      });
+    });
+  }
+  bindPanels();
+  new MutationObserver((records)=>{
+    const selector = "[data-adlaire-resizable-panel],[data-adlaire-split-pane],[data-adlaire-resize-handle],.adlaire-pane-resize-handle";
+    if (records.some((r)=>Array.from(r.addedNodes).some((n)=>n instanceof Element && (n.matches(selector) || n.querySelector(selector))))) bindPanels();
+  }).observe(document, {
+    childList: true,
+    subtree: true
   });
   function applySplitPaneRatio(root, handle, ratio) {
     const current = Math.round(clamp(ratio, 20, 80));
     root.setAttribute("data-adlaire-pane-ratio", String(current));
-    root.style.gridTemplateColumns = `${current}% 8px 1fr`;
+    root.style.setProperty("--adlaire-pane-ratio", current + "%");
     handle.setAttribute("aria-valuemin", "20");
     handle.setAttribute("aria-valuemax", "80");
     handle.setAttribute("aria-valuenow", String(current));

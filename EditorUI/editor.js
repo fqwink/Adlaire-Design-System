@@ -34,13 +34,19 @@ class ToolRegistry {
     if (!tool || typeof tool.type !== "string" || typeof tool.kind !== "string") {
       throw new Error("Editor tool must define type and kind.");
     }
-    this.#tools.set(tool.type, tool);
+    if (!tool.type.trim() || ![
+      "block",
+      "inline"
+    ].includes(tool.kind)) {
+      throw new TypeError("Invalid tool type or kind.");
+    }
+    this.#tools.set(tool.kind + ":" + tool.type, tool);
   }
-  get(type) {
-    return this.#tools.get(type);
+  get(type, kind) {
+    return kind ? this.#tools.get(kind + ":" + type) : this.#tools.get("block:" + type) ?? this.#tools.get("inline:" + type);
   }
-  has(type) {
-    return this.#tools.has(type);
+  has(type, kind) {
+    return this.get(type, kind) !== undefined;
   }
   list() {
     return [
@@ -98,7 +104,7 @@ function createDefaultInlineTools() {
       normalize: (data)=>({
           ...asRecord(data)
         }),
-      validate: (data)=>typeof asRecord(data).href === "string",
+      validate: (data)=>isSafeHref(asRecord(data).href),
       sanitize: {}
     },
     {
@@ -121,27 +127,36 @@ function createDefaultInlineTools() {
     }
   ];
 }
-async function handlePaste(event, registry) {
-  const blocks = [];
+async function handlePaste(event, registry, defaultBlock = "paragraph") {
   for (const tool of registry.list()){
     if (tool.kind !== "block" || !tool.onPaste) continue;
-    const data = await tool.onPaste(event);
-    blocks.push({
-      id: createId(`paste-${tool.type}`),
-      type: tool.type,
-      data: asRecord(data)
-    });
+    const data = await tool.onPaste(structuredClone(event));
+    if (!isRecord(data) || !jsonValue(data)) continue;
+    if (tool.validate && await tool.validate(cloneJson(data)) !== true) {
+      continue;
+    }
+    return [
+      createBlock(tool.type, cloneJson(data), createId("paste-" + tool.type))
+    ];
   }
-  if (blocks.length > 0) return blocks;
+  const fallback = registry.get(defaultBlock, "block");
+  if (!fallback) throw new Error("Missing paste tool: " + defaultBlock);
+  const value = String(event.data ?? "");
+  const data = defaultBlock === "code" ? {
+    code: value
+  } : {
+    text: [
+      {
+        type: "text",
+        text: value
+      }
+    ]
+  };
+  if (fallback.validate && await fallback.validate(cloneJson(data)) !== true) {
+    throw new Error("Invalid paste fallback: " + defaultBlock);
+  }
   return [
-    createBlock("paragraph", {
-      text: [
-        {
-          type: "text",
-          text: String(event.data ?? "")
-        }
-      ]
-    })
+    createBlock(defaultBlock, data)
   ];
 }
 function normalizeDocument(document, registry) {
@@ -156,17 +171,20 @@ function normalizeDocument(document, registry) {
 }
 function normalizeBlock(block, registry) {
   const rawType = typeof block?.type === "string" && block.type.length > 0 ? block.type : "unsupported";
-  const type = registry.has(rawType) ? rawType : "unsupported";
+  const type = registry.has(rawType, "block") ? rawType : "unsupported";
   const rawData = asRecord(cloneJson(block?.data ?? {}));
-  const tool = registry.get(type);
-  const data = asRecord(type === "unsupported" && rawType !== "unsupported" ? {
+  const tool = registry.get(type, "block");
+  const data = type === "unsupported" && rawType !== "unsupported" ? {
     originalType: rawType,
     originalData: rawData
-  } : tool?.normalize?.(rawData) ?? rawData);
+  } : tool?.normalize ? tool.normalize(rawData) : rawData;
+  if (!isRecord(data) || !jsonValue(data)) {
+    throw new TypeError("Invalid normalization result: " + type);
+  }
   const normalized = {
     id: typeof block?.id === "string" && block.id.length > 0 ? block.id : createStableFallbackId(rawType, rawData),
     type,
-    data,
+    data: cloneJson(data),
     ...block?.meta === undefined ? {} : {
       meta: cloneJson(block.meta)
     }
@@ -319,7 +337,7 @@ function defaultBlockTools() {
           style: normalizeListStyle(asRecord(data).style),
           items: normalizeListItems(asRecord(data).items)
         }),
-      validate: (data)=>isListStyle(asRecord(data).style) && Array.isArray(asRecord(data).items),
+      validate: (data)=>isListStyle(asRecord(data).style) && Array.isArray(asRecord(data).items) && asRecord(data).items.every((x)=>(asRecord(x).checked === undefined || typeof asRecord(x).checked === "boolean") && validateInlineContent(asRecord(x).content)),
       merge: (left, right)=>({
           style: normalizeListStyle(asRecord(left).style),
           items: [
@@ -343,7 +361,7 @@ function defaultBlockTools() {
         }),
       validate: (data)=>typeof asRecord(data).code === "string" && (asRecord(data).language === undefined || typeof asRecord(data).language === "string"),
       merge: (left, right)=>({
-          code: `${String(asRecord(left).code ?? "")}\n${String(asRecord(right).code ?? "")}`,
+          code: `${String(asRecord(left).code ?? "")}${String(asRecord(right).code ?? "")}`,
           ...typeof asRecord(left).language === "string" ? {
             language: asRecord(left).language
           } : {}
@@ -359,7 +377,7 @@ function defaultBlockTools() {
       normalize: (data)=>({
           text: sanitizeInlineContent(asRecord(data).text)
         }),
-      validate: ()=>true,
+      validate: (data)=>validateInlineContent(asRecord(data).text),
       merge: (left, right)=>({
           text: [
             ...sanitizeInlineContent(asRecord(left).text),
@@ -379,7 +397,7 @@ function defaultBlockTools() {
           src: String(asRecord(data).src ?? ""),
           alt: String(asRecord(data).alt ?? "")
         }),
-      validate: (data)=>typeof asRecord(data).src === "string",
+      validate: (data)=>isSafeResource(asRecord(data).src) && (asRecord(data).alt === undefined || typeof asRecord(data).alt === "string"),
       sanitize: {}
     },
     {
@@ -393,7 +411,7 @@ function defaultBlockTools() {
           href: String(asRecord(data).href ?? ""),
           label: String(asRecord(data).label ?? "")
         }),
-      validate: (data)=>typeof asRecord(data).href === "string",
+      validate: (data)=>isSafeResource(asRecord(data).href) && (asRecord(data).label === undefined || typeof asRecord(data).label === "string"),
       sanitize: {}
     },
     {
@@ -415,7 +433,7 @@ function defaultBlockTools() {
           tone: String(asRecord(data).tone ?? "info"),
           text: sanitizeInlineContent(asRecord(data).text)
         }),
-      validate: ()=>true,
+      validate: (data)=>(asRecord(data).tone === undefined || typeof asRecord(data).tone === "string") && validateInlineContent(asRecord(data).text),
       allowsChildren: true,
       sanitize: {}
     },
@@ -472,10 +490,41 @@ function normalizeMarks(value) {
 function isInlineMark(value) {
   if (!isRecord(value) || typeof value.type !== "string") return false;
   if (value.type === "bold" || value.type === "italic" || value.type === "code" || value.type === "strike") return true;
-  return value.type === "link" && typeof value.href === "string" && (value.title === undefined || typeof value.title === "string");
+  return value.type === "link" && typeof value.href === "string" && isSafeHref(value.href) && (value.title === undefined || typeof value.title === "string");
+}
+function isSafeResource(value) {
+  if (typeof value !== "string" || !value || /[\s\\]/.test(value) || Array.from(value).some((c)=>c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127) || value.startsWith("//")) return false;
+  if (/^https?:\/\//i.test(value)) {
+    try {
+      return !!new URL(value).hostname;
+    } catch  {
+      return false;
+    }
+  }
+  return !/^[^/?#]*:/.test(value) && !/^[?#]/.test(value);
 }
 function isSafeHref(href) {
-  return href.startsWith("#") || href.startsWith("/") || href.startsWith("http://") || href.startsWith("https://") || href.startsWith("mailto:") || href.startsWith("tel:");
+  return isSafeResource(href) || typeof href === "string" && /^(?:#|(?:mailto|tel):[^\s\\]+)[^\s\\]*$/i.test(href);
+}
+function sameData(a, b) {
+  if (Object.is(a, b)) return true;
+  if (!isContainer(a) || !isContainer(b) || Array.isArray(a) !== Array.isArray(b)) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((k)=>Object.hasOwn(b, k) && sameData(a[k], b[k]));
+}
+function isContainer(v) {
+  return v !== null && typeof v === "object";
+}
+function jsonValue(value, depth = 0) {
+  if (depth > 128) return false;
+  if (value === null || typeof value === "string" || typeof value === "boolean") return true;
+  if (typeof value === "number") return Number.isFinite(value);
+  if (!isContainer(value)) return false;
+  if (!Array.isArray(value) && Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null) return false;
+  if (Array.isArray(value) && value.length !== Object.keys(value).length) {
+    return false;
+  }
+  return Object.values(value).every((v)=>jsonValue(v, depth + 1));
 }
 function mergeAdjacentText(content) {
   const merged = [];
@@ -529,501 +578,7 @@ function createStableFallbackId(type, data) {
   }
   return `block-${Math.abs(hash)}`;
 }
-return { createEmptyDocument, cloneDocument, cloneJson, createBlock, createId, ToolRegistry, BlockRegistry, createDefaultToolRegistry, createDefaultBlockRegistry, createDefaultInlineTools, handlePaste, normalizeDocument, normalizeBlock, flattenBlocks, findBlockLocation, findBlock, hasBlockId, collectBlockIds, asRecord, normalizeInlineContent, sanitizeInlineContent, validateInlineContent, isSafeHref };
-})();
-const module_events = (() => {
-class EventBus {
-  #listeners = new Set();
-  subscribe(listener) {
-    this.#listeners.add(listener);
-    return ()=>this.#listeners.delete(listener);
-  }
-  emit(event) {
-    for (const listener of [
-      ...this.#listeners
-    ])listener(event);
-  }
-  clear() {
-    this.#listeners.clear();
-  }
-}
-function editorError(code, message, blockId, path) {
-  return {
-    code,
-    message,
-    ...blockId ? {
-      blockId
-    } : {},
-    ...path ? {
-      path
-    } : {}
-  };
-}
-return { EventBus, editorError };
-})();
-const module_commands = (() => {
-const { asRecord, cloneDocument, cloneJson, collectBlockIds, findBlock, findBlockLocation, flattenBlocks, normalizeBlock } = module_document;
-const { editorError } = module_events;
-const documentCommandHandlers = {
-  "insert-block": (document, command, registry)=>insertBlock(document, commandPayload(command), registry),
-  "delete-block": (document, command)=>deleteBlock(document, commandPayload(command)),
-  "update-block": (document, command, registry)=>updateBlock(document, commandPayload(command), registry),
-  "move-block": (document, command, registry)=>moveBlock(document, commandPayload(command), registry),
-  "split-block": (document, command, registry)=>splitBlock(document, commandPayload(command), registry),
-  "merge-block": (document, command, registry)=>mergeBlock(document, commandPayload(command), registry),
-  "set-document-meta": (document, command)=>setDocumentMeta(document, commandPayload(command))
-};
-function applyCommand(document, command, registry) {
-  if (!command || typeof command.type !== "string") {
-    return failed(document, editorError("command.invalid", "Command must be valid."));
-  }
-  const handler = Object.hasOwn(documentCommandHandlers, command.type) ? documentCommandHandlers[command.type] : undefined;
-  return handler ? handler(document, command, registry) : failed(document, editorError("command.unknown", `Unknown command '${command.type}'.`));
-}
-function commandPayload(command) {
-  return asRecord(command.payload);
-}
-function insertBlock(document, payload, registry) {
-  if (!payload?.block?.id || !payload.block.type) {
-    return failed(document, editorError("command.payload.invalid", "insert-block requires a block."));
-  }
-  const block = registry ? normalizeBlock(payload.block, registry) : cloneJson(payload.block);
-  const ids = collectBlockIds(document.blocks);
-  for (const child of flattenBlocks({
-    ...document,
-    blocks: [
-      block
-    ]
-  })){
-    if (ids.has(child.id)) {
-      return failed(document, editorError("block.id.duplicate", "Duplicate block id: " + child.id, child.id));
-    }
-    ids.add(child.id);
-  }
-  if (payload.parentBlockId) {
-    const parent = findBlock(document, payload.parentBlockId);
-    if (!parent) {
-      return failed(document, editorError("block.parent.notFound", "Parent block was not found.", payload.parentBlockId));
-    }
-    const boundaryError = childBoundaryError(parent, registry);
-    if (boundaryError) return failed(document, boundaryError);
-    return changed({
-      ...document,
-      blocks: updateBlockById(document.blocks, parent.id, (target)=>insertChildBlock(target, block, payload.index))
-    });
-  }
-  return changed({
-    ...document,
-    blocks: insertAt(document.blocks, block, payload.index)
-  });
-}
-function deleteBlock(document, payload) {
-  if (typeof payload?.blockId !== "string") {
-    return failed(document, editorError("command.payload.invalid", "delete-block requires blockId."));
-  }
-  const removed = removeBlockById(document.blocks, payload.blockId);
-  if (!removed.block) {
-    return failed(document, editorError("block.notFound", `Block '${payload.blockId}' was not found.`, payload.blockId));
-  }
-  return changed({
-    ...document,
-    blocks: removed.blocks
-  });
-}
-function updateBlock(document, payload, registry) {
-  if (typeof payload?.blockId !== "string") {
-    return failed(document, editorError("command.payload.invalid", "update-block requires blockId."));
-  }
-  const target = findBlock(document, payload.blockId);
-  if (!target) {
-    return failed(document, editorError("block.notFound", `Block '${payload.blockId}' was not found.`, payload.blockId));
-  }
-  if (target.type === "unsupported" && payload.data !== undefined) {
-    return failed(document, editorError("block.unsupported.readOnly", "Unsupported block data is read-only.", payload.blockId));
-  }
-  return changed({
-    ...document,
-    blocks: updateBlockById(document.blocks, payload.blockId, (block)=>{
-      const next = {
-        ...block,
-        data: payload.data === undefined ? block.data : asRecord(payload.data),
-        ...payload.meta === undefined ? {} : {
-          meta: {
-            ...block.meta,
-            ...payload.meta
-          }
-        }
-      };
-      return registry ? normalizeBlock(next, registry) : next;
-    })
-  });
-}
-function moveBlock(document, payload, registry) {
-  if (typeof payload?.blockId !== "string" || typeof payload.toIndex !== "number") {
-    return failed(document, editorError("command.payload.invalid", "move-block requires blockId and toIndex.", payload?.blockId));
-  }
-  const source = findBlockLocation(document.blocks, payload.blockId);
-  if (!source) {
-    return failed(document, editorError("block.notFound", `Block '${payload.blockId}' was not found.`, payload.blockId));
-  }
-  if (payload.fromParentBlockId !== undefined && source.parent?.id !== payload.fromParentBlockId) {
-    return failed(document, editorError("block.parent.mismatch", "Source block parent does not match fromParentBlockId.", payload.blockId));
-  }
-  const removed = removeBlockById(document.blocks, payload.blockId);
-  if (!removed.block) {
-    return failed(document, editorError("block.notFound", `Block '${payload.blockId}' was not found.`, payload.blockId));
-  }
-  const movedBlock = removed.block;
-  if (payload.toParentBlockId) {
-    const parent = findBlock({
-      ...document,
-      blocks: removed.blocks
-    }, payload.toParentBlockId);
-    if (!parent) {
-      return failed(document, editorError("block.parent.notFound", "Target parent block was not found.", payload.toParentBlockId));
-    }
-    const boundaryError = childBoundaryError(parent, registry);
-    if (boundaryError) return failed(document, boundaryError);
-    return changed({
-      ...document,
-      blocks: updateBlockById(removed.blocks, parent.id, (target)=>insertChildBlock(target, movedBlock, payload.toIndex))
-    });
-  }
-  return changed({
-    ...document,
-    blocks: insertAt(removed.blocks, movedBlock, payload.toIndex)
-  });
-}
-function splitBlock(document, payload, registry) {
-  if (typeof payload?.blockId !== "string") {
-    return failed(document, editorError("command.payload.invalid", "split-block requires blockId.", payload?.blockId));
-  }
-  const location = findBlockLocation(document.blocks, payload.blockId);
-  if (!location) {
-    return failed(document, editorError("block.notFound", `Block '${payload.blockId}' was not found.`, payload.blockId));
-  }
-  if (location.block.type === "unsupported") {
-    return failed(document, editorError("block.unsupported.split", "Unsupported block cannot be split.", payload.blockId));
-  }
-  if (location.block.children?.length) {
-    return failed(document, editorError("block.split.children", "Move child blocks before splitting their parent.", location.block.id));
-  }
-  const newId = `${location.block.id}-split`;
-  if (collectBlockIds(document.blocks).has(newId)) {
-    return failed(document, editorError("block.id.duplicate", `Block id '${newId}' already exists.`, newId));
-  }
-  const splitPayload = {
-    blockId: payload.blockId,
-    ...payload.position === undefined ? {} : {
-      position: payload.position
-    }
-  };
-  const split = splitBlockData(location.block, splitPayload);
-  if ("error" in split) return failed(document, split.error);
-  const [left, right] = split.blocks;
-  const nextSiblings = [
-    ...location.siblings.slice(0, location.index),
-    registry ? normalizeBlock(left, registry) : left,
-    registry ? normalizeBlock(right, registry) : right,
-    ...location.siblings.slice(location.index + 1)
-  ];
-  if (!location.parent) return changed({
-    ...document,
-    blocks: nextSiblings
-  });
-  return changed({
-    ...document,
-    blocks: updateBlockById(document.blocks, location.parent.id, (parent)=>({
-        ...parent,
-        children: nextSiblings
-      }))
-  });
-}
-function mergeBlock(document, payload, registry) {
-  if (typeof payload?.sourceBlockId !== "string" || typeof payload.targetBlockId !== "string") {
-    return failed(document, editorError("command.payload.invalid", "merge-block requires sourceBlockId and targetBlockId."));
-  }
-  if (payload.sourceBlockId === payload.targetBlockId) {
-    return failed(document, editorError("block.merge.sameBlock", "Cannot merge a block into itself.", payload.sourceBlockId));
-  }
-  const source = findBlock(document, payload.sourceBlockId);
-  const target = findBlock(document, payload.targetBlockId);
-  if (!source || !target) {
-    return failed(document, editorError("block.notFound", "Merge source or target was not found."));
-  }
-  if (source.children?.length) {
-    return failed(document, editorError("block.merge.children", "Move child blocks before merging their parent.", source.id));
-  }
-  if (source.type === "unsupported" || target.type === "unsupported") {
-    return failed(document, editorError("block.unsupported.merge", "Unsupported block cannot be merged."));
-  }
-  if (source.type !== target.type) {
-    return failed(document, editorError("block.merge.typeMismatch", "Only blocks of the same type can be merged."));
-  }
-  const tool = registry?.get(target.type);
-  const mergedData = tool?.merge ? asRecord(tool.merge(target.data, source.data)) : {
-    ...target.data,
-    ...source.data
-  };
-  const withoutSource = removeBlockById(document.blocks, source.id).blocks;
-  return changed({
-    ...document,
-    blocks: updateBlockById(withoutSource, target.id, (block)=>registry ? normalizeBlock({
-        ...block,
-        data: mergedData
-      }, registry) : {
-        ...block,
-        data: mergedData
-      })
-  });
-}
-function setDocumentMeta(document, payload) {
-  if (!asRecord(payload).meta) {
-    return failed(document, editorError("command.payload.invalid", "set-document-meta requires meta."));
-  }
-  const meta = asRecord(payload.meta);
-  return changed({
-    ...document,
-    meta: payload.merge === false ? cloneJson(meta) : {
-      ...document.meta,
-      ...meta
-    }
-  });
-}
-function splitBlockData(block, payload) {
-  const position = payload.position;
-  const data = asRecord(block.data);
-  if (block.type === "code" && position?.path?.[0] === "code" && typeof data.code === "string") {
-    const offset = validOffset(position.offset, data.code.length);
-    if (offset === null) {
-      return {
-        error: editorError("block.split.unsupported", "Split position is outside editable text.", block.id)
-      };
-    }
-    return {
-      blocks: [
-        {
-          ...block,
-          data: {
-            ...data,
-            code: data.code.slice(0, offset)
-          }
-        },
-        {
-          ...block,
-          id: `${block.id}-split`,
-          data: {
-            ...data,
-            code: data.code.slice(offset)
-          }
-        }
-      ]
-    };
-  }
-  if (position?.path?.[0] === "text" && typeof position.path[1] === "number" && position.path[2] === "text") {
-    const items = Array.isArray(data.text) ? data.text.map((item)=>cloneJson(item)) : null;
-    const index = position.path[1];
-    const item = items?.[index];
-    if (!items || !item || typeof item !== "object" || item.type !== "text" || typeof item.text !== "string") {
-      return {
-        error: editorError("block.split.unsupported", "Split position must target editable text.", block.id)
-      };
-    }
-    const text = item.text;
-    const offset = validOffset(position.offset, text.length);
-    if (offset === null) {
-      return {
-        error: editorError("block.split.unsupported", "Split position is outside editable text.", block.id)
-      };
-    }
-    const leftItem = {
-      ...item,
-      text: text.slice(0, offset)
-    };
-    const rightItem = {
-      ...item,
-      text: text.slice(offset)
-    };
-    const leftData = {
-      ...data,
-      text: [
-        ...items.slice(0, index),
-        leftItem
-      ]
-    };
-    const rightData = {
-      ...data,
-      text: [
-        rightItem,
-        ...items.slice(index + 1)
-      ]
-    };
-    return {
-      blocks: [
-        {
-          ...block,
-          data: leftData
-        },
-        {
-          ...block,
-          id: `${block.id}-split`,
-          data: rightData
-        }
-      ]
-    };
-  }
-  if (position) {
-    return {
-      error: editorError("block.split.unsupported", "Split position is not supported for this block.", block.id)
-    };
-  }
-  return {
-    blocks: [
-      {
-        ...block,
-        data: cloneJson(block.data)
-      },
-      {
-        ...block,
-        id: `${block.id}-split`,
-        data: cloneJson(block.data)
-      }
-    ]
-  };
-}
-function insertAt(blocks, block, index = blocks.length) {
-  const next = blocks.map((item)=>cloneJson(item));
-  next.splice(Math.max(0, Math.min(index, next.length)), 0, cloneJson(block));
-  return next;
-}
-function childBoundaryError(parent, registry) {
-  const parentTool = registry?.get(parent.type);
-  return parentTool && !parentTool.allowsChildren ? editorError("block.children.notAllowed", `Block type '${parent.type}' does not allow nested blocks.`, parent.id) : null;
-}
-function insertChildBlock(parent, block, index) {
-  return {
-    ...parent,
-    children: insertAt(parent.children ?? [], block, index)
-  };
-}
-function removeBlockById(blocks, blockId) {
-  let removed = null;
-  const next = blocks.flatMap((block)=>{
-    if (block.id === blockId) {
-      removed = cloneJson(block);
-      return [];
-    }
-    if (!block.children) return [
-      cloneJson(block)
-    ];
-    const childResult = removeBlockById(block.children, blockId);
-    if (childResult.block) removed = childResult.block;
-    return [
-      {
-        ...cloneJson(block),
-        children: childResult.blocks
-      }
-    ];
-  });
-  return {
-    blocks: next,
-    block: removed
-  };
-}
-function updateBlockById(blocks, blockId, updater) {
-  return blocks.map((block)=>{
-    if (block.id === blockId) return updater(cloneJson(block));
-    if (block.children) {
-      return {
-        ...cloneJson(block),
-        children: updateBlockById(block.children, blockId, updater)
-      };
-    }
-    return cloneJson(block);
-  });
-}
-function changed(document) {
-  return {
-    document: cloneDocument(document),
-    changed: true,
-    errors: []
-  };
-}
-function failed(document, error) {
-  return {
-    document,
-    changed: false,
-    errors: [
-      error
-    ]
-  };
-}
-function validOffset(value, length) {
-  if (value === undefined) return length;
-  if (typeof value !== "number" || !Number.isInteger(value)) return null;
-  return value >= 0 && value <= length ? value : null;
-}
-return { applyCommand, insertBlock, deleteBlock, updateBlock, moveBlock, splitBlock, mergeBlock, setDocumentMeta };
-})();
-const module_history = (() => {
-const { cloneDocument } = module_document;
-class History {
-  #undos = [];
-  #redos = [];
-  #limit;
-  constructor(limit = 100){
-    this.#limit = Number.isSafeInteger(limit) ? Math.max(1, limit) : 100;
-  }
-  get canUndo() {
-    return this.#undos.length > 0;
-  }
-  get canRedo() {
-    return this.#redos.length > 0;
-  }
-  push(snapshot) {
-    this.#undos.push(cloneSnapshot(snapshot));
-    this.#redos = [];
-    if (this.#undos.length > this.#limit) this.#undos.shift();
-  }
-  clear() {
-    this.#undos = [];
-    this.#redos = [];
-  }
-  undo(current) {
-    const snapshot = this.#undos.pop();
-    if (!snapshot) return null;
-    this.#redos.push({
-      before: cloneState(snapshot.before),
-      after: cloneState(current),
-      commands: snapshot.commands
-    });
-    return cloneSnapshot(snapshot);
-  }
-  redo(current) {
-    const snapshot = this.#redos.pop();
-    if (!snapshot) return null;
-    this.#undos.push({
-      before: cloneState(current),
-      after: cloneState(snapshot.after),
-      commands: snapshot.commands
-    });
-    return cloneSnapshot(snapshot);
-  }
-}
-function cloneSnapshot(snapshot) {
-  return {
-    before: cloneState(snapshot.before),
-    after: cloneState(snapshot.after),
-    commands: structuredClone(snapshot.commands)
-  };
-}
-function cloneState(state) {
-  return {
-    document: cloneDocument(state.document),
-    selection: state.selection ? JSON.parse(JSON.stringify(state.selection)) : null
-  };
-}
-return { History };
+return { createEmptyDocument, cloneDocument, cloneJson, createBlock, createId, ToolRegistry, BlockRegistry, createDefaultToolRegistry, createDefaultBlockRegistry, createDefaultInlineTools, handlePaste, normalizeDocument, normalizeBlock, flattenBlocks, findBlockLocation, findBlock, hasBlockId, collectBlockIds, asRecord, normalizeInlineContent, sanitizeInlineContent, validateInlineContent, isSafeResource, isSafeHref, sameData, jsonValue, isRecord };
 })();
 const module_selection = (() => {
 const { findBlock, flattenBlocks } = module_document;
@@ -1032,7 +587,7 @@ function isValidPosition(document, position) {
   if (!block || position.path !== undefined && !Array.isArray(position.path)) return false;
   let value = block.data;
   for (const part of position.path ?? []){
-    if (typeof part !== "string" && !Number.isSafeInteger(part)) return false;
+    if (Array.isArray(value) ? typeof part !== "number" || !Number.isSafeInteger(part) || part < 0 : typeof part !== "string") return false;
     if (typeof value !== "object" || value === null || !Object.hasOwn(value, part)) return false;
     value = value[part];
   }
@@ -1046,7 +601,7 @@ function isValidPosition(document, position) {
   return offset <= length;
 }
 function isValidSelection(document, selection) {
-  return selection === null || [
+  return selection === null || !!selection && [
     "block",
     "range",
     "caret"
@@ -1105,132 +660,187 @@ function normalizePosition(position) {
 }
 return { isValidPosition, isValidSelection, normalizeSelection, getFirstBlockPosition, getLastBlockPosition, getNextBlockPosition, getPreviousBlockPosition, sameSelection };
 })();
+const module_events = (() => {
+class EventBus {
+  #listeners = new Set();
+  subscribe(listener) {
+    this.#listeners.add(listener);
+    return ()=>this.#listeners.delete(listener);
+  }
+  emit(event) {
+    for (const listener of [
+      ...this.#listeners
+    ]){
+      try {
+        listener(structuredClone(event));
+      } catch (error) {
+        console.error("Editor listener failed", event.type, error);
+      }
+    }
+  }
+  clear() {
+    this.#listeners.clear();
+  }
+}
+function editorError(code, message, blockId, path) {
+  return {
+    code,
+    message,
+    ...blockId ? {
+      blockId
+    } : {},
+    ...path ? {
+      path
+    } : {}
+  };
+}
+return { EventBus, editorError };
+})();
 const module_validation = (() => {
-const { asRecord, flattenBlocks, isSafeHref, normalizeBlock } = module_document;
+const { cloneJson, createDefaultBlockRegistry, isRecord, isSafeHref, isSafeResource, jsonValue, normalizeBlock } = module_document;
+const { isValidSelection } = module_selection;
 const { editorError } = module_events;
 function sanitizeDocument(document, registry) {
   return {
     ...document,
+    ...document.meta ? {
+      meta: cloneJson(document.meta)
+    } : {},
     blocks: document.blocks.map((block)=>sanitizeBlock(block, registry))
   };
 }
 function sanitizeBlock(block, registry) {
   const normalized = registry ? normalizeBlock(block, registry) : block;
-  const data = JSON.parse(JSON.stringify(normalized.data ?? {}));
+  const data = cloneJson(normalized.data ?? {});
   sanitizeValue(data);
+  if (normalized.type === "image" && !isSafeResource(data.src)) data.src = "";
+  if (normalized.type === "file" && !isSafeResource(data.href)) data.href = "";
   return {
     ...normalized,
+    ...normalized.meta ? {
+      meta: cloneJson(normalized.meta)
+    } : {},
     data,
     ...normalized.children ? {
-      children: normalized.children.map((child)=>sanitizeBlock(child, registry))
+      children: normalized.children.map((child)=>sanitizeBlock(child))
     } : {}
   };
 }
-function validateDocument(document, registry, selection) {
-  const errors = [];
-  const warnings = [];
-  if (!document || typeof document !== "object") {
-    return {
-      valid: false,
-      errors: [
-        editorError("document.invalid", "Document must be an object.")
-      ],
-      warnings: []
-    };
+function result(errors, warnings = []) {
+  return {
+    valid: errors.length === 0,
+    errors,
+    warnings
+  };
+}
+function inspectStructure(document, registry) {
+  if (!isRecord(document) || !Array.isArray(document.blocks)) {
+    return editorError("document.invalid", "Document needs a blocks array.");
   }
-  if (!Array.isArray(document.blocks)) {
-    return {
-      valid: false,
-      errors: [
-        editorError("document.blocks.invalid", "Document blocks must be an array.")
-      ],
-      warnings: []
-    };
+  if (typeof document.id !== "string" || !document.id.trim()) {
+    return editorError("document.id.required", "Missing document ID.");
   }
-  if (typeof document.id !== "string" || document.id.length === 0) {
-    errors.push(editorError("document.id.required", "Document id is required."));
-  }
-  if (typeof document.schemaVersion !== "string" || document.schemaVersion.length === 0) {
-    errors.push(editorError("document.schemaVersion.required", "Document schemaVersion is required."));
+  if (typeof document.schemaVersion !== "string" || !document.schemaVersion.trim()) return editorError("document.schemaVersion.required", "Missing schema.");
+  if (document.meta !== undefined && !isRecord(document.meta)) {
+    return editorError("document.meta.invalid", "Invalid document metadata.");
   }
   const ids = new Set();
-  for (const block of flattenBlocks(document)){
-    if (ids.has(block.id)) {
-      errors.push(editorError("block.id.duplicate", `Duplicate block id '${block.id}'.`, block.id));
+  function visit(blocks, path) {
+    for (const [index, block] of blocks.entries()){
+      const at = [
+        ...path,
+        index
+      ];
+      if (!isRecord(block) || typeof block.id !== "string" || !block.id.trim() || typeof block.type !== "string" || !block.type.trim() || !isRecord(block.data) || block.meta !== undefined && (!isRecord(block.meta) || block.meta.locked !== undefined && typeof block.meta.locked !== "boolean")) {
+        return editorError("block.invalid", "Invalid block, ID, type or data.", undefined, at);
+      }
+      if (ids.has(block.id)) {
+        return editorError("block.id.duplicate", "Duplicate block ID.", block.id, at);
+      }
+      ids.add(block.id);
+      if (block.children !== undefined) {
+        if (!Array.isArray(block.children) || at.length > 120) {
+          return editorError("block.children.invalid", "Invalid or too deeply nested children.", block.id, at);
+        }
+        const error = visit(block.children, [
+          ...at,
+          "children"
+        ]);
+        if (error) return error;
+        if (block.children.length && registry && !registry.get(block.type, "block")?.allowsChildren) {
+          return editorError("block.children.notAllowed", "Nested blocks not allowed.", block.id, at);
+        }
+      }
     }
-    ids.add(block.id);
-    const result = validateBlock(block, registry);
-    errors.push(...result.errors);
-    warnings.push(...result.warnings);
   }
-  if (selection) {
-    if (!ids.has(selection.anchor.blockId)) {
-      errors.push(editorError("selection.anchor.invalid", "Selection anchor references a missing block.", selection.anchor.blockId));
-    }
-    if (!ids.has(selection.focus.blockId)) {
-      errors.push(editorError("selection.focus.invalid", "Selection focus references a missing block.", selection.focus.blockId));
+  return visit(document.blocks, [
+    "blocks"
+  ]);
+}
+function inspectDocument(document, registry, selection) {
+  const errors = [], warnings = [], pending = [];
+  registry ??= createDefaultBlockRegistry();
+  const issue = inspectStructure(document, registry);
+  if (issue) errors.push(issue);
+  else if (!jsonValue(document)) {
+    errors.push(editorError("document.invalid", "Expected finite JSON values."));
+  } else {
+    const visit = (blocks)=>{
+      for (const block of blocks){
+        if (block.type === "unsupported") {
+          warnings.push(editorError("block.unsupported", "Unsupported block is preserved.", block.id));
+        }
+        const validate = registry?.get(block.type, "block")?.validate;
+        if (validate) {
+          const error = editorError("block.data.invalid", "Block data is invalid.", block.id);
+          try {
+            const valid = validate(cloneJson(block.data));
+            if (typeof valid === "boolean") {
+              if (!valid) errors.push(error);
+            } else {
+              pending.push(Promise.resolve(valid).then((ok)=>ok === true ? null : error, ()=>error));
+            }
+          } catch  {
+            errors.push(error);
+          }
+        }
+        if (block.children) visit(block.children);
+      }
+    };
+    visit(document.blocks);
+    if (selection !== undefined && !isValidSelection(document, selection)) {
+      errors.push(editorError("selection.invalid", "Invalid selection."));
     }
   }
+  const resolved = result(errors, warnings);
+  const current = pending.length ? result([
+    ...errors,
+    editorError("validation.pending", "Validation is pending.")
+  ], warnings) : resolved;
+  const ready = pending.length ? Promise.all(pending).then((values)=>result([
+      ...errors,
+      ...values.filter((v)=>v !== null)
+    ], warnings)) : undefined;
   return {
-    valid: errors.length === 0,
-    errors,
-    warnings
+    current,
+    ready
   };
+}
+function validateDocument(document, registry, selection) {
+  return inspectDocument(document, registry, selection).current;
 }
 async function validateDocumentAsync(document, registry, selection) {
-  const base = validateDocument(document, registry, selection);
-  const errors = [
-    ...base.errors
-  ];
-  const warnings = [
-    ...base.warnings
-  ];
-  for (const block of Array.isArray(document?.blocks) ? flattenBlocks(document) : []){
-    const tool = registry?.get(block.type);
-    const valid = tool?.validate ? await tool.validate(block.data) : true;
-    if (valid === false) {
-      errors.push(editorError("block.data.invalid", `Block '${block.id}' failed async validation.`, block.id));
-    }
-  }
-  return {
-    valid: errors.length === 0,
-    errors,
-    warnings
-  };
+  const { current, ready } = inspectDocument(document, registry, selection);
+  return ready ? await ready : current;
 }
 function validateBlock(block, registry) {
-  const errors = [];
-  const warnings = [];
-  if (!block || typeof block !== "object") {
-    return {
-      valid: false,
-      errors: [
-        editorError("block.invalid", "Block must be an object.")
-      ],
-      warnings: []
-    };
-  }
-  if (!block.id) {
-    errors.push(editorError("block.id.required", "Block id is required."));
-  }
-  if (!block.type) {
-    errors.push(editorError("block.type.required", "Block type is required.", block.id));
-  }
-  if (block.type === "unsupported") {
-    warnings.push(editorError("block.unsupported", "Unsupported block is preserved.", block.id));
-  }
-  const tool = registry?.get(block.type);
-  if (tool?.validate) {
-    const valid = tool.validate(asRecord(block.data));
-    if (typeof valid === "boolean" && !valid) {
-      errors.push(editorError("block.data.invalid", "Block data is invalid.", block.id));
-    }
-  }
-  return {
-    valid: errors.length === 0,
-    errors,
-    warnings
-  };
+  return validateDocument({
+    id: "validation",
+    schemaVersion: "1.0.0",
+    blocks: [
+      block
+    ]
+  }, registry);
 }
 function sanitizeValue(value) {
   if (!value || typeof value !== "object") return;
@@ -1243,7 +853,7 @@ function sanitizeValue(value) {
     const marks = record.marks.filter((mark)=>{
       if (!mark || typeof mark !== "object") return false;
       const candidate = mark;
-      return !(candidate.type === "link" && typeof candidate.href === "string" && !isSafeHref(candidate.href));
+      return !(candidate.type === "link" && (typeof candidate.href !== "string" || !isSafeHref(candidate.href)));
     });
     if (marks.length > 0) {
       record.marks = marks;
@@ -1256,15 +866,719 @@ function sanitizeValue(value) {
   }
   for (const key of Object.keys(record))sanitizeValue(record[key]);
 }
-return { sanitizeDocument, sanitizeBlock, validateDocument, validateDocumentAsync, validateBlock };
+return { sanitizeDocument, sanitizeBlock, inspectStructure, inspectDocument, validateDocument, validateDocumentAsync, validateBlock };
+})();
+const module_commands = (() => {
+const { asRecord, cloneJson, collectBlockIds, createDefaultBlockRegistry, findBlock, findBlockLocation, flattenBlocks, isRecord, isSafeResource, jsonValue, normalizeBlock, sameData, validateInlineContent } = module_document;
+const { inspectStructure } = module_validation;
+const { isValidPosition } = module_selection;
+const { editorError } = module_events;
+const documentCommandHandlers = {
+  "insert-block": (document, command, registry)=>runInsertBlock(document, commandPayload(command), registry),
+  "delete-block": (document, command)=>runDeleteBlock(document, commandPayload(command)),
+  "update-block": (document, command, registry)=>runUpdateBlock(document, commandPayload(command), registry),
+  "move-block": (document, command, registry)=>runMoveBlock(document, commandPayload(command), registry),
+  "split-block": (document, command, registry)=>runSplitBlock(document, commandPayload(command), registry),
+  "merge-block": (document, command, registry)=>runMergeBlock(document, commandPayload(command), registry),
+  "set-document-meta": (document, command)=>runSetDocumentMeta(document, commandPayload(command))
+};
+function applyCommand(document, command, registry) {
+  if (!jsonValue(document)) {
+    return failed(document, editorError("document.invalid", "Expected a JSON document."));
+  }
+  const result = prepareCommand(document, command, registry);
+  return {
+    ...result,
+    document: cloneJson(result.document)
+  };
+}
+// Only the controller may share untouched subtrees between immutable revisions.
+function prepareCommand(document, command, registry = createDefaultBlockRegistry()) {
+  if (!command || typeof command.type !== "string") {
+    return failed(document, editorError("command.invalid", "Command must be valid."));
+  }
+  const issue = inspectStructure(document, registry);
+  if (issue) return failed(document, issue);
+  if (!isRecord(command.payload) || !jsonValue(command)) {
+    return failed(document, editorError("command.payload.invalid", "Expected JSON object."));
+  }
+  const p = command.payload;
+  const unlock = command.type === "update-block" && p.data === undefined && isRecord(p.meta) && p.meta.locked === false && Object.keys(p.meta).length === 1;
+  const targets = command.type === "merge-block" ? [
+    p.sourceBlockId,
+    p.targetBlockId
+  ] : command.type === "move-block" ? [
+    p.blockId,
+    p.toParentBlockId
+  ] : command.type === "insert-block" ? [
+    p.parentBlockId
+  ] : [
+    p.blockId
+  ];
+  for (const id of targets){
+    if (id === undefined) continue;
+    if (typeof id !== "string" || !id.trim()) {
+      return failed(document, editorError("command.payload.invalid", "Invalid target ID."));
+    }
+    const location = findBlockLocation(document.blocks, id);
+    if (!location) continue;
+    let block = location.block;
+    while(block){
+      if (block.meta?.locked && !(unlock && block.id === p.blockId)) {
+        return failed(document, editorError("block.locked", "Block is locked.", block.id));
+      }
+      block = findBlockLocation(document.blocks, block.id)?.parent ?? null;
+    }
+    if ([
+      "delete-block",
+      "move-block",
+      "merge-block"
+    ].includes(command.type) && (command.type !== "move-block" || id === p.blockId) && flattenBlocks({
+      ...document,
+      blocks: location.block.children ?? []
+    }).some((b)=>b.meta?.locked)) {
+      return failed(document, editorError("block.locked", "A descendant is locked.", id));
+    }
+  }
+  const handler = Object.hasOwn(documentCommandHandlers, command.type) ? documentCommandHandlers[command.type] : undefined;
+  if (handler) {
+    try {
+      const result = handler(document, cloneJson(command), registry);
+      if (!result.changed) return result;
+      return sameData(document, result.document) ? {
+        document,
+        changed: false,
+        errors: []
+      } : result;
+    } catch  {
+      return failed(document, editorError("command.failed", "Command or tool failed."));
+    }
+  }
+  return failed(document, editorError("command.unknown", `Unknown command '${command.type}'.`));
+}
+function insertBlock(document, payload, registry) {
+  return applyCommand(document, {
+    type: "insert-block",
+    payload
+  }, registry);
+}
+function deleteBlock(document, payload) {
+  return applyCommand(document, {
+    type: "delete-block",
+    payload
+  });
+}
+function updateBlock(document, payload, registry) {
+  return applyCommand(document, {
+    type: "update-block",
+    payload
+  }, registry);
+}
+function moveBlock(document, payload, registry) {
+  return applyCommand(document, {
+    type: "move-block",
+    payload
+  }, registry);
+}
+function splitBlock(document, payload, registry) {
+  return applyCommand(document, {
+    type: "split-block",
+    payload
+  }, registry);
+}
+function mergeBlock(document, payload, registry) {
+  return applyCommand(document, {
+    type: "merge-block",
+    payload
+  }, registry);
+}
+function setDocumentMeta(document, payload) {
+  return applyCommand(document, {
+    type: "set-document-meta",
+    payload
+  });
+}
+function commandPayload(command) {
+  return asRecord(command.payload);
+}
+function runInsertBlock(document, payload, registry) {
+  if (!payload?.block?.id || !payload.block.type) {
+    return failed(document, editorError("command.payload.invalid", "insert-block requires a block."));
+  }
+  const issue = inspectStructure({
+    ...document,
+    blocks: [
+      payload.block
+    ]
+  }, registry);
+  if (issue) return failed(document, issue);
+  if (payload.select !== undefined && typeof payload.select !== "boolean") {
+    return failed(document, editorError("command.payload.invalid", "Invalid selection flag."));
+  }
+  const size = payload.parentBlockId ? findBlock(document, payload.parentBlockId)?.children?.length ?? 0 : document.blocks.length;
+  if (payload.index !== undefined && !indexInRange(payload.index, size)) {
+    return failed(document, editorError("block.index.invalid", "Invalid insertion index."));
+  }
+  for (const child of flattenBlocks({
+    ...document,
+    blocks: [
+      payload.block
+    ]
+  })){
+    if ((Object.keys(child.data).length || [
+      "image",
+      "file"
+    ].includes(child.type)) && !validUpdate(child.type, child.data)) {
+      return failed(document, editorError("block.data.invalid", "Invalid block data.", child.id));
+    }
+  }
+  const block = registry ? normalizeBlock(payload.block, registry) : cloneJson(payload.block);
+  const ids = collectBlockIds(document.blocks);
+  for (const child of flattenBlocks({
+    ...document,
+    blocks: [
+      block
+    ]
+  })){
+    if (ids.has(child.id)) {
+      return failed(document, editorError("block.id.duplicate", "Duplicate block id: " + child.id, child.id));
+    }
+    ids.add(child.id);
+  }
+  if (payload.parentBlockId) {
+    const parent = findBlock(document, payload.parentBlockId);
+    if (!parent) {
+      return failed(document, editorError("block.parent.notFound", "Parent block was not found.", payload.parentBlockId));
+    }
+    const boundaryError = childBoundaryError(parent, registry);
+    if (boundaryError) return failed(document, boundaryError);
+    return changed({
+      ...document,
+      blocks: updateBlockById(document.blocks, parent.id, (target)=>insertChildBlock(target, block, payload.index))
+    });
+  }
+  return changed({
+    ...document,
+    blocks: insertAt(document.blocks, block, payload.index)
+  });
+}
+function runDeleteBlock(document, payload) {
+  if (typeof payload?.blockId !== "string") {
+    return failed(document, editorError("command.payload.invalid", "delete-block requires blockId."));
+  }
+  const issue = inspectStructure(document);
+  if (issue) return failed(document, issue);
+  const removed = removeBlockById(document.blocks, payload.blockId);
+  if (!removed.block) {
+    return failed(document, editorError("block.notFound", `Block '${payload.blockId}' was not found.`, payload.blockId));
+  }
+  return changed({
+    ...document,
+    blocks: removed.blocks
+  });
+}
+function runUpdateBlock(document, payload, registry) {
+  if (typeof payload?.blockId !== "string") {
+    return failed(document, editorError("command.payload.invalid", "update-block requires blockId."));
+  }
+  const target = findBlock(document, payload.blockId);
+  if (!target) {
+    return failed(document, editorError("block.notFound", `Block '${payload.blockId}' was not found.`, payload.blockId));
+  }
+  if (payload.data !== undefined && !validUpdate(target.type, payload.data) || payload.meta !== undefined && (!isRecord(payload.meta) || payload.meta.locked !== undefined && typeof payload.meta.locked !== "boolean")) {
+    return failed(document, editorError("block.data.invalid", "Invalid data or metadata.", target.id));
+  }
+  if (target.type === "unsupported" && payload.data !== undefined) {
+    return failed(document, editorError("block.unsupported.readOnly", "Unsupported block data is read-only.", payload.blockId));
+  }
+  if (payload.data === undefined && payload.meta === undefined) {
+    return {
+      document,
+      changed: false,
+      errors: []
+    };
+  }
+  return changed({
+    ...document,
+    blocks: updateBlockById(document.blocks, payload.blockId, (block)=>{
+      const next = {
+        ...block,
+        data: payload.data === undefined ? block.data : asRecord(payload.data),
+        ...payload.meta === undefined ? {} : {
+          meta: {
+            ...block.meta,
+            ...payload.meta
+          }
+        }
+      };
+      if (!registry || payload.data === undefined) return next;
+      // Changing the parent must never re-run normalization on its children.
+      const { children, ...single } = next;
+      return {
+        ...normalizeBlock(single, registry),
+        ...children ? {
+          children
+        } : {}
+      };
+    })
+  });
+}
+function runMoveBlock(document, payload, registry) {
+  if (typeof payload?.blockId !== "string" || typeof payload.toIndex !== "number") {
+    return failed(document, editorError("command.payload.invalid", "move-block requires blockId and toIndex.", payload?.blockId));
+  }
+  const source = findBlockLocation(document.blocks, payload.blockId);
+  if (!source) {
+    return failed(document, editorError("block.notFound", `Block '${payload.blockId}' was not found.`, payload.blockId));
+  }
+  if (payload.fromParentBlockId !== undefined && source.parent?.id !== payload.fromParentBlockId) {
+    return failed(document, editorError("block.parent.mismatch", "Source block parent does not match fromParentBlockId.", payload.blockId));
+  }
+  const removed = removeBlockById(document.blocks, payload.blockId);
+  if (!removed.block) {
+    return failed(document, editorError("block.notFound", `Block '${payload.blockId}' was not found.`, payload.blockId));
+  }
+  const size = payload.toParentBlockId ? findBlock({
+    ...document,
+    blocks: removed.blocks
+  }, payload.toParentBlockId)?.children?.length ?? 0 : removed.blocks.length;
+  if (!indexInRange(payload.toIndex, size)) {
+    return failed(document, editorError("block.index.invalid", "Invalid move index."));
+  }
+  const movedBlock = removed.block;
+  if (payload.toParentBlockId) {
+    const parent = findBlock({
+      ...document,
+      blocks: removed.blocks
+    }, payload.toParentBlockId);
+    if (!parent) {
+      return failed(document, editorError("block.parent.notFound", "Target parent block was not found.", payload.toParentBlockId));
+    }
+    const boundaryError = childBoundaryError(parent, registry);
+    if (boundaryError) return failed(document, boundaryError);
+    return changed({
+      ...document,
+      blocks: updateBlockById(removed.blocks, parent.id, (target)=>insertChildBlock(target, movedBlock, payload.toIndex))
+    });
+  }
+  return changed({
+    ...document,
+    blocks: insertAt(removed.blocks, movedBlock, payload.toIndex)
+  });
+}
+function runSplitBlock(document, payload, registry) {
+  if (typeof payload?.blockId !== "string") {
+    return failed(document, editorError("command.payload.invalid", "split-block requires blockId.", payload?.blockId));
+  }
+  const location = findBlockLocation(document.blocks, payload.blockId);
+  if (!location) {
+    return failed(document, editorError("block.notFound", `Block '${payload.blockId}' was not found.`, payload.blockId));
+  }
+  if (location.block.type === "unsupported") {
+    return failed(document, editorError("block.unsupported.split", "Unsupported block cannot be split.", payload.blockId));
+  }
+  if (location.block.children?.length) {
+    return failed(document, editorError("block.split.children", "Move child blocks before splitting their parent.", location.block.id));
+  }
+  if (payload.position !== undefined && (!payload.position || payload.position.blockId !== payload.blockId || !isValidPosition(document, payload.position))) {
+    return failed(document, editorError("block.split.unsupported", "Position must belong to the target block.", payload.blockId));
+  }
+  const ids = collectBlockIds(document.blocks);
+  const base = location.block.id + "-split";
+  let newId = base;
+  for(let i = 2; ids.has(newId); i++)newId = base + "-" + i;
+  const splitPayload = {
+    blockId: payload.blockId,
+    ...payload.position === undefined ? {} : {
+      position: payload.position
+    }
+  };
+  const split = splitBlockData(location.block, splitPayload);
+  if ("error" in split) return failed(document, split.error);
+  const [left, right] = split.blocks;
+  right.id = newId;
+  const nextSiblings = [
+    ...location.siblings.slice(0, location.index),
+    registry ? normalizeBlock(left, registry) : left,
+    registry ? normalizeBlock(right, registry) : right,
+    ...location.siblings.slice(location.index + 1)
+  ];
+  if (!location.parent) return changed({
+    ...document,
+    blocks: nextSiblings
+  });
+  return changed({
+    ...document,
+    blocks: updateBlockById(document.blocks, location.parent.id, (parent)=>({
+        ...parent,
+        children: nextSiblings
+      }))
+  });
+}
+function runMergeBlock(document, payload, registry) {
+  if (typeof payload?.sourceBlockId !== "string" || typeof payload.targetBlockId !== "string") {
+    return failed(document, editorError("command.payload.invalid", "merge-block requires sourceBlockId and targetBlockId."));
+  }
+  if (payload.sourceBlockId === payload.targetBlockId) {
+    return failed(document, editorError("block.merge.sameBlock", "Cannot merge a block into itself.", payload.sourceBlockId));
+  }
+  const source = findBlock(document, payload.sourceBlockId);
+  const target = findBlock(document, payload.targetBlockId);
+  if (!source || !target) {
+    return failed(document, editorError("block.notFound", "Merge source or target was not found."));
+  }
+  if (source.children?.length || target.children?.length) {
+    return failed(document, editorError("block.merge.children", "Move child blocks before merging their parent.", source.id));
+  }
+  if (source.type === "unsupported" || target.type === "unsupported") {
+    return failed(document, editorError("block.unsupported.merge", "Unsupported block cannot be merged."));
+  }
+  if (source.type !== target.type) {
+    return failed(document, editorError("block.merge.typeMismatch", "Only blocks of the same type can be merged."));
+  }
+  const tool = registry?.get(target.type, "block");
+  if (!tool?.merge || !sameData(target.meta, source.meta) || target.type === "heading" && target.data.level !== source.data.level || target.type === "list" && target.data.style !== source.data.style || target.type === "code" && target.data.language !== source.data.language) {
+    return failed(document, editorError("block.merge.unsupported", "No lossless merge for these blocks."));
+  }
+  const mergedData = tool.merge(cloneJson(target.data), cloneJson(source.data));
+  if (!isRecord(mergedData) || !jsonValue(mergedData) || !validUpdate(target.type, mergedData)) {
+    return failed(document, editorError("block.merge.invalid", "Invalid merge result."));
+  }
+  const withoutSource = removeBlockById(document.blocks, source.id).blocks;
+  return changed({
+    ...document,
+    blocks: updateBlockById(withoutSource, target.id, (block)=>registry ? normalizeBlock({
+        ...block,
+        data: mergedData
+      }, registry) : {
+        ...block,
+        data: mergedData
+      })
+  });
+}
+function runSetDocumentMeta(document, payload) {
+  if (!isRecord(payload.meta) || payload.merge !== undefined && typeof payload.merge !== "boolean") {
+    return failed(document, editorError("command.payload.invalid", "set-document-meta requires meta."));
+  }
+  const meta = asRecord(payload.meta);
+  return changed({
+    ...document,
+    meta: payload.merge === false ? cloneJson(meta) : {
+      ...document.meta,
+      ...meta
+    }
+  });
+}
+function splitBlockData(block, payload) {
+  const position = payload.position;
+  const data = asRecord(block.data);
+  if (block.type === "code" && position?.path?.length === 1 && position.path[0] === "code" && typeof data.code === "string") {
+    const offset = validOffset(position.offset, data.code.length);
+    if (offset === null) {
+      return {
+        error: editorError("block.split.unsupported", "Split position is outside editable text.", block.id)
+      };
+    }
+    return {
+      blocks: [
+        {
+          ...block,
+          data: {
+            ...data,
+            code: data.code.slice(0, offset)
+          }
+        },
+        {
+          ...block,
+          id: `${block.id}-split`,
+          data: {
+            ...data,
+            code: data.code.slice(offset)
+          }
+        }
+      ]
+    };
+  }
+  if (position?.path?.length === 3 && position.path[0] === "text" && typeof position.path[1] === "number" && position.path[2] === "text") {
+    const items = Array.isArray(data.text) ? data.text.map((item)=>cloneJson(item)) : null;
+    const index = position.path[1];
+    const item = items?.[index];
+    if (!items || !item || typeof item !== "object" || item.type !== "text" || typeof item.text !== "string") {
+      return {
+        error: editorError("block.split.unsupported", "Split position must target editable text.", block.id)
+      };
+    }
+    const text = item.text;
+    const offset = validOffset(position.offset, text.length);
+    if (offset === null) {
+      return {
+        error: editorError("block.split.unsupported", "Split position is outside editable text.", block.id)
+      };
+    }
+    const leftItem = {
+      ...item,
+      text: text.slice(0, offset)
+    };
+    const rightItem = {
+      ...item,
+      text: text.slice(offset)
+    };
+    const leftData = {
+      ...data,
+      text: [
+        ...items.slice(0, index),
+        leftItem
+      ]
+    };
+    const rightData = {
+      ...data,
+      text: [
+        rightItem,
+        ...items.slice(index + 1)
+      ]
+    };
+    return {
+      blocks: [
+        {
+          ...block,
+          data: leftData
+        },
+        {
+          ...block,
+          id: `${block.id}-split`,
+          data: rightData
+        }
+      ]
+    };
+  }
+  if (!position && block.type === "code" && typeof data.code === "string") {
+    return {
+      blocks: [
+        {
+          ...block,
+          data: cloneJson(data)
+        },
+        {
+          ...block,
+          data: {
+            ...data,
+            code: ""
+          }
+        }
+      ]
+    };
+  }
+  if (!position && [
+    "paragraph",
+    "heading",
+    "quote",
+    "callout"
+  ].includes(block.type)) {
+    return {
+      blocks: [
+        {
+          ...block,
+          data: cloneJson(data)
+        },
+        {
+          ...block,
+          data: {
+            ...data,
+            text: []
+          }
+        }
+      ]
+    };
+  }
+  return {
+    error: editorError("block.split.unsupported", "Split position is not supported for this block.", block.id)
+  };
+}
+function indexInRange(index, size) {
+  return Number.isSafeInteger(index) && index >= 0 && index <= size;
+}
+function validUpdate(type, data) {
+  if (!isRecord(data)) return false;
+  switch(type){
+    case "code":
+      return typeof data.code === "string" && (data.language === undefined || typeof data.language === "string");
+    case "heading":
+      return typeof data.level === "number" && [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ].includes(data.level) && validateInlineContent(data.text);
+    case "callout":
+      return (data.tone === undefined || typeof data.tone === "string") && validateInlineContent(data.text);
+    case "paragraph":
+    case "quote":
+      return validateInlineContent(data.text);
+    case "image":
+      return isSafeResource(data.src) && (data.alt === undefined || typeof data.alt === "string");
+    case "file":
+      return isSafeResource(data.href) && (data.label === undefined || typeof data.label === "string");
+    case "list":
+      return (data.style === undefined || typeof data.style === "string" && [
+        "ordered",
+        "unordered",
+        "checklist"
+      ].includes(data.style)) && Array.isArray(data.items) && data.items.every((item)=>isRecord(item) && (item.checked === undefined || typeof item.checked === "boolean") && validateInlineContent(item.content));
+    default:
+      return true;
+  }
+}
+function insertAt(blocks, block, index = blocks.length) {
+  const next = blocks.slice();
+  next.splice(Math.max(0, Math.min(index, next.length)), 0, cloneJson(block));
+  return next;
+}
+function childBoundaryError(parent, registry) {
+  const parentTool = registry?.get(parent.type);
+  return parentTool && !parentTool.allowsChildren ? editorError("block.children.notAllowed", `Block type '${parent.type}' does not allow nested blocks.`, parent.id) : null;
+}
+function insertChildBlock(parent, block, index) {
+  return {
+    ...parent,
+    children: insertAt(parent.children ?? [], block, index)
+  };
+}
+function removeBlockById(blocks, blockId) {
+  let removed = null;
+  const next = blocks.flatMap((block)=>{
+    if (block.id === blockId) {
+      removed = cloneJson(block);
+      return [];
+    }
+    if (!block.children) return [
+      block
+    ];
+    const childResult = removeBlockById(block.children, blockId);
+    if (childResult.block) removed = childResult.block;
+    return childResult.block ? [
+      {
+        ...block,
+        children: childResult.blocks
+      }
+    ] : [
+      block
+    ];
+  });
+  return {
+    blocks: next,
+    block: removed
+  };
+}
+function updateBlockById(blocks, blockId, updater) {
+  return blocks.map((block)=>{
+    if (block.id === blockId) return updater(cloneJson(block));
+    if (block.children) {
+      return {
+        ...block,
+        children: updateBlockById(block.children, blockId, updater)
+      };
+    }
+    return block;
+  });
+}
+function changed(document) {
+  return {
+    document,
+    changed: true,
+    errors: []
+  };
+}
+function failed(document, error) {
+  return {
+    document,
+    changed: false,
+    errors: [
+      error
+    ]
+  };
+}
+function validOffset(value, length) {
+  if (value === undefined) return length;
+  if (typeof value !== "number" || !Number.isInteger(value)) return null;
+  return value >= 0 && value <= length ? value : null;
+}
+return { applyCommand, prepareCommand, insertBlock, deleteBlock, updateBlock, moveBlock, splitBlock, mergeBlock, setDocumentMeta, validUpdate };
+})();
+const module_history = (() => {
+const { cloneDocument } = module_document;
+class History {
+  #undos = [];
+  #redos = [];
+  #limit;
+  #copyState;
+  constructor(limit = 100, copyState = cloneState){
+    this.#copyState = copyState;
+    this.#limit = Number.isSafeInteger(limit) ? Math.max(1, limit) : 100;
+  }
+  get canUndo() {
+    return this.#undos.length > 0;
+  }
+  get canRedo() {
+    return this.#redos.length > 0;
+  }
+  push(snapshot) {
+    this.#undos.push(cloneSnapshot(snapshot, this.#copyState));
+    this.#redos = [];
+    if (this.#undos.length > this.#limit) this.#undos.shift();
+  }
+  clear() {
+    this.#undos = [];
+    this.#redos = [];
+  }
+  undo(current) {
+    const snapshot = this.#undos.at(-1);
+    if (!snapshot) return null;
+    const restored = cloneSnapshot(snapshot, this.#copyState);
+    this.#redos.push({
+      before: this.#copyState(snapshot.before),
+      after: this.#copyState(current),
+      commands: snapshot.commands
+    });
+    this.#undos.pop();
+    return restored;
+  }
+  redo(current) {
+    const snapshot = this.#redos.at(-1);
+    if (!snapshot) return null;
+    const restored = cloneSnapshot(snapshot, this.#copyState);
+    this.#undos.push({
+      before: this.#copyState(current),
+      after: this.#copyState(snapshot.after),
+      commands: snapshot.commands
+    });
+    this.#redos.pop();
+    return restored;
+  }
+}
+function cloneSnapshot(snapshot, copyState) {
+  return {
+    before: copyState(snapshot.before),
+    after: copyState(snapshot.after),
+    commands: structuredClone(snapshot.commands)
+  };
+}
+function cloneState(state) {
+  return {
+    document: cloneDocument(state.document),
+    selection: state.selection ? JSON.parse(JSON.stringify(state.selection)) : null
+  };
+}
+return { History };
 })();
 const module_core = (() => {
-const { applyCommand } = module_commands;
-const { asRecord, cloneDocument, createDefaultBlockRegistry, createEmptyDocument, normalizeDocument } = module_document;
+const { prepareCommand, validUpdate } = module_commands;
+const { asRecord, cloneDocument, cloneJson, createDefaultBlockRegistry, createEmptyDocument, flattenBlocks, jsonValue, normalizeDocument, sameData } = module_document;
 const { editorError, EventBus } = module_events;
 const { History } = module_history;
 const { normalizeSelection, sameSelection } = module_selection;
-const { sanitizeDocument, validateDocument } = module_validation;
+const { inspectDocument, inspectStructure } = module_validation;
 const mutableCommands = new Set([
   "insert-block",
   "delete-block",
@@ -1293,6 +1607,7 @@ function normalizeCompletionError(state, fallback) {
 }
 class HeadlessEditorController {
   #registry;
+  #preflight;
   #events = new EventBus();
   #history;
   #document;
@@ -1300,7 +1615,13 @@ class HeadlessEditorController {
   #readOnly;
   #sequence = 0;
   #revision = 0;
-  #savingRevision = 0;
+  #saved;
+  #saving;
+  #validation = {
+    valid: true,
+    errors: [],
+    warnings: []
+  };
   #overlappingSave = false;
   #overlappingPublish = false;
   #saveState = {
@@ -1313,19 +1634,65 @@ class HeadlessEditorController {
   constructor(config = {}){
     const defaultBlock = config.defaultBlock ?? "paragraph";
     this.#registry = createDefaultBlockRegistry(config.tools ?? []);
+    // Checking a button must never run application callbacks.
+    this.#preflight = createDefaultBlockRegistry((config.tools ?? []).map((tool)=>({
+        type: tool.type,
+        kind: tool.kind,
+        allowsChildren: tool.allowsChildren,
+        ...tool.merge ? {
+          merge: (left)=>left
+        } : {}
+      })));
     if (!this.#registry.has(defaultBlock)) {
       throw new Error(`Default block '${defaultBlock}' is not registered.`);
     }
-    this.#history = new History(config.historyLimit);
+    // The controller retains immutable revisions internally. All public reads are detached.
+    this.#history = new History(config.historyLimit, (state)=>({
+        ...state
+      }));
     this.#readOnly = Boolean(config.readOnly);
-    this.#document = normalizeDocument(config.document ?? createEmptyDocument(), this.#registry);
+    const input = config.document ?? createEmptyDocument();
+    if (!jsonValue(input)) throw new TypeError("Expected JSON document.");
+    const issue = inspectStructure(input, this.#registry);
+    if (issue && issue.code !== "block.id.duplicate" && issue.code !== "block.children.notAllowed") throw new TypeError(issue.message);
+    this.#document = issue || invalidContent(input) ? cloneDocument(input) : normalizeDocument(input, this.#registry);
+    this.#saved = this.#document;
     this.#emitValidation();
   }
   getDocument() {
     return cloneDocument(this.#document);
   }
   setDocument(document) {
-    this.#document = sanitizeDocument(normalizeDocument(document, this.#registry), this.#registry);
+    if (this.#readOnly) {
+      this.#emitError(editorError("command.readOnly", "Document is read-only."));
+      return;
+    }
+    const issue = inspectStructure(document, this.#registry);
+    if (issue || !jsonValue(document)) {
+      this.#emitError(issue ?? editorError("document.invalid", "Expected JSON document."));
+      return;
+    }
+    if (invalidContent(document)) {
+      this.#emitError(editorError("block.data.invalid", "Invalid source data."));
+      return;
+    }
+    let candidate;
+    try {
+      candidate = normalizeDocument(document, this.#registry);
+    } catch  {
+      this.#emitError(editorError("block.data.invalid", "Unable to normalize document."));
+      return;
+    }
+    const check = inspectDocument(candidate, this.#registry);
+    const error = check.current.errors.find((e)=>e.code !== "validation.pending");
+    if (error) {
+      this.#emitError(error);
+      return;
+    }
+    const previous = this.#selection;
+    this.#document = candidate;
+    this.#saved = candidate;
+    this.#saving = undefined;
     this.#selection = normalizeSelection(this.#document, this.#selection);
     this.#overlappingSave ||= this.#saveState.saving;
     this.#overlappingPublish ||= this.#publishState.publishing;
@@ -1338,20 +1705,22 @@ class HeadlessEditorController {
     };
     this.#history.clear();
     this.#revision++;
+    this.#emitValidation(check);
     this.#events.emit({
       type: "document:changed",
-      document: this.getDocument()
+      document: this.#document
     });
-    this.#events.emit({
-      type: "selection:changed",
-      selection: this.getSelection()
-    });
+    if (!sameSelection(previous, this.#selection)) {
+      this.#events.emit({
+        type: "selection:changed",
+        selection: this.getSelection()
+      });
+    }
     this.#events.emit({
       type: "history:changed",
       canUndo: this.#history.canUndo,
       canRedo: this.#history.canRedo
     });
-    this.#emitValidation();
   }
   dispatch(command) {
     const validation = validateDispatchCommand(command, this.#readOnly, "single");
@@ -1366,7 +1735,9 @@ class HeadlessEditorController {
     if (dispatchCommand.type === "request-publish") {
       return this.#requestPublish(commandContext(dispatchCommand));
     }
-    return this.#applyDocumentCommand(dispatchCommand, true);
+    return this.#edit([
+      dispatchCommand
+    ]);
   }
   dispatchBatch(commands) {
     if (!Array.isArray(commands)) {
@@ -1383,77 +1754,79 @@ class HeadlessEditorController {
       const validation = validateDispatchCommand(command, this.#readOnly, "batch");
       if (!validation.ok) return this.#fail(validation.error);
     }
+    return this.#edit(commands);
+  }
+  #edit(commands) {
     const before = {
       document: this.#document,
       selection: this.#selection
     };
-    let nextDocument = this.#document;
-    let nextSelection = this.#selection;
-    let hasDocumentChange = false;
-    let hasSelectionChange = false;
-    const errors = [];
-    for (const command of commands){
-      if (command.type === "set-selection") {
-        const selection = commandSelection(command);
-        const normalized = normalizeSelection(nextDocument, selection);
-        if (!commandSelectionIsExplicitNull(command) && normalized === null) {
-          errors.push(editorError("selection.invalid", "Selection must reference valid document positions."));
-          break;
+    let document = before.document, selection = before.selection;
+    let check;
+    try {
+      for (const command of commands){
+        if (command.type === "set-selection") {
+          const value = commandSelection(command);
+          selection = normalizeSelection(document, value);
+          if (value !== null && !selection) {
+            return this.#error("selection.invalid", "Invalid selection.");
+          }
+          continue;
         }
-        hasSelectionChange = hasSelectionChange || !sameSelection(nextSelection, normalized);
-        nextSelection = normalized;
-        continue;
+        const result = prepareCommand(document, command, this.#registry);
+        if (result.errors.length) return this.#fail(result.errors[0]);
+        if (!result.changed) continue;
+        document = result.document;
+        const p = asRecord(command.payload);
+        if (command.type === "insert-block" && p.select === true) {
+          const point = {
+            blockId: asRecord(p.block).id
+          };
+          selection = {
+            mode: "block",
+            anchor: point,
+            focus: point
+          };
+        } else selection = normalizeSelection(document, selection);
       }
-      const result = applyCommand(nextDocument, command, this.#registry);
-      if (result.errors.length > 0) {
-        errors.push(...result.errors);
-        break;
+      const changed = !sameData(before.document, document);
+      const selected = !sameSelection(before.selection, selection);
+      if (changed) {
+        check = inspectDocument(document, this.#registry);
+        const error = check.current.errors.find((e)=>e.code !== "validation.pending");
+        if (error) return this.#fail(error);
+        this.#history.push({
+          before,
+          after: {
+            document,
+            selection
+          },
+          commands
+        });
+        this.#document = document;
       }
-      if (result.changed) hasDocumentChange = true;
-      nextDocument = sanitizeDocument(normalizeDocument(result.document, this.#registry), this.#registry);
-      nextSelection = normalizeSelection(nextDocument, nextSelection);
-    }
-    if (errors.length > 0) {
-      for (const error of errors)this.#emitError(error);
+      this.#selection = selection;
+      if (changed || selected) this.#emitChanged(changed, selected, check);
       return {
         document: this.getDocument(),
         selection: this.getSelection(),
-        changed: false,
-        errors
+        changed: changed || selected
       };
+    } catch  {
+      return this.#error("command.failed", "Unable to prepare the edit and history.");
     }
-    if (!hasDocumentChange && !hasSelectionChange) {
-      return {
-        document: this.getDocument(),
-        selection: this.getSelection(),
-        changed: false
-      };
-    }
-    this.#document = nextDocument;
-    this.#selection = nextSelection;
-    if (hasDocumentChange) {
-      this.#saveState = {
-        ...this.#saveState,
-        dirty: true
-      };
-      this.#history.push({
-        before,
-        after: {
-          document: this.#document,
-          selection: this.#selection
-        },
-        commands
-      });
-    }
-    this.#emitChanged(hasDocumentChange);
-    return {
-      document: this.getDocument(),
-      selection: this.getSelection(),
-      changed: true
-    };
   }
   canDispatch(command) {
-    return validateDispatchCommand(command, this.#readOnly, "single").ok;
+    if (!validateDispatchCommand(command, this.#readOnly, "single").ok) {
+      return false;
+    }
+    if (command.type === "request-publish") return this.#validation.valid;
+    if (command.type === "save") return true;
+    if (command.type === "set-selection") {
+      const value = commandSelection(command);
+      return value === null || normalizeSelection(this.#document, value) !== null;
+    }
+    return prepareCommand(this.#document, command, this.#preflight).errors.length === 0;
   }
   getSelection() {
     return this.#selection ? JSON.parse(JSON.stringify(this.#selection)) : null;
@@ -1472,7 +1845,7 @@ class HeadlessEditorController {
     };
   }
   getValidationSummary() {
-    const validation = validateDocument(this.#document, this.#registry);
+    const validation = cloneJson(this.#validation);
     return {
       valid: validation.valid,
       errorCount: validation.errors.length,
@@ -1517,13 +1890,10 @@ class HeadlessEditorController {
         changed: false
       };
     }
+    const previous = this.#selection;
     this.#document = snapshot.before.document;
     this.#selection = snapshot.before.selection;
-    this.#saveState = {
-      ...this.#saveState,
-      dirty: true
-    };
-    this.#emitChanged(true);
+    this.#emitChanged(true, !sameSelection(previous, this.#selection));
     return {
       document: this.getDocument(),
       selection: this.getSelection(),
@@ -1545,13 +1915,10 @@ class HeadlessEditorController {
         changed: false
       };
     }
+    const previous = this.#selection;
     this.#document = snapshot.after.document;
     this.#selection = snapshot.after.selection;
-    this.#saveState = {
-      ...this.#saveState,
-      dirty: true
-    };
-    this.#emitChanged(true);
+    this.#emitChanged(true, !sameSelection(previous, this.#selection));
     return {
       document: this.getDocument(),
       selection: this.getSelection(),
@@ -1561,15 +1928,13 @@ class HeadlessEditorController {
   save(context = {
     reason: "manual"
   }) {
-    const revision = this.#revision;
-    const document = sanitizeDocument(this.#document, this.#registry);
-    const validation = validateDocument(document, this.#registry);
-    for (const error of validation.errors)this.#emitError(error);
+    const document = this.getDocument();
+    const detachedContext = cloneJson(context);
     this.#overlappingSave ||= this.#saveState.saving;
-    this.#savingRevision = revision;
+    this.#saving = this.#document;
     const request = {
       document,
-      context,
+      context: detachedContext,
       state: {
         ...this.#saveState,
         saving: true,
@@ -1588,13 +1953,14 @@ class HeadlessEditorController {
   }
   completeSave(state = {}) {
     if (!this.#saveState.saving || (state.requestId === undefined ? this.#overlappingSave : state.requestId !== this.#saveState.requestId)) return this.getSaveState();
-    this.#overlappingSave = false;
     const normalizedState = normalizeCompletionError(state, "Save failed.");
     const failed = Object.prototype.hasOwnProperty.call(normalizedState, "error") && normalizedState.error !== undefined;
+    if (!failed && this.#saving) this.#saved = this.#saving;
+    this.#saving = undefined;
     this.#saveState = {
       ...this.#saveState,
       ...normalizedState,
-      dirty: failed || this.#savingRevision !== this.#revision,
+      dirty: !sameData(this.#saved, this.#document),
       saving: false
     };
     if (!Object.prototype.hasOwnProperty.call(state, "error") || state.error === undefined) delete this.#saveState.error;
@@ -1605,10 +1971,10 @@ class HeadlessEditorController {
   }
   failSave(error, requestId) {
     if (!this.#saveState.saving || (requestId === undefined ? this.#overlappingSave : requestId !== this.#saveState.requestId)) return this.getSaveState();
-    this.#overlappingSave = false;
+    this.#saving = undefined;
     this.#saveState = {
       ...this.#saveState,
-      dirty: true,
+      dirty: !sameData(this.#saved, this.#document),
       saving: false,
       error: normalizeStateError(error, "Save failed.")
     };
@@ -1618,9 +1984,22 @@ class HeadlessEditorController {
   requestPublish(context = {
     reason: "manual"
   }) {
-    const document = sanitizeDocument(this.#document, this.#registry);
-    const validation = validateDocument(document, this.#registry);
-    for (const error of validation.errors)this.#emitError(error);
+    const validation = cloneJson(this.#validation);
+    const document = this.getDocument();
+    if (!validation.valid) {
+      const error = validation.errors[0];
+      this.#emitError(error);
+      return {
+        document,
+        context: cloneJson(context),
+        validation,
+        state: {
+          publishing: false,
+          error: error.message
+        }
+      };
+    }
+    const detachedContext = cloneJson(context);
     this.#overlappingPublish ||= this.#publishState.publishing;
     this.#publishState = {
       ...this.#publishState,
@@ -1631,7 +2010,7 @@ class HeadlessEditorController {
     delete this.#publishState.error;
     const request = {
       document,
-      context,
+      context: detachedContext,
       validation,
       state: this.getPublishState()
     };
@@ -1643,7 +2022,6 @@ class HeadlessEditorController {
   }
   completePublish(state = {}) {
     if (!this.#publishState.publishing || (state.requestId === undefined ? this.#overlappingPublish : state.requestId !== this.#publishState.requestId)) return this.getPublishState();
-    this.#overlappingPublish = false;
     const normalizedState = normalizeCompletionError(state, "Publish failed.");
     this.#publishState = {
       ...this.#publishState,
@@ -1654,10 +2032,11 @@ class HeadlessEditorController {
     if (!Object.prototype.hasOwnProperty.call(state, "error") || state.error === undefined) delete this.#publishState.error;
     if (this.#publishState.error !== undefined) {
       delete this.#publishState.lastCompletedAt;
+      const failure = this.getPublishState();
       this.#emitError(editorError("publish.failed", this.#publishState.error ?? "Publish failed."));
       this.#events.emit({
         type: "publish:failed",
-        state: this.getPublishState()
+        state: failure
       });
       return this.getPublishState();
     }
@@ -1669,65 +2048,16 @@ class HeadlessEditorController {
   }
   failPublish(error, requestId) {
     if (!this.#publishState.publishing || (requestId === undefined ? this.#overlappingPublish : requestId !== this.#publishState.requestId)) return this.getPublishState();
-    this.#overlappingPublish = false;
-    this.#publishState = {
-      ...this.#publishState,
-      publishing: false,
+    return this.completePublish({
+      requestId: this.#publishState.requestId,
       error: normalizeStateError(error, "Publish failed.")
-    };
-    delete this.#publishState.lastCompletedAt;
-    this.#emitError(editorError("publish.failed", this.#publishState.error ?? "Publish failed."));
-    this.#events.emit({
-      type: "publish:failed",
-      state: this.getPublishState()
     });
-    return this.getPublishState();
   }
   subscribe(listener) {
     return this.#events.subscribe(listener);
   }
   destroy() {
     this.#events.clear();
-  }
-  #applyDocumentCommand(command, pushHistory) {
-    const before = {
-      document: this.#document,
-      selection: this.#selection
-    };
-    const result = applyCommand(this.#document, command, this.#registry);
-    if (!result.changed || result.errors.length > 0) {
-      for (const error of result.errors)this.#emitError(error);
-      return {
-        document: this.getDocument(),
-        selection: this.getSelection(),
-        changed: false,
-        errors: result.errors
-      };
-    }
-    this.#document = sanitizeDocument(normalizeDocument(result.document, this.#registry), this.#registry);
-    this.#selection = normalizeSelection(this.#document, this.#selection);
-    this.#saveState = {
-      ...this.#saveState,
-      dirty: true
-    };
-    if (pushHistory) {
-      this.#history.push({
-        before,
-        after: {
-          document: this.#document,
-          selection: this.#selection
-        },
-        commands: [
-          command
-        ]
-      });
-    }
-    this.#emitChanged(true);
-    return {
-      document: this.getDocument(),
-      selection: this.getSelection(),
-      changed: true
-    };
   }
   #setSelection(selection) {
     const normalized = normalizeSelection(this.#document, selection);
@@ -1742,7 +2072,7 @@ class HeadlessEditorController {
       };
     }
     this.#selection = normalized;
-    this.#emitChanged(false);
+    this.#emitChanged(false, true);
     return {
       document: this.getDocument(),
       selection: this.getSelection(),
@@ -1758,6 +2088,9 @@ class HeadlessEditorController {
     };
   }
   #requestPublish(context) {
+    if (!this.#validation.valid) {
+      return this.#fail(cloneJson(this.#validation.errors[0]));
+    }
     return {
       document: this.getDocument(),
       selection: this.getSelection(),
@@ -1765,18 +2098,25 @@ class HeadlessEditorController {
       request: this.requestPublish(context)
     };
   }
-  #emitChanged(documentChanged) {
+  #emitChanged(documentChanged, selected, check) {
     if (documentChanged) {
       this.#revision++;
+      this.#saveState = {
+        ...this.#saveState,
+        dirty: !sameData(this.#saved, this.#document)
+      };
+      this.#emitValidation(check);
       this.#events.emit({
         type: "document:changed",
-        document: this.getDocument()
+        document: this.#document
       });
     }
-    this.#events.emit({
-      type: "selection:changed",
-      selection: this.getSelection()
-    });
+    if (selected) {
+      this.#events.emit({
+        type: "selection:changed",
+        selection: this.getSelection()
+      });
+    }
     if (documentChanged) {
       this.#events.emit({
         type: "history:changed",
@@ -1784,15 +2124,22 @@ class HeadlessEditorController {
         canRedo: this.#history.canRedo
       });
     }
-    if (documentChanged) this.#emitValidation();
   }
-  #emitValidation() {
-    const validation = validateDocument(this.#document, this.#registry);
-    this.#events.emit({
-      type: "validation:changed",
-      validation
-    });
-    for (const error of validation.errors)this.#emitError(error);
+  #emitValidation(check = inspectDocument(this.#document, this.#registry)) {
+    const revision = this.#revision;
+    const report = (validation)=>{
+      if (this.#revision !== revision) return;
+      this.#validation = validation;
+      this.#events.emit({
+        type: "validation:changed",
+        validation
+      });
+      for (const error of validation.errors){
+        if (error.code !== "validation.pending") this.#emitError(error);
+      }
+    };
+    report(check.current);
+    check.ready?.then(report);
   }
   #emitError(error) {
     this.#events.emit({
@@ -1815,6 +2162,9 @@ class HeadlessEditorController {
     return this.#fail(editorError(code, message));
   }
 }
+function invalidContent(document) {
+  return flattenBlocks(document).some((block)=>Object.keys(block.data).length > 0 && !validUpdate(block.type, block.data));
+}
 function createEditor(config = {}) {
   return new HeadlessEditorController(config);
 }
@@ -1826,6 +2176,12 @@ function validateDispatchCommand(value, readOnly, mode) {
     return {
       ok: false,
       error: editorError("command.invalid", "Command must be an object with a string type.")
+    };
+  }
+  if (!jsonValue(value)) {
+    return {
+      ok: false,
+      error: editorError("command.payload.invalid", "Expected JSON command.")
     };
   }
   if (!knownCommands.has(value.type)) {

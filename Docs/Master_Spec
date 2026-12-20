@@ -1,10 +1,14 @@
 # Adlaire-Design-System Master Specification
 
-Version: rev.154
+Version: rev.155
 
 `Docs/Master_Spec` is the overall source of truth for Adlaire-Design-System.
 
 The current repository name is `Adlaire-Design`. The formal system name is `Adlaire-Design-System`.
+
+[日本語ガイド](README.ja.md) · [English guide](README.en.md) · [文書索引](Document_Index) · [エディター仕様](Editor_Master_Spec)
+
+この仕様はシステム全体の正本です。部品ごとの実装、配布物、サンプル、検査の対応は [部品対応表](Component_Contract_Matrix) から確認できます。
 
 ## Purpose
 
@@ -118,6 +122,14 @@ The Source/output/sample boundary contract keeps TypeScript sources, generated o
 | `Brand/` | Brand assets. |
 | `Samples/` | Supporting confirmation samples. |
 | `Tools/check/` | Repository checks. |
+
+## 実装・生成・検査の手順
+
+1. CSS の出力先と構成順は `TypeScript/CSS/manifest.ts` の `CSS_TARGETS`、JavaScript の正本と出力先の組は検査契約 JSON の `generatedJavaScriptPairs` で管理する。生成には `sh Tools/check/generate.sh` を使う。
+2. 固定したローカル Docker の Deno で全出力を準備し、内容の確認後にファイル単位で置き換える。通常の書き込み失敗では置換済みのファイルを復元して再照合する。復元エラーが出た場合は作業を止め、元の版と突き合わせる。プロセスの強制終了や停電をまたぐ一括復元は保証しない。
+3. 通常検査では Deno の書式・静的解析・型・単体テスト、再生成結果と配布物、CSS 構成ファイルの順番を照合する。ブラウザ検査では配布版を読み込んだ見本で実際の表示・操作を確認する。起動できないときは Docker とブラウザの実行ファイル、次に検査の失敗箇所を確認する。
+4. 公開トークンは `Tokens/` の生成済みカスタムプロパティとする。生成時の定義は `TypeScript/CSS/tokens.ts` に置く。部品内部で算出するパネル幅や分割比は操作時の状態として管理する。リポジトリ内の参照数だけで公開値を削除しない。共通の間隔には既存の余白トークンを使う。
+5. AGWS 互換スタイルによる書体の継承は `data-adlaire-compat="agws"` または `#contactForm` の内側で適用する。背景の操作制限は実際に開いたモーダルに限る。読み取り専用、検証エラー時の保存、公開の可否は [エディター仕様](Editor_Master_Spec) に従う。
 
 ## CSS and Token Model
 
@@ -280,7 +292,7 @@ WYSIWYG UI contracts include toolbar group state, slash menu keyboard navigation
 
 ## Samples
 
-Samples are confirmation aids. `Samples/design/index.html` covers Generic UI, Advanced Input and Design-System UI, Workspace / Command / Productivity UI, Business Operations UI, Enterprise Domain UI, Strategic Operations UI, Industry Operations UI, Customer Growth / Support Operations UI, Communication / Notification Operations UI, Content Publishing / Localization Operations UI, Device / Fleet / Edge Operations UI, Travel / Hospitality / Event Operations UI, Public / Civic / Nonprofit Operations UI, Energy / Utilities / Sustainability Operations UI, Component Quality / Composition UI, Data Workbench / Record Operations UI, Agent / Automation Workbench UI, Developer Platform / Integration Operations UI, Theme / Brand Customization UI, Admin UI, WYSIWYG Editor UI, Git Provider UI, Cloud / Infrastructure UI, Tokens, Brand, and the official 1520 SVG icons.
+Samples are confirmation aids. `Samples/design/index.html` covers Generic UI, Advanced Input and Design-System UI, Workspace / Command / Productivity UI, Business Operations UI, Enterprise Domain UI, Strategic Operations UI, Industry Operations UI, Customer Growth / Support Operations UI, Communication / Notification Operations UI, Content Publishing / Localization Operations UI, Device / Fleet / Edge Operations UI, Travel / Hospitality / Event Operations UI, Public / Civic / Nonprofit Operations UI, Energy / Utilities / Sustainability Operations UI, Component Quality / Composition UI, Data Workbench / Record Operations UI, Agent / Automation Workbench UI, Developer Platform / Integration Operations UI, Theme / Brand Customization UI, Admin UI, WYSIWYG Editor UI, Git Provider UI, Cloud / Infrastructure UI, Tokens, Brand, and a selection from the official icon set. [アイコンカタログ](Icon_Set_Catalog) に公式総数とサンプル掲載数の数え方を記載する。
 
 The Product adoption surface appears before the catalog confirmation sections so reviewers can first see the design system as an applied product dashboard. It must use only sample-support markup, `Samples/design/sample.css`, `Samples/design/sample.js`, generated repository CSS/JavaScript, existing brand assets, and existing official icons.
 
@@ -305,6 +317,15 @@ Release check:
 ```sh
 sh Tools/check/check-adlaire-design.sh --release-check
 ```
+
+### 検査結果の判定
+
+作業ブランチでは通常検査と `sh Tools/check/check-browser.sh` を実行する。リリース検査では通常検査、Git の同期確認、ブラウザ検査を同じコミットで実行する。結果は対象のコミット SHA、各検査の合否、既知の不具合、未検証の環境とともに Markdown で報告する。必須検査を実行できない場合や、既知の不具合が残る場合はリリース可能と判定しない。
+
+- `Work/` はリポジトリ直下の未追跡の作業用ディレクトリに限る。禁止された依存物や開発設定を置くことはできない。
+- トークンの同名定義は同じセレクターと条件の中で重複させない。動きの抑制など条件が異なる上書きは同一ファイル内にまとめる。
+- 部品クラスは契約で指定した掲載節で照合する。タブは操作先、パネルからの逆参照、グループ、選択状態と初期表示を照合する。
+- 検査契約の `documentationGovernance.requiredTerms` は本仕様で照合する。`termOwners` に記載した語句は指定された各文書で照合する。日英ガイドの参照先、検査コマンド、生成元と配布物の組、公式アイコン数は両言語で一致させる。
 
 The release check must run on local `main`. It assumes the local Git consistency baseline, `git fetch backup --prune`, local `main` synchronized with `backup/main`, a clean worktree, no stale merged local branches, and no stale merged `backup/*` remote-tracking branches.
 

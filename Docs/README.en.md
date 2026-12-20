@@ -1,61 +1,27 @@
-# Adlaire-Design-System README
+# Adlaire-Design-System English guide
 
-This is the English reader guide for Adlaire-Design-System. The root `README.md` stays small as the language gateway, while this file explains how to navigate the repository without becoming a separate source of truth.
+[日本語](README.ja.md) · [Language selection](../README.md) · [Repository index](Document_Index) · [License](../LICENSE)
 
-The current repository name is `Adlaire-Design`. The formal system name is `Adlaire-Design-System`.
+Adlaire-Design-System defines shared design and interaction rules. The current repository name is `Adlaire-Design`. See [LICENSE](../LICENSE) for the terms governing source viewing and learning.
 
-## Authority
+## Getting started
 
-| Area | Source |
+1. Read the [sample guide](../Samples/README.md) and open the local [showcase](../Samples/design/index.html) in a browser. The operations dashboard precedes the component examples.
+2. Check CSS and JavaScript load order in the [overall specification](Master_Spec). Use the [component matrix](Component_Contract_Matrix) to trace components to their sources and outputs.
+3. Read the [editor specification](Editor_Master_Spec) for document structure, saving, publishing and history. The specifications take precedence over the examples and this guide.
+
+## Reference material
+
+| Topic | Source |
 | --- | --- |
-| Overall specification | `Docs/Master_Spec` |
-| Editor and WYSIWYG details | `Docs/Editor_Master_Spec` |
-| Repository index | `Docs/Document_Index` |
-| Component synchronization matrix | `Docs/Component_Contract_Matrix` |
-| Catalog sources | `Docs/Generic_Component_Catalog`, `Docs/Admin_UI_Catalog`, `Docs/WYSIWYG_Editor_UI_Catalog`, `Docs/Icon_Set_Catalog`, `Docs/Brand_Asset_Catalog` |
-| Task source | [GitHub Issues](https://github.com/fqwink/Adlaire-Design-System/issues) |
-| Check contract manifest | `Tools/check/adlaire-design-contracts.json` |
+| Public, admin and editor components | [Generic UI](Generic_Component_Catalog) · [Admin UI](Admin_UI_Catalog) · [WYSIWYG](WYSIWYG_Editor_UI_Catalog) |
+| 1520 official SVG icons and brand assets | [Icons](Icon_Set_Catalog) · [Brand](Brand_Asset_Catalog) |
+| Validation targets, source mapping, hashes and screenshot capture settings | [Check manifest](../Tools/check/adlaire-design-contracts.json) |
+| Approval and task status | [Work rules](../AGENTS.md) · [GitHub Issues](https://github.com/fqwink/Adlaire-Design-System/issues) |
 
-Reader guides may summarize these documents, but they do not override them.
+Deno TypeScript in `TypeScript/` is the implementation source. CSS and JavaScript are generated separately in `Tokens/`, `UI/` and `EditorUI/`. The manifest tracks `Icons/` and `Brand/` through `assetInventory` and document requirements through `documentationGovernance`.
 
-## Repository Responsibilities
-
-| Area | Responsibility |
-| --- | --- |
-| `TypeScript/` | Deno TypeScript source for CSS generation, public UI JavaScript, WYSIWYG Editor UI JavaScript, and structured editor output. |
-| `Tokens/`, `UI/`, `EditorUI/` | Generated CSS and generated JavaScript outputs kept in the repository. |
-| `Icons/` | Official 1520 SVG icons governed by the icon catalog and `assetInventory`. |
-| `Brand/` | Brand assets governed by the brand catalog and `assetInventory`. |
-| `Samples/` | Supporting confirmation material, including the Product adoption surface and Visual Baseline. Samples are supporting materials, not specification sources. |
-| `Tools/check/` | Repository validation, documentation governance, local Git consistency, generated output parity, and release readiness checks. |
-
-## Development Rules
-
-- Deno TypeScript is the implementation source for generated CSS and generated JavaScript.
-- Deno execution for validation is fixed to Local Docker Deno validation, not host `deno`, and includes `deno fmt --check` for the `TypeScript/` source tree.
-- The repository does not use `npm packages`, `package.json`, npm-compatible lockfiles, `node_modules`, Node.js-dependent tooling, or external frontend frameworks.
-- It also does not use external frontend build configuration files, CSS preprocessors, minified bundles, `dist/`, or `build/`.
-- Development, build, generation, check, and release-check structured configuration is JSON-only. YAML is not a technology selection for those scopes.
-- CSS and JavaScript remain separate outputs.
-
-## Contract Navigation
-
-The full contract definitions live in `Docs/Master_Spec`; the repository inventory lives in `Docs/Document_Index`; family-level synchronization lives in `Docs/Component_Contract_Matrix`.
-
-| Document | Read for |
-| --- | --- |
-| `Docs/Master_Spec` | Contract definitions and validation policy. |
-| `Docs/Document_Index` | Repository inventory, output locations, and checked governance maps. |
-| `Docs/Component_Contract_Matrix` | Family-level catalog, source, output, sample, and check synchronization. |
-| `Tools/check/adlaire-design-contracts.json` | JSON check contract manifest for paths, terms, Deno gates, Deno test targets, parity terms, inventories, and baseline hashes. |
-
-Primary contracts in `Docs/Master_Spec` include:
-
-- Development configuration contract; Generated output placement contract; TypeScript source inventory contract; Source/output/sample boundary contract.
-- CSS target manifest contract; Generated JavaScript pair contract; Generated JavaScript parity contract; Generated JavaScript integrity contract; JavaScript public surface contract.
-- Sample asset/load contract; Editor runtime module registry contract; Interaction audit contract; Deno unit test target coverage; Validation mode contract.
-
-## Generated JavaScript Pairs
+## Generated JavaScript pairs
 
 | Source | Generated output |
 | --- | --- |
@@ -65,61 +31,37 @@ Primary contracts in `Docs/Master_Spec` include:
 | `TypeScript/EditorUI/wysiwyg.ts` | `EditorUI/wysiwyg.js` |
 | `TypeScript/Editor/index.ts` | `EditorUI/editor.js` |
 
-`TypeScript/JavaScript/manifest.ts` and `TypeScript/JavaScript/index.ts` define the Deno-backed generated JavaScript integrity check for these outputs.
+`TypeScript/JavaScript/manifest.ts` reads the target list and `TypeScript/JavaScript/index.ts` checks generated files. Do not edit these outputs directly.
 
-## Checks
+## Working with this repository
 
-Normal validation:
+Read the [work rules](../AGENTS.md) while checking the worktree and remotes. Run `git fetch backup --prune` and compare `HEAD`, `main` and `backup/main`. Git defaults to pushing the current branch to `backup` and automatically sets up tracking, prunes obsolete references and allows only fast-forward pulls. See the [index](Document_Index) for the exact settings.
+
+Run Deno in the pinned local Docker image. Host Deno, Node.js, npm packages, external frameworks, CSS preprocessors and external build configurations are prohibited. Do not add minified or bundled outputs, `dist/` or `build/`. Use JSON for development, build, generation and validation settings. YAML is excluded from those settings.
+
+Run the following from the repository root. Only regenerate after changing sources. Review the resulting CSS, JavaScript and JSON changes.
+
+```sh
+sh Tools/check/generate.sh
+```
+
+Run both checks on the work branch. Normal checks cover formatting, types, the Deno-backed generated CSS parity check, JavaScript integrity and unit tests. The [sample guide](../Samples/README.md) describes browser requirements and coverage.
 
 ```sh
 sh Tools/check/check-adlaire-design.sh
+sh Tools/check/check-browser.sh
 ```
 
-Release validation after PR merge cleanup:
+Use pull requests and merge commits for `main`. After merging, verify remote branch deletion, synchronize local `main` and remove only the matching merged branch. Run the release check on that revision. It runs normal checks, verifies Git synchronization and runs browser checks. It reports stale branches without deleting them.
 
 ```sh
 sh Tools/check/check-adlaire-design.sh --release-check
 ```
 
-Repository work starts with startup synchronization:
+If a check fails, use the bracketed check name, file and expected value to locate the cause. Fix it and rerun the same check. Completion requires zero known check failures and zero unresolved bugs.
 
-- Read `AGENTS.md`.
-- Check worktree status and remotes.
-- Run `git fetch backup --prune`.
-- Compare `HEAD`, local `main`, and `backup/main`.
+## Visual review and data integrity
 
-The local Git consistency baseline is:
+Use the [reference screenshot](../Samples/sample-current.png) for visual comparison. Update it only for intentional visual changes, in the same review as the corresponding source or specification. Check the manifest hash, byte size, dimensions and capture settings, then compare the actual rendering.
 
-- Automatic pruning.
-- Fast-forward-only pulls.
-- `backup` as the default push remote.
-- Current branch push behavior.
-- Automatic upstream setup.
-
-GitHub uses PRs to `main`, merge commits only, automatic head-branch deletion, matching merged branch cleanup, and stale merged branch reporting.
-
-Checks use family-labelled diagnostics. Work is complete only when validation reaches zero known check failures and zero unresolved bugs.
-
-Complete Deno release evidence requires Local Docker Deno validation, including the Deno-backed generated CSS parity check, Deno-backed generated JavaScript integrity check, Deno type-check target coverage, and Deno unit test execution.
-
-## Samples And Visual Baseline
-
-`Samples/design/index.html` demonstrates the Product adoption surface before catalog confirmation sections.
-
-It may show Generic UI, Advanced Input and Design-System UI, Admin UI, WYSIWYG Editor UI, Git Provider UI, Cloud / Infrastructure UI, Tokens, Brand, and the official 1520 SVG icons.
-
-Samples remain sample-support material.
-
-`Samples/sample-current.png` is the Visual Baseline reference screenshot.
-Reference screenshot changes require the related source or contract change in the same review unit.
-The checked Visual Baseline hash, byte size, Visual Baseline dimensions, and Visual Baseline capture procedure stay in `Tools/check/adlaire-design-contracts.json`.
-
-## After editing TypeScript sources
-
-Run these commands from the repository root. Review the CSS, JavaScript and JSON hash changes written by the first command. Deno runs in a pinned image on local Docker. See the [sample guide](../Samples/README.md) for browser requirements and coverage.
-
-```sh
-sh Tools/check/generate.sh
-sh Tools/check/check-adlaire-design.sh
-sh Tools/check/check-browser.sh
-```
+Use Markdown for documents and reports. Compare identifiers, content, order and references before and after changes or migrations. Keep the original until the saved result has been read back and verified.

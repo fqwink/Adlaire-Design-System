@@ -1,14 +1,21 @@
 import {
   asRecord,
-  cloneDocument,
   cloneJson,
   collectBlockIds,
+  createDefaultBlockRegistry,
   findBlock,
   findBlockLocation,
   flattenBlocks,
+  isRecord,
+  isSafeResource,
+  jsonValue,
   normalizeBlock,
+  sameData,
   type ToolRegistry,
+  validateInlineContent,
 } from "./document.ts";
+import { inspectStructure } from "./validation.ts";
+import { isValidPosition } from "./selection.ts";
 import { editorError } from "./events.ts";
 import type {
   DeleteBlockPayload,
@@ -38,27 +45,38 @@ type DocumentCommandHandler = (
 
 const documentCommandHandlers: Record<string, DocumentCommandHandler> = {
   "insert-block": (document, command, registry) =>
-    insertBlock(
+    runInsertBlock(
       document,
       commandPayload<InsertBlockPayload>(command),
       registry,
     ),
   "delete-block": (document, command) =>
-    deleteBlock(document, commandPayload<DeleteBlockPayload>(command)),
+    runDeleteBlock(document, commandPayload<DeleteBlockPayload>(command)),
   "update-block": (document, command, registry) =>
-    updateBlock(
+    runUpdateBlock(
       document,
       commandPayload<UpdateBlockPayload>(command),
       registry,
     ),
   "move-block": (document, command, registry) =>
-    moveBlock(document, commandPayload<MoveBlockPayload>(command), registry),
+    runMoveBlock(document, commandPayload<MoveBlockPayload>(command), registry),
   "split-block": (document, command, registry) =>
-    splitBlock(document, commandPayload<SplitBlockPayload>(command), registry),
+    runSplitBlock(
+      document,
+      commandPayload<SplitBlockPayload>(command),
+      registry,
+    ),
   "merge-block": (document, command, registry) =>
-    mergeBlock(document, commandPayload<MergeBlockPayload>(command), registry),
+    runMergeBlock(
+      document,
+      commandPayload<MergeBlockPayload>(command),
+      registry,
+    ),
   "set-document-meta": (document, command) =>
-    setDocumentMeta(document, commandPayload<SetDocumentMetaPayload>(command)),
+    runSetDocumentMeta(
+      document,
+      commandPayload<SetDocumentMetaPayload>(command),
+    ),
 } as const;
 
 export function applyCommand(
@@ -66,19 +84,158 @@ export function applyCommand(
   command: EditorCommand,
   registry?: ToolRegistry,
 ): CommandResult {
+  if (!jsonValue(document)) {
+    return failed(
+      document,
+      editorError("document.invalid", "Expected a JSON document."),
+    );
+  }
+  const result = prepareCommand(document, command, registry);
+  return { ...result, document: cloneJson(result.document) };
+}
+
+// Only the controller may share untouched subtrees between immutable revisions.
+export function prepareCommand(
+  document: EditorDocument,
+  command: EditorCommand,
+  registry: ToolRegistry = createDefaultBlockRegistry(),
+): CommandResult {
   if (!command || typeof command.type !== "string") {
     return failed(
       document,
       editorError("command.invalid", "Command must be valid."),
     );
   }
+  const issue = inspectStructure(document, registry);
+  if (issue) return failed(document, issue);
+  if (!isRecord(command.payload) || !jsonValue(command)) {
+    return failed(
+      document,
+      editorError("command.payload.invalid", "Expected JSON object."),
+    );
+  }
+  const p = command.payload;
+  const unlock = command.type === "update-block" && p.data === undefined &&
+    isRecord(p.meta) && p.meta.locked === false &&
+    Object.keys(p.meta).length === 1;
+  const targets = command.type === "merge-block"
+    ? [p.sourceBlockId, p.targetBlockId]
+    : command.type === "move-block"
+    ? [p.blockId, p.toParentBlockId]
+    : command.type === "insert-block"
+    ? [p.parentBlockId]
+    : [p.blockId];
+  for (const id of targets) {
+    if (id === undefined) continue;
+    if (typeof id !== "string" || !id.trim()) {
+      return failed(
+        document,
+        editorError("command.payload.invalid", "Invalid target ID."),
+      );
+    }
+    const location = findBlockLocation(document.blocks, id);
+    if (!location) continue;
+    let block: EditorBlock | null = location.block;
+    while (block) {
+      if (block.meta?.locked && !(unlock && block.id === p.blockId)) {
+        return failed(
+          document,
+          editorError("block.locked", "Block is locked.", block.id),
+        );
+      }
+      block = findBlockLocation(document.blocks, block.id)?.parent ?? null;
+    }
+    if (
+      ["delete-block", "move-block", "merge-block"].includes(command.type) &&
+      (command.type !== "move-block" || id === p.blockId) &&
+      flattenBlocks({ ...document, blocks: location.block.children ?? [] })
+        .some((b) => b.meta?.locked)
+    ) {
+      return failed(
+        document,
+        editorError("block.locked", "A descendant is locked.", id),
+      );
+    }
+  }
   const handler = Object.hasOwn(documentCommandHandlers, command.type)
     ? documentCommandHandlers[command.type]
     : undefined;
-  return handler ? handler(document, command, registry) : failed(
+  if (handler) {
+    try {
+      const result = handler(
+        document,
+        cloneJson(command),
+        registry,
+      );
+      if (!result.changed) return result;
+      return sameData(document, result.document)
+        ? { document, changed: false, errors: [] }
+        : result;
+    } catch {
+      return failed(
+        document,
+        editorError("command.failed", "Command or tool failed."),
+      );
+    }
+  }
+  return failed(
     document,
     editorError("command.unknown", `Unknown command '${command.type}'.`),
   );
+}
+
+export function insertBlock(
+  document: EditorDocument,
+  payload: Partial<InsertBlockPayload>,
+  registry?: ToolRegistry,
+): CommandResult {
+  return applyCommand(document, { type: "insert-block", payload }, registry);
+}
+
+export function deleteBlock(
+  document: EditorDocument,
+  payload: Partial<DeleteBlockPayload>,
+): CommandResult {
+  return applyCommand(document, { type: "delete-block", payload });
+}
+
+export function updateBlock(
+  document: EditorDocument,
+  payload: Partial<UpdateBlockPayload>,
+  registry?: ToolRegistry,
+): CommandResult {
+  return applyCommand(document, { type: "update-block", payload }, registry);
+}
+
+export function moveBlock(
+  document: EditorDocument,
+  payload: Partial<MoveBlockPayload>,
+  registry?: ToolRegistry,
+): CommandResult {
+  return applyCommand(document, { type: "move-block", payload }, registry);
+}
+
+export function splitBlock(
+  document: EditorDocument,
+  payload: Partial<SplitBlockPayload>,
+  registry?: ToolRegistry,
+): CommandResult {
+  return applyCommand(document, { type: "split-block", payload }, registry);
+}
+
+export function mergeBlock(
+  document: EditorDocument,
+  payload: Partial<MergeBlockPayload>,
+  registry?: ToolRegistry,
+): CommandResult {
+  return applyCommand(document, { type: "merge-block", payload }, registry);
+}
+
+export function setDocumentMeta(
+  document: EditorDocument,
+  payload: Partial<SetDocumentMetaPayload>,
+): CommandResult {
+  return applyCommand(document, { type: "set-document-meta", payload });
 }
 
 function commandPayload<TPayload extends object>(
@@ -87,7 +244,7 @@ function commandPayload<TPayload extends object>(
   return asRecord(command.payload) as Partial<TPayload>;
 }
 
-export function insertBlock(
+function runInsertBlock(
   document: EditorDocument,
   payload: Partial<InsertBlockPayload>,
   registry?: ToolRegistry,
@@ -97,6 +254,38 @@ export function insertBlock(
       document,
       editorError("command.payload.invalid", "insert-block requires a block."),
     );
+  }
+  const issue = inspectStructure(
+    { ...document, blocks: [payload.block] },
+    registry,
+  );
+  if (issue) return failed(document, issue);
+  if (payload.select !== undefined && typeof payload.select !== "boolean") {
+    return failed(
+      document,
+      editorError("command.payload.invalid", "Invalid selection flag."),
+    );
+  }
+  const size = payload.parentBlockId
+    ? (findBlock(document, payload.parentBlockId)?.children?.length ?? 0)
+    : document.blocks.length;
+  if (payload.index !== undefined && !indexInRange(payload.index, size)) {
+    return failed(
+      document,
+      editorError("block.index.invalid", "Invalid insertion index."),
+    );
+  }
+  for (const child of flattenBlocks({ ...document, blocks: [payload.block] })) {
+    if (
+      (Object.keys(child.data).length ||
+        ["image", "file"].includes(child.type)) &&
+      !validUpdate(child.type, child.data)
+    ) {
+      return failed(
+        document,
+        editorError("block.data.invalid", "Invalid block data.", child.id),
+      );
+    }
   }
   const block = registry
     ? normalizeBlock(payload.block, registry)
@@ -144,7 +333,7 @@ export function insertBlock(
   });
 }
 
-export function deleteBlock(
+function runDeleteBlock(
   document: EditorDocument,
   payload: Partial<DeleteBlockPayload>,
 ): CommandResult {
@@ -154,6 +343,8 @@ export function deleteBlock(
       editorError("command.payload.invalid", "delete-block requires blockId."),
     );
   }
+  const issue = inspectStructure(document);
+  if (issue) return failed(document, issue);
   const removed = removeBlockById(document.blocks, payload.blockId);
   if (!removed.block) {
     return failed(
@@ -168,7 +359,7 @@ export function deleteBlock(
   return changed({ ...document, blocks: removed.blocks });
 }
 
-export function updateBlock(
+function runUpdateBlock(
   document: EditorDocument,
   payload: Partial<UpdateBlockPayload>,
   registry?: ToolRegistry,
@@ -190,6 +381,18 @@ export function updateBlock(
       ),
     );
   }
+  if (
+    (payload.data !== undefined && !validUpdate(target.type, payload.data)) ||
+    (payload.meta !== undefined &&
+      (!isRecord(payload.meta) ||
+        (payload.meta.locked !== undefined &&
+          typeof payload.meta.locked !== "boolean")))
+  ) {
+    return failed(
+      document,
+      editorError("block.data.invalid", "Invalid data or metadata.", target.id),
+    );
+  }
   if (target.type === "unsupported" && payload.data !== undefined) {
     return failed(
       document,
@@ -199,6 +402,9 @@ export function updateBlock(
         payload.blockId,
       ),
     );
+  }
+  if (payload.data === undefined && payload.meta === undefined) {
+    return { document, changed: false, errors: [] };
   }
   return changed({
     ...document,
@@ -210,12 +416,18 @@ export function updateBlock(
           ? {}
           : { meta: { ...block.meta, ...payload.meta } }),
       };
-      return registry ? normalizeBlock(next, registry) : next;
+      if (!registry || payload.data === undefined) return next;
+      // Changing the parent must never re-run normalization on its children.
+      const { children, ...single } = next;
+      return {
+        ...normalizeBlock(single, registry),
+        ...(children ? { children } : {}),
+      };
     }),
   });
 }
 
-export function moveBlock(
+function runMoveBlock(
   document: EditorDocument,
   payload: Partial<MoveBlockPayload>,
   registry?: ToolRegistry,
@@ -267,6 +479,18 @@ export function moveBlock(
       ),
     );
   }
+  const size = payload.toParentBlockId
+    ? (findBlock(
+      { ...document, blocks: removed.blocks },
+      payload.toParentBlockId,
+    )?.children?.length ?? 0)
+    : removed.blocks.length;
+  if (!indexInRange(payload.toIndex, size)) {
+    return failed(
+      document,
+      editorError("block.index.invalid", "Invalid move index."),
+    );
+  }
   const movedBlock = removed.block;
   if (payload.toParentBlockId) {
     const parent = findBlock(
@@ -300,7 +524,7 @@ export function moveBlock(
   });
 }
 
-export function splitBlock(
+function runSplitBlock(
   document: EditorDocument,
   payload: Partial<SplitBlockPayload>,
   registry?: ToolRegistry,
@@ -346,17 +570,24 @@ export function splitBlock(
       ),
     );
   }
-  const newId = `${location.block.id}-split`;
-  if (collectBlockIds(document.blocks).has(newId)) {
+  if (
+    payload.position !== undefined &&
+    (!payload.position || payload.position.blockId !== payload.blockId ||
+      !isValidPosition(document, payload.position))
+  ) {
     return failed(
       document,
       editorError(
-        "block.id.duplicate",
-        `Block id '${newId}' already exists.`,
-        newId,
+        "block.split.unsupported",
+        "Position must belong to the target block.",
+        payload.blockId,
       ),
     );
   }
+  const ids = collectBlockIds(document.blocks);
+  const base = location.block.id + "-split";
+  let newId = base;
+  for (let i = 2; ids.has(newId); i++) newId = base + "-" + i;
   const splitPayload: SplitBlockPayload = {
     blockId: payload.blockId,
     ...(payload.position === undefined ? {} : { position: payload.position }),
@@ -364,6 +595,7 @@ export function splitBlock(
   const split = splitBlockData(location.block, splitPayload);
   if ("error" in split) return failed(document, split.error);
   const [left, right] = split.blocks;
+  right.id = newId;
   const nextSiblings = [
     ...location.siblings.slice(0, location.index),
     registry ? normalizeBlock(left, registry) : left,
@@ -381,7 +613,7 @@ export function splitBlock(
   });
 }
 
-export function mergeBlock(
+function runMergeBlock(
   document: EditorDocument,
   payload: Partial<MergeBlockPayload>,
   registry?: ToolRegistry,
@@ -416,7 +648,7 @@ export function mergeBlock(
       editorError("block.notFound", "Merge source or target was not found."),
     );
   }
-  if (source.children?.length) {
+  if (source.children?.length || target.children?.length) {
     return failed(
       document,
       editorError(
@@ -444,10 +676,31 @@ export function mergeBlock(
       ),
     );
   }
-  const tool = registry?.get(target.type);
-  const mergedData = tool?.merge
-    ? asRecord(tool.merge(target.data, source.data))
-    : { ...target.data, ...source.data };
+  const tool = registry?.get(target.type, "block");
+  if (
+    !tool?.merge || !sameData(target.meta, source.meta) ||
+    (target.type === "heading" && target.data.level !== source.data.level) ||
+    (target.type === "list" && target.data.style !== source.data.style) ||
+    (target.type === "code" && target.data.language !== source.data.language)
+  ) {
+    return failed(
+      document,
+      editorError(
+        "block.merge.unsupported",
+        "No lossless merge for these blocks.",
+      ),
+    );
+  }
+  const mergedData = tool.merge(cloneJson(target.data), cloneJson(source.data));
+  if (
+    !isRecord(mergedData) || !jsonValue(mergedData) ||
+    !validUpdate(target.type, mergedData)
+  ) {
+    return failed(
+      document,
+      editorError("block.merge.invalid", "Invalid merge result."),
+    );
+  }
   const withoutSource = removeBlockById(document.blocks, source.id).blocks;
   return changed({
     ...document,
@@ -462,11 +715,14 @@ export function mergeBlock(
   });
 }
 
-export function setDocumentMeta(
+function runSetDocumentMeta(
   document: EditorDocument,
   payload: Partial<SetDocumentMetaPayload>,
 ): CommandResult {
-  if (!asRecord(payload).meta) {
+  if (
+    !isRecord(payload.meta) ||
+    (payload.merge !== undefined && typeof payload.merge !== "boolean")
+  ) {
     return failed(
       document,
       editorError(
@@ -491,7 +747,8 @@ function splitBlockData(
   const position = payload.position;
   const data = asRecord(block.data);
   if (
-    block.type === "code" && position?.path?.[0] === "code" &&
+    block.type === "code" && position?.path?.length === 1 &&
+    position.path[0] === "code" &&
     typeof data.code === "string"
   ) {
     const offset = validOffset(position.offset, data.code.length);
@@ -516,7 +773,8 @@ function splitBlockData(
     };
   }
   if (
-    position?.path?.[0] === "text" && typeof position.path[1] === "number" &&
+    position?.path?.length === 3 && position.path[0] === "text" &&
+    typeof position.path[1] === "number" &&
     position.path[2] === "text"
   ) {
     const items = Array.isArray(data.text)
@@ -560,22 +818,72 @@ function splitBlockData(
       }],
     };
   }
-  if (position) {
+  if (!position && block.type === "code" && typeof data.code === "string") {
     return {
-      error: editorError(
-        "block.split.unsupported",
-        "Split position is not supported for this block.",
-        block.id,
-      ),
+      blocks: [{ ...block, data: cloneJson(data) }, {
+        ...block,
+        data: { ...data, code: "" },
+      }],
+    };
+  }
+  if (
+    !position &&
+    ["paragraph", "heading", "quote", "callout"].includes(block.type)
+  ) {
+    return {
+      blocks: [{ ...block, data: cloneJson(data) }, {
+        ...block,
+        data: { ...data, text: [] },
+      }],
     };
   }
   return {
-    blocks: [{ ...block, data: cloneJson(block.data) }, {
-      ...block,
-      id: `${block.id}-split`,
-      data: cloneJson(block.data),
-    }],
+    error: editorError(
+      "block.split.unsupported",
+      "Split position is not supported for this block.",
+      block.id,
+    ),
   };
+}
+
+function indexInRange(index: number, size: number): boolean {
+  return Number.isSafeInteger(index) && index >= 0 && index <= size;
+}
+export function validUpdate(type: string, data: unknown): boolean {
+  if (!isRecord(data)) return false;
+  switch (type) {
+    case "code":
+      return typeof data.code === "string" &&
+        (data.language === undefined || typeof data.language === "string");
+    case "heading":
+      return typeof data.level === "number" &&
+        [1, 2, 3, 4, 5, 6].includes(data.level) &&
+        validateInlineContent(data.text);
+    case "callout":
+      return (data.tone === undefined || typeof data.tone === "string") &&
+        validateInlineContent(data.text);
+    case "paragraph":
+    case "quote":
+      return validateInlineContent(data.text);
+    case "image":
+      return isSafeResource(data.src) &&
+        (data.alt === undefined || typeof data.alt === "string");
+    case "file":
+      return isSafeResource(data.href) &&
+        (data.label === undefined || typeof data.label === "string");
+    case "list":
+      return (data.style === undefined ||
+        (typeof data.style === "string" &&
+          ["ordered", "unordered", "checklist"].includes(data.style))) &&
+        Array.isArray(data.items) &&
+        data.items.every((item) =>
+          isRecord(item) &&
+          (item.checked === undefined || typeof item.checked === "boolean") &&
+          validateInlineContent(item.content)
+        );
+    default:
+      return true;
+  }
 }
 
 function insertAt(
@@ -583,7 +891,7 @@ function insertAt(
   block: EditorBlock,
   index = blocks.length,
 ): EditorBlock[] {
-  const next = blocks.map((item) => cloneJson(item));
+  const next = blocks.slice();
   next.splice(Math.max(0, Math.min(index, next.length)), 0, cloneJson(block));
   return next;
 }
@@ -620,10 +928,12 @@ function removeBlockById(
       removed = cloneJson(block);
       return [];
     }
-    if (!block.children) return [cloneJson(block)];
+    if (!block.children) return [block];
     const childResult = removeBlockById(block.children, blockId);
     if (childResult.block) removed = childResult.block;
-    return [{ ...cloneJson(block), children: childResult.blocks }];
+    return childResult.block
+      ? [{ ...block, children: childResult.blocks }]
+      : [block];
   });
   return { blocks: next, block: removed };
 }
@@ -637,16 +947,16 @@ function updateBlockById(
     if (block.id === blockId) return updater(cloneJson(block));
     if (block.children) {
       return {
-        ...cloneJson(block),
+        ...block,
         children: updateBlockById(block.children, blockId, updater),
       };
     }
-    return cloneJson(block);
+    return block;
   });
 }
 
 function changed(document: EditorDocument): CommandResult {
-  return { document: cloneDocument(document), changed: true, errors: [] };
+  return { document, changed: true, errors: [] };
 }
 
 function failed(document: EditorDocument, error: EditorError): CommandResult {

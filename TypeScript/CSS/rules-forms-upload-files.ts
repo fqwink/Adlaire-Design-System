@@ -9,7 +9,14 @@ export const FORMS_UPLOAD_FILES_CSS = `
   gap: 10px;
 }
 
+.adlaire-dropzone input[type="file"] {
+  width: 100%;
+  min-width: 0;
+}
+
 .adlaire-dropzone {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
   padding: 24px;
   background-color: var(--adlaire-surface-soft);
   border: 2px dashed var(--adlaire-surface-border);

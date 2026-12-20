@@ -111,8 +111,14 @@ export const GRID_RULE_FILE: CssRuleFile = {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
+.adlaire-grid > *,
+.adlaire-section-grid > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .adlaire-grid-auto {
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
 }
 
 .adlaire-grid-sidebar {
@@ -127,12 +133,12 @@ export const GRID_RULE_FILE: CssRuleFile = {
 }
 
 .adlaire-section-grid {
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
 }
 
 .adlaire-dashboard-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
   gap: var(--adlaire-layout-gap-compact);
   align-items: stretch;
 }

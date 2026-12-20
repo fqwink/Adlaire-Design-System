@@ -168,6 +168,7 @@ export interface PasteEvent {
   data: unknown;
 }
 
+/** Reserved metadata. Only the built-in URL and inline safety checks run. */
 export type SanitizerRules = Record<string, unknown>;
 
 export interface ToolMetadata {
@@ -278,6 +279,7 @@ export interface EditorController {
 export interface EditorConfig {
   document?: EditorDocument;
   tools?: EditorTool[];
+  /** Validate the configured type. Pass it explicitly to the standalone handlePaste helper. */
   defaultBlock?: string;
   readOnly?: boolean;
   historyLimit?: number;

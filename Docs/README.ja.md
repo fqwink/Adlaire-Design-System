@@ -1,63 +1,27 @@
-# Adlaire-Design-System README
+# Adlaire-Design-System 日本語ガイド
 
-これは Adlaire-Design-System の日本語読者向けガイドです。
+[English](README.en.md) · [言語選択](../README.md) · [リポジトリ索引](Document_Index) · [利用条件](../LICENSE)
 
-ルートの `README.md` は言語選択の入口として小さく保ち、このファイルでリポジトリの読み方を説明します。このファイルは独立した正本ではありません。
+Adlaire-Design-System はデザインと操作の共通仕様を管理します。当面のリポジトリ名は `Adlaire-Design` です。ソースコードの閲覧・学習に関する条件は [LICENSE](../LICENSE) を確認してください。
 
-当面のリポジトリ名は `Adlaire-Design` です。正式なシステム名は `Adlaire-Design-System` です。
+## 最初に確認すること
 
-## 正本
+1. [サンプルの説明](../Samples/README.md) を読み、手元のブラウザで [サンプル画面](../Samples/design/index.html) を開きます。業務ダッシュボードの後に部品別の見本があります。
+2. [全体仕様](Master_Spec) で CSS と JavaScript の読込順を、[部品対応表](Component_Contract_Matrix) で正本と配布物の関係を確認します。
+3. 文書構造、保存、発行、編集履歴は [エディター仕様](Editor_Master_Spec) で確認します。見本やこのガイドと仕様に差がある場合は、仕様を優先します。
 
-| 領域 | 正本 |
+## 資料と正本
+
+| 確認したい内容 | 参照先 |
 | --- | --- |
-| 全体仕様 | `Docs/Master_Spec` |
-| Editor / WYSIWYG 詳細 | `Docs/Editor_Master_Spec` |
-| リポジトリ索引 | `Docs/Document_Index` |
-| コンポーネント同期マトリクス | `Docs/Component_Contract_Matrix` |
-| カタログ正本 | `Docs/Generic_Component_Catalog`、`Docs/Admin_UI_Catalog`、`Docs/WYSIWYG_Editor_UI_Catalog`、`Docs/Icon_Set_Catalog`、`Docs/Brand_Asset_Catalog` |
-| タスク正本 | [GitHub Issues](https://github.com/fqwink/Adlaire-Design-System/issues) |
-| 検査契約マニフェスト | `Tools/check/adlaire-design-contracts.json` |
+| 一般向け部品・管理画面・編集画面 | [汎用 UI](Generic_Component_Catalog) · [管理 UI](Admin_UI_Catalog) · [WYSIWYG](WYSIWYG_Editor_UI_Catalog) |
+| 公式 SVG アイコン 1520 個とブランド資産 | [アイコン](Icon_Set_Catalog) · [ブランド](Brand_Asset_Catalog) |
+| 検査対象、生成元、ハッシュ、基準画像の撮影条件 | [検査契約](../Tools/check/adlaire-design-contracts.json) |
+| 作業の承認と進捗 | [作業規則](../AGENTS.md) · [GitHub Issues](https://github.com/fqwink/Adlaire-Design-System/issues) |
 
-読者向けガイドは上記文書を要約できますが、上書きはできません。
+`TypeScript/` の Deno TypeScript が実装の正本です。`Tokens/`、`UI/`、`EditorUI/` の CSS と JavaScript は分けて生成します。`Icons/` と `Brand/` の資産は検査契約の `assetInventory`、文書の対応は `documentationGovernance` で管理します。
 
-## リポジトリ責務
-
-| 領域 | 責務 |
-| --- | --- |
-| `TypeScript/` | CSS生成、公開UI JavaScript、WYSIWYG Editor UI JavaScript、構造化Editor出力の Deno TypeScript 正本。 |
-| `Tokens/`、`UI/`、`EditorUI/` | リポジトリ内で管理する生成CSSと生成JavaScript。 |
-| `Icons/` | アイコンカタログと `assetInventory` が管理する official 1520 SVG icons。 |
-| `Brand/` | ブランドカタログと `assetInventory` が管理するブランド資産。 |
-| `Samples/` | Product adoption surface と Visual Baseline を含む確認資料。仕様正本ではありません。 |
-| `Tools/check/` | リポジトリ検査、documentationGovernance、local Git consistency、生成物parity、release readinessの検査。 |
-
-## 開発ルール
-
-- 生成CSSと生成JavaScriptの実装正本は Deno TypeScript です。
-- 検証時のDeno実行は Local Docker Deno validation に固定し、ホストの `deno` は使用せず、`TypeScript/` 正本に `deno fmt --check` を適用します。
-- `npm packages`、`package.json`、npm互換lockfile、`node_modules`、Node.js依存ツール、外部フロントエンドフレームワークは使用しません。
-- 外部フロントエンドビルド設定、CSSプリプロセッサ、minify bundle、`dist/`、`build/` も使用しません。
-- 開発、ビルド、生成、検査、release-check の構造化設定はJSON-onlyです。これらの範囲でYAMLは技術選定しません。
-- CSSとJavaScriptは別々の出力として管理します。
-
-## 契約ナビゲーション
-
-契約定義の全文は `Docs/Master_Spec`、リポジトリインベントリは `Docs/Document_Index`、ファミリー単位の同期関係は `Docs/Component_Contract_Matrix` で管理します。
-
-| 文書 | 読む目的 |
-| --- | --- |
-| `Docs/Master_Spec` | 契約定義と検査方針。 |
-| `Docs/Document_Index` | リポジトリインベントリ、出力位置、検査対象ガバナンス表。 |
-| `Docs/Component_Contract_Matrix` | ファミリー単位のカタログ、ソース、生成物、サンプル、検査同期。 |
-| `Tools/check/adlaire-design-contracts.json` | JSON check contract manifest として、path、terms、Deno gate、Deno test target、parity term、inventory、baseline hash を管理。 |
-
-`Docs/Master_Spec` の主要契約:
-
-- Development configuration contract、Generated output placement contract、TypeScript source inventory contract、Source/output/sample boundary contract。
-- CSS target manifest contract、Generated JavaScript pair contract、Generated JavaScript parity contract、Generated JavaScript integrity contract、JavaScript public surface contract。
-- Sample asset/load contract、Editor runtime module registry contract、Interaction audit contract、Deno unit test target coverage、Validation mode contract。
-
-## 生成JavaScriptペア
+## JavaScript の生成元
 
 | ソース | 生成出力 |
 | --- | --- |
@@ -67,61 +31,37 @@
 | `TypeScript/EditorUI/wysiwyg.ts` | `EditorUI/wysiwyg.js` |
 | `TypeScript/Editor/index.ts` | `EditorUI/editor.js` |
 
-`TypeScript/JavaScript/manifest.ts` と `TypeScript/JavaScript/index.ts` は、これらの出力に対する Deno-backed generated JavaScript integrity check を定義します。
+`TypeScript/JavaScript/manifest.ts` が生成対象を読み込み、`TypeScript/JavaScript/index.ts` が配布物を照合します。生成物を直接編集しないでください。
 
-## 検査
+## 作業と検査
 
-通常検査:
+[作業規則](../AGENTS.md) を読む際に作業ツリーとリモートを調べ、`git fetch backup --prune` の後に `HEAD`、`main`、`backup/main` を比較します。既定の送信先は `backup` です。追跡先の自動設定、不要な追跡参照の整理、早送り限定の取得、現在のブランチの送信を使います。Git 設定の値は [索引](Document_Index) にあります。
+
+Deno はローカル Docker の固定版イメージ内で実行します。ホストの Deno、Node.js、npm 互換パッケージ、外部フレームワーク、CSS プリプロセッサ、外部ビルド設定は使用しません。圧縮・結合した配布物や `dist/`、`build/` は作成しません。開発・ビルド・生成・検査の構造化設定は JSON に統一し、YAML を使いません。
+
+リポジトリ直下で実行します。正本を変更した場合に限り、最初に生成処理を実行し、CSS・JavaScript・検査用 JSON の差分を確認します。
+
+```sh
+sh Tools/check/generate.sh
+```
+
+作業ブランチで通常検査とブラウザ検査を実行します。通常検査では書式、型、生成物の一致、単体テストを確認します。ブラウザの要件と検査範囲は [サンプルの説明](../Samples/README.md) を参照してください。
 
 ```sh
 sh Tools/check/check-adlaire-design.sh
+sh Tools/check/check-browser.sh
 ```
 
-PRマージ後のcleanup後に実行するrelease検査:
+`main` への変更は PR とマージコミットを使います。マージ後はリモートの作業ブランチの自動削除を確認し、ローカルの `main` を同期します。該当するマージ済みブランチだけを整理してからリリース検査を実行します。リリース検査は通常検査、Git の同期確認、ブラウザ検査を含みます。残存ブランチを報告し、自動削除は行いません。
 
 ```sh
 sh Tools/check/check-adlaire-design.sh --release-check
 ```
 
-リポジトリ作業は startup synchronization から開始します。
+検査が失敗したら、先頭の角括弧にある検査名、対象ファイル、期待値を確認し、原因の修正後に同じ検査を再実行します。検査失敗と未解決不具合がどちらもゼロであることが完了条件です。
 
-- `AGENTS.md` を読む。
-- worktree status と remotes を確認する。
-- `git fetch backup --prune` を実行する。
-- `HEAD`、local `main`、`backup/main` を比較する。
+## 表示とデータの保全
 
-local Git consistency baseline は次のとおりです。
+[基準画像](../Samples/sample-current.png) は目視確認に使います。意図した表示変更がある場合だけ、対応するソースや仕様と同じレビューで画像を更新します。検査契約のハッシュ、バイト数、寸法、撮影条件を照合し、実際の画面も比較します。
 
-- 自動prune。
-- fast-forward-only pull。
-- 既定push remote `backup`。
-- current branch push。
-- upstream自動設定。
-
-GitHub側は `main` へのPR、merge commits only、head branch自動削除、matching merged branch cleanup、stale merged branch reporting を前提にします。
-
-検査失敗は family-labelled diagnostics で表示します。作業完了は zero known check failures と zero unresolved bugs の状態でのみ報告します。
-
-Complete Deno release evidence には、Local Docker Deno validation、Deno-backed generated CSS parity check、Deno-backed generated JavaScript integrity check、Deno type-check target coverage、Deno unit test execution が必要です。
-
-## サンプルとVisual Baseline
-
-`Samples/design/index.html` は Product adoption surface をカタログ確認セクションの前に表示します。
-
-Generic UI、Advanced Input and Design-System UI、Admin UI、WYSIWYG Editor UI、Git Provider UI、Cloud / Infrastructure UI、Tokens、Brand、公式1520個のSVGアイコンを示せます。
-
-サンプルは補助資料であり、正本にはなりません。
-
-`Samples/sample-current.png` は Visual Baseline の参照スクリーンショットです。参照スクリーンショットの変更は、原因となるソースまたは契約変更と同じレビュー単位で扱います。
-
-検査済みの Visual Baseline hash、byte size、Visual Baseline dimensions、Visual Baseline capture procedure は `Tools/check/adlaire-design-contracts.json` に保持します。
-
-## 正本を変更したとき
-
-リポジトリ直下で以下を実行します。最初のコマンドは CSS、JavaScript、検査用 JSON のハッシュを更新します。差分を確認してください。Deno の実行には固定版イメージを使うローカル Docker が必要です。ブラウザ検査の環境と対象は [サンプルの説明](../Samples/README.md) に記載しています。
-
-```sh
-sh Tools/check/generate.sh
-sh Tools/check/check-adlaire-design.sh
-sh Tools/check/check-browser.sh
-```
+ドキュメントと報告書は Markdown に統一します。変更や移行の前後で識別子、内容、順序、参照先を照合します。保存先から読み戻して一致を確認できるまでは、原本を維持します。

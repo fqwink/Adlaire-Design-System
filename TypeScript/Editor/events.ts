@@ -9,7 +9,13 @@ export class EventBus {
   }
 
   emit(event: EditorEvent): void {
-    for (const listener of [...this.#listeners]) listener(event);
+    for (const listener of [...this.#listeners]) {
+      try {
+        listener(structuredClone(event));
+      } catch (error) {
+        console.error("Editor listener failed", event.type, error);
+      }
+    }
   }
 
   clear(): void {

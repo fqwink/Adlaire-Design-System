@@ -49,20 +49,46 @@ import {
   }
 
   function cellText(row: HTMLTableRowElement, index: number): string {
-    const cell = row.children[index];
-    return cell?.textContent?.trim() ?? "";
+    let column = 0;
+    for (const cell of Array.from(row.cells)) {
+      column += cell.colSpan;
+      if (column > index) return cell.textContent?.trim() ?? "";
+    }
+    return "";
   }
 
+  function columnIndex(header: Element) {
+    let index = 0;
+    for (
+      let cell = header.previousElementSibling;
+      cell;
+      cell = cell.previousElementSibling
+    ) {
+      index += cell instanceof HTMLTableCellElement ? cell.colSpan : 1;
+    }
+    return index;
+  }
+  function sortValue(text: string, type: string) {
+    if (type === "number") {
+      return /^[+-]?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/.test(text)
+        ? Number(text.replaceAll(",", ""))
+        : NaN;
+    }
+    if (type === "date") {
+      const time = Date.parse(text);
+      return /^\d{4}-\d\d-\d\d$/.test(text) && Number.isFinite(time) &&
+          new Date(time).toISOString().startsWith(text)
+        ? time
+        : NaN;
+    }
+    return text;
+  }
   function compareRows(index: number, direction: string, type: string) {
     const cache = new Map<HTMLTableRowElement, string | number | null>();
     function key(row: HTMLTableRowElement) {
       if (cache.has(row)) return cache.get(row)!;
       const text = cellText(row, index);
-      const raw = type === "number"
-        ? Number(text.replace(/,/g, ""))
-        : type === "date"
-        ? Date.parse(text)
-        : text;
+      const raw = sortValue(text, type);
       const value = !text || (typeof raw === "number" && !Number.isFinite(raw))
         ? null
         : raw;
@@ -89,7 +115,9 @@ import {
   ) {
     const keys = headers.filter((h) =>
       h === active ||
-      (multi && h.hasAttribute("aria-sort") &&
+      (multi && h.matches("[aria-sort=ascending], [aria-sort=descending]") &&
+        (h.hasAttribute("data-adlaire-sort") ||
+          h.querySelector("[data-adlaire-sort]")) &&
         h.hasAttribute("data-adlaire-sort-order"))
     )
       .sort((a, b) =>
@@ -98,7 +126,7 @@ import {
       )
       .map((h) =>
         compareRows(
-          headers.indexOf(h),
+          columnIndex(h),
           h.getAttribute("aria-sort") === "descending" ? "desc" : "asc",
           h.getAttribute("data-adlaire-sort") ??
             h.querySelector("[data-adlaire-sort]")?.getAttribute(
@@ -141,6 +169,44 @@ import {
   });
 
   document.addEventListener("keydown", (event) => {
+    if (event.defaultPrevented || event.isComposing) return;
+    const origin = eventSourceElement(event);
+    if (
+      origin instanceof HTMLElement &&
+      ["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)
+    ) {
+      const code = origin.hasAttribute("data-adlaire-code-line");
+      const group = origin.closest(
+        code
+          ? ".adlaire-git-code-view"
+          : "[data-adlaire-toc], .adlaire-toc, .legal-toc",
+      );
+      const items = safeScopedQueryAll(
+        group,
+        code
+          ? "[data-adlaire-code-line]"
+          : "[data-adlaire-toc-link], .legal-toc-link",
+      ).filter((el) => !isDisabledInteraction(el));
+      const index = items.indexOf(origin);
+      if (index >= 0) {
+        event.preventDefault();
+        const next = items[
+          event.key === "Home"
+            ? 0
+            : event.key === "End"
+            ? items.length - 1
+            : (items.length + index + (event.key === "ArrowUp" ? -1 : 1)) %
+              items.length
+        ];
+        if (code) {
+          selectCodeLine(next);
+        } else {
+          selectTocLink(next);
+          next.focus();
+        }
+        return;
+      }
+    }
     if (event.key !== "Enter" && event.key !== " ") return;
     const source = eventSourceElement(event);
     if (source && isNativeInteractive(source)) return;
@@ -154,14 +220,29 @@ import {
     trigger.click();
   });
 
+  // Reject ambiguous layouts before changing either row order or the ARIA state.
+  function sortableLayout(table: HTMLTableElement) {
+    if ((table.tHead?.rows.length ?? 0) > 1) return false;
+    for (const row of Array.from(table.rows)) {
+      if (row.closest("table") !== table) continue;
+      if (
+        row.matches(".adlaire-data-grid-detail-row") ||
+        Array.from(row.cells).some((cell) => cell.rowSpan !== 1)
+      ) return false;
+    }
+    return true;
+  }
   function sortTable(header: Element): void {
     const columnHeader = header.closest("th") ?? header;
     const table = columnHeader.closest("table");
     const body = table?.tBodies[0] ?? null;
-    if (!table || !body || !columnHeader.parentElement) return;
+    if (
+      !table || !body || !columnHeader.parentElement ||
+      !sortableLayout(table) || isDisabledInteraction(header)
+    ) return;
 
     const headers = Array.from(columnHeader.parentElement.children);
-    const index = headers.indexOf(columnHeader);
+    const index = columnIndex(columnHeader);
     const direction = columnHeader.getAttribute("aria-sort") === "ascending"
       ? "desc"
       : "asc";
@@ -234,6 +315,7 @@ import {
   }
 
   function initializeSortState(): void {
+    const initialized = new Set<Element>();
     safeDocumentQueryAll("th[aria-sort], [data-adlaire-sort][aria-sort]")
       .forEach((sortTarget) => {
         const columnHeader = sortTarget.closest("th") ?? sortTarget;
@@ -242,8 +324,22 @@ import {
           !(table instanceof HTMLTableElement) || !columnHeader.parentElement
         ) return;
 
+        if (
+          !sortableLayout(table) || initialized.has(columnHeader) ||
+          !columnHeader.matches(
+            "[aria-sort=ascending], [aria-sort=descending]",
+          ) ||
+          (!columnHeader.hasAttribute("data-adlaire-sort") &&
+            !columnHeader.querySelector("[data-adlaire-sort]"))
+        ) return;
+        if (
+          table.getAttribute("data-adlaire-sort-multi") !== "true" &&
+          initialized.has(table)
+        ) return;
+        initialized.add(table);
+        initialized.add(columnHeader);
         const headers = Array.from(columnHeader.parentElement.children);
-        const index = headers.indexOf(columnHeader);
+        const index = columnIndex(columnHeader);
         if (index < 0) return;
         const direction =
           columnHeader.getAttribute("aria-sort") === "descending"
@@ -298,7 +394,7 @@ import {
     if (!status.hasAttribute("role")) status.setAttribute("role", "status");
   }
 
-  function selectCodeLine(line: Element): void {
+  function selectCodeLine(line: Element, focus = true): void {
     const viewer = line.closest(".adlaire-git-code-view");
     if (!viewer) return;
     safeScopedQueryAll(
@@ -313,7 +409,9 @@ import {
     });
     line.classList.add("adlaire-git-line-highlight");
     line.setAttribute("aria-selected", "true");
-    if (line instanceof HTMLElement && document.activeElement !== line) {
+    if (
+      focus && line instanceof HTMLElement && document.activeElement !== line
+    ) {
       line.focus();
     }
   }
@@ -378,7 +476,7 @@ import {
           line.getAttribute("aria-selected") === "true" ||
           line.classList.contains("adlaire-git-line-highlight")
         );
-      if (selected) selectCodeLine(selected);
+      if (selected) selectCodeLine(selected, false);
     });
   }
 

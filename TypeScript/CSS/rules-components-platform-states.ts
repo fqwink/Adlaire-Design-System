@@ -31,6 +31,13 @@ export const COMPONENTS_PLATFORM_STATES_CSS = `.adlaire-loading-state,
   animation: adlaire-spin var(--adlaire-motion-duration-slow) var(--adlaire-motion-ease-standard) infinite;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .adlaire-state-loading::before,
+  .adlaire-loading-state::before {
+    animation: none;
+  }
+}
+
 @keyframes adlaire-spin {
   to {
     transform: rotate(360deg);

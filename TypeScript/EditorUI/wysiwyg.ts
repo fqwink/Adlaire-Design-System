@@ -1,6 +1,5 @@
 /// <reference lib="dom" />
 import {
-  booleanState,
   eventSourceElement,
   isDisabledInteraction,
   isNativeInteractive,
@@ -19,7 +18,9 @@ import {
     return Boolean(
       root &&
         (isDisabledInteraction(root) ||
-          root.getAttribute("aria-readonly") === "true" ||
+          root.matches(
+            ".adlaire-wysiwyg-readonly,.adlaire-wysiwyg-locked,.adlaire-wysiwyg-disabled",
+          ) || root.getAttribute("aria-readonly") === "true" ||
           root.getAttribute("aria-busy") === "true"),
     );
   }
@@ -48,14 +49,13 @@ import {
     bindings: readonly T[],
   ): [Element, T] | null {
     if (!source) return null;
-    for (const binding of bindings) {
-      const trigger = source.closest(binding.selector);
-      if (
-        trigger && !isDisabledInteraction(trigger) &&
-        !isWysiwygDisabled(trigger)
-      ) return [trigger, binding];
-    }
-    return null;
+    const trigger = source.closest(bindings.map((b) => b.selector).join(","));
+    if (
+      !trigger || trigger.matches(".adlaire-wysiwyg") ||
+      isDisabledInteraction(trigger) || isWysiwygDisabled(trigger)
+    ) return null;
+    const binding = bindings.find((b) => trigger.matches(b.selector));
+    return binding ? [trigger, binding] : null;
   }
 
   function editorRoot(element: Element): Element | null {
@@ -115,14 +115,20 @@ import {
 
   document.addEventListener("click", (event) => {
     const target = eventSourceElement(event);
-    handleFirstWysiwygClick(target, wysiwygPrimaryClickBindings);
+    if (target?.closest("input,textarea,select,[contenteditable=true]")) return;
+    if (handleFirstWysiwygClick(target, wysiwygPrimaryClickBindings)) return;
     handleFirstWysiwygClick(target, wysiwygSelectionClickBindings);
   });
 
   document.addEventListener("keydown", (event) => {
+    if (event.defaultPrevented || event.isComposing) return;
     if (closeWysiwygSurface(event)) return;
     const source = eventSourceElement(event);
-    if (source && isWysiwygDisabled(source)) return;
+    if (
+      source &&
+      (isWysiwygDisabled(source) ||
+        source.closest("input,textarea,select,[contenteditable=true]"))
+    ) return;
     if (moveCompositeSelection(event)) return;
     moveWysiwygControlSelection(event);
   });
@@ -169,7 +175,7 @@ import {
     );
     const panels = safeScopedQueryAll(
       root,
-      ".adlaire-wysiwyg-slash-menu, .adlaire-wysiwyg-suggestion-card, .adlaire-wysiwyg-assist-panel",
+      ".adlaire-wysiwyg-mobile-sheet, .adlaire-wysiwyg-slash-menu, .adlaire-wysiwyg-suggestion-card, .adlaire-wysiwyg-assist-panel",
     ).filter((panel) => editorRoot(panel) === root && !panel.hidden);
     const focusedPanel = panels.findLast((panel) => panel.contains(source));
     const toggle = active ?? (!focusedPanel ? toggles.at(-1) : undefined);
@@ -229,7 +235,7 @@ import {
   function selectMenuItem(item: Element): void {
     selectCompositeItem(
       item,
-      ".adlaire-wysiwyg-slash-menu",
+      ".adlaire-wysiwyg-slash-menu, .adlaire-wysiwyg-mobile-sheet",
       "[data-adlaire-wysiwyg-slash-item], .adlaire-wysiwyg-slash-item",
     );
   }
@@ -269,7 +275,7 @@ import {
     if (!(item instanceof HTMLElement)) return false;
 
     const root = item.closest(
-      ".adlaire-wysiwyg-slash-menu, .adlaire-wysiwyg-suggestion-card, .adlaire-wysiwyg-assist-panel",
+      ".adlaire-wysiwyg-mobile-sheet, .adlaire-wysiwyg-slash-menu, .adlaire-wysiwyg-suggestion-card, .adlaire-wysiwyg-assist-panel",
     );
     if (!root) return false;
     const items = safeScopedQueryAll(
@@ -299,7 +305,7 @@ import {
     event.preventDefault();
     selectCompositeItem(
       items[next],
-      ".adlaire-wysiwyg-slash-menu, .adlaire-wysiwyg-suggestion-card, .adlaire-wysiwyg-assist-panel",
+      ".adlaire-wysiwyg-mobile-sheet, .adlaire-wysiwyg-slash-menu, .adlaire-wysiwyg-suggestion-card, .adlaire-wysiwyg-assist-panel",
       "[data-adlaire-wysiwyg-slash-item], [data-adlaire-wysiwyg-suggestion], .adlaire-wysiwyg-slash-item, .adlaire-wysiwyg-suggestion, .adlaire-wysiwyg-assist-suggestion",
     );
     return true;
@@ -311,7 +317,8 @@ import {
       "[data-adlaire-wysiwyg-mode], [data-adlaire-wysiwyg-toolbar-group], [data-adlaire-wysiwyg-select]",
     );
     if (
-      !(item instanceof HTMLElement) || isDisabledInteraction(item) ||
+      !(item instanceof HTMLElement) || item.matches(".adlaire-wysiwyg") ||
+      isDisabledInteraction(item) ||
       isWysiwygDisabled(item)
     ) return false;
     if (event.key === "Enter" || event.key === " ") {
@@ -380,6 +387,9 @@ import {
 
   function initializeWysiwygState(): void {
     safeScopedQueryAll(document, ".adlaire-wysiwyg").forEach((root) => {
+      if (root.matches(".adlaire-wysiwyg-readonly,.adlaire-wysiwyg-locked")) {
+        setBooleanAttribute(root, "aria-readonly", true);
+      }
       const mode = root.getAttribute("data-adlaire-wysiwyg-mode");
       if (mode) setMode(root, mode);
 
@@ -403,7 +413,7 @@ import {
 
   initializeWysiwygState();
   initializeCompositeState(
-    ".adlaire-wysiwyg-slash-menu",
+    ".adlaire-wysiwyg-slash-menu, .adlaire-wysiwyg-mobile-sheet",
     "[data-adlaire-wysiwyg-slash-item], .adlaire-wysiwyg-slash-item",
   );
   initializeCompositeState(

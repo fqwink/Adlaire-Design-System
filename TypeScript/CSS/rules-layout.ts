@@ -211,7 +211,7 @@ export const LAYOUT_RULE_FILE: CssRuleFile = {
 
 .adlaire-split-pane {
   display: grid;
-  grid-template-columns: minmax(180px, 1fr) 8px minmax(180px, 1fr);
+  grid-template-columns: minmax(0, clamp(20%, var(--adlaire-pane-ratio, 50%), 80%)) 8px minmax(0, 1fr);
   min-height: 320px;
 }
 
@@ -224,6 +224,7 @@ export const LAYOUT_RULE_FILE: CssRuleFile = {
 }
 
 .adlaire-pane-resize-handle {
+  touch-action: none;
   min-width: 8px;
   background-color: var(--adlaire-surface-border);
   cursor: col-resize;
@@ -258,6 +259,10 @@ export const LAYOUT_RULE_FILE: CssRuleFile = {
 @media (max-width: 768px) {
   .adlaire-app-shell {
     grid-template-columns: 1fr;
+  }
+
+  .adlaire-app-shell.adlaire-sidebar-collapsed > .adlaire-app-sidebar {
+    display: none;
   }
 
   .adlaire-app-sidebar {

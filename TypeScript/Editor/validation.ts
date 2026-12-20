@@ -1,10 +1,14 @@
 import {
-  asRecord,
-  flattenBlocks,
+  cloneJson,
+  createDefaultBlockRegistry,
+  isRecord,
   isSafeHref,
+  isSafeResource,
+  jsonValue,
   normalizeBlock,
   type ToolRegistry,
 } from "./document.ts";
+import { isValidSelection } from "./selection.ts";
 import { editorError } from "./events.ts";
 import type {
   EditorBlock,
@@ -20,6 +24,7 @@ export function sanitizeDocument(
 ): EditorDocument {
   return {
     ...document,
+    ...(document.meta ? { meta: cloneJson(document.meta) } : {}),
     blocks: document.blocks.map((block) => sanitizeBlock(block, registry)),
   };
 }
@@ -29,170 +34,204 @@ export function sanitizeBlock(
   registry?: ToolRegistry,
 ): EditorBlock {
   const normalized = registry ? normalizeBlock(block, registry) : block;
-  const data = JSON.parse(JSON.stringify(normalized.data ?? {}));
+  const data = cloneJson(normalized.data ?? {});
   sanitizeValue(data);
+  if (normalized.type === "image" && !isSafeResource(data.src)) data.src = "";
+  if (normalized.type === "file" && !isSafeResource(data.href)) data.href = "";
   return {
     ...normalized,
+    ...(normalized.meta ? { meta: cloneJson(normalized.meta) } : {}),
     data,
     ...(normalized.children
       ? {
-        children: normalized.children.map((child) =>
-          sanitizeBlock(child, registry)
-        ),
+        children: normalized.children.map((child) => sanitizeBlock(child)),
       }
       : {}),
   };
 }
 
+type Pending = Promise<EditorError | null>[];
+function result(
+  errors: EditorError[],
+  warnings: EditorError[] = [],
+): EditorValidationResult {
+  return { valid: errors.length === 0, errors, warnings };
+}
+export function inspectStructure(
+  document: EditorDocument,
+  registry?: ToolRegistry,
+): EditorError | undefined {
+  if (!isRecord(document) || !Array.isArray(document.blocks)) {
+    return editorError("document.invalid", "Document needs a blocks array.");
+  }
+  if (typeof document.id !== "string" || !document.id.trim()) {
+    return editorError("document.id.required", "Missing document ID.");
+  }
+  if (
+    typeof document.schemaVersion !== "string" || !document.schemaVersion.trim()
+  ) return editorError("document.schemaVersion.required", "Missing schema.");
+  if (document.meta !== undefined && !isRecord(document.meta)) {
+    return editorError("document.meta.invalid", "Invalid document metadata.");
+  }
+  const ids = new Set<string>();
+  function visit(
+    blocks: EditorBlock[],
+    path: (string | number)[],
+  ): EditorError | undefined {
+    for (const [index, block] of blocks.entries()) {
+      const at = [...path, index];
+      if (
+        !isRecord(block) || typeof block.id !== "string" || !block.id.trim() ||
+        typeof block.type !== "string" || !block.type.trim() ||
+        !isRecord(block.data) ||
+        (block.meta !== undefined &&
+          (!isRecord(block.meta) ||
+            (block.meta.locked !== undefined &&
+              typeof block.meta.locked !== "boolean")))
+      ) {
+        return editorError(
+          "block.invalid",
+          "Invalid block, ID, type or data.",
+          undefined,
+          at,
+        );
+      }
+      if (ids.has(block.id)) {
+        return editorError(
+          "block.id.duplicate",
+          "Duplicate block ID.",
+          block.id,
+          at,
+        );
+      }
+      ids.add(block.id);
+      if (block.children !== undefined) {
+        if (!Array.isArray(block.children) || at.length > 120) {
+          return editorError(
+            "block.children.invalid",
+            "Invalid or too deeply nested children.",
+            block.id,
+            at,
+          );
+        }
+        const error = visit(block.children, [...at, "children"]);
+        if (error) return error;
+        if (
+          block.children.length && registry &&
+          !registry.get(block.type, "block")?.allowsChildren
+        ) {
+          return editorError(
+            "block.children.notAllowed",
+            "Nested blocks not allowed.",
+            block.id,
+            at,
+          );
+        }
+      }
+    }
+  }
+  return visit(document.blocks, ["blocks"]);
+}
+
+export function inspectDocument(
+  document: EditorDocument,
+  registry?: ToolRegistry,
+  selection?: EditorSelection | null,
+) {
+  const errors: EditorError[] = [],
+    warnings: EditorError[] = [],
+    pending: Pending = [];
+  registry ??= createDefaultBlockRegistry();
+  const issue = inspectStructure(document, registry);
+  if (issue) errors.push(issue);
+  else if (!jsonValue(document)) {
+    errors.push(
+      editorError("document.invalid", "Expected finite JSON values."),
+    );
+  } else {
+    const visit = (blocks: EditorBlock[]) => {
+      for (const block of blocks) {
+        if (block.type === "unsupported") {
+          warnings.push(
+            editorError(
+              "block.unsupported",
+              "Unsupported block is preserved.",
+              block.id,
+            ),
+          );
+        }
+        const validate = registry?.get(block.type, "block")?.validate;
+        if (validate) {
+          const error = editorError(
+            "block.data.invalid",
+            "Block data is invalid.",
+            block.id,
+          );
+          try {
+            const valid = validate(cloneJson(block.data));
+            if (typeof valid === "boolean") {
+              if (!valid) errors.push(error);
+            } else {
+              pending.push(
+                Promise.resolve(valid).then(
+                  (ok) => ok === true ? null : error,
+                  () => error,
+                ),
+              );
+            }
+          } catch {
+            errors.push(error);
+          }
+        }
+        if (block.children) visit(block.children);
+      }
+    };
+    visit(document.blocks);
+    if (selection !== undefined && !isValidSelection(document, selection)) {
+      errors.push(editorError("selection.invalid", "Invalid selection."));
+    }
+  }
+  const resolved = result(errors, warnings);
+  const current = pending.length
+    ? result([
+      ...errors,
+      editorError("validation.pending", "Validation is pending."),
+    ], warnings)
+    : resolved;
+  const ready = pending.length
+    ? Promise.all(pending).then((values) =>
+      result(
+        [...errors, ...values.filter((v): v is EditorError => v !== null)],
+        warnings,
+      )
+    )
+    : undefined;
+  return { current, ready };
+}
 export function validateDocument(
   document: EditorDocument,
   registry?: ToolRegistry,
   selection?: EditorSelection | null,
 ): EditorValidationResult {
-  const errors: EditorError[] = [];
-  const warnings: EditorError[] = [];
-  if (!document || typeof document !== "object") {
-    return {
-      valid: false,
-      errors: [editorError("document.invalid", "Document must be an object.")],
-      warnings: [],
-    };
-  }
-  if (!Array.isArray(document.blocks)) {
-    return {
-      valid: false,
-      errors: [
-        editorError(
-          "document.blocks.invalid",
-          "Document blocks must be an array.",
-        ),
-      ],
-      warnings: [],
-    };
-  }
-  if (typeof document.id !== "string" || document.id.length === 0) {
-    errors.push(
-      editorError("document.id.required", "Document id is required."),
-    );
-  }
-  if (
-    typeof document.schemaVersion !== "string" ||
-    document.schemaVersion.length === 0
-  ) {
-    errors.push(
-      editorError(
-        "document.schemaVersion.required",
-        "Document schemaVersion is required.",
-      ),
-    );
-  }
-  const ids = new Set<string>();
-  for (const block of flattenBlocks(document)) {
-    if (ids.has(block.id)) {
-      errors.push(
-        editorError(
-          "block.id.duplicate",
-          `Duplicate block id '${block.id}'.`,
-          block.id,
-        ),
-      );
-    }
-    ids.add(block.id);
-    const result = validateBlock(block, registry);
-    errors.push(...result.errors);
-    warnings.push(...result.warnings);
-  }
-  if (selection) {
-    if (!ids.has(selection.anchor.blockId)) {
-      errors.push(
-        editorError(
-          "selection.anchor.invalid",
-          "Selection anchor references a missing block.",
-          selection.anchor.blockId,
-        ),
-      );
-    }
-    if (!ids.has(selection.focus.blockId)) {
-      errors.push(
-        editorError(
-          "selection.focus.invalid",
-          "Selection focus references a missing block.",
-          selection.focus.blockId,
-        ),
-      );
-    }
-  }
-  return { valid: errors.length === 0, errors, warnings };
+  return inspectDocument(document, registry, selection).current;
 }
-
 export async function validateDocumentAsync(
   document: EditorDocument,
   registry?: ToolRegistry,
   selection?: EditorSelection | null,
 ): Promise<EditorValidationResult> {
-  const base = validateDocument(document, registry, selection);
-  const errors = [...base.errors];
-  const warnings = [...base.warnings];
-  for (
-    const block of Array.isArray(document?.blocks)
-      ? flattenBlocks(document)
-      : []
-  ) {
-    const tool = registry?.get(block.type);
-    const valid = tool?.validate ? await tool.validate(block.data) : true;
-    if (valid === false) {
-      errors.push(
-        editorError(
-          "block.data.invalid",
-          `Block '${block.id}' failed async validation.`,
-          block.id,
-        ),
-      );
-    }
-  }
-  return { valid: errors.length === 0, errors, warnings };
+  const { current, ready } = inspectDocument(document, registry, selection);
+  return ready ? await ready : current;
 }
-
 export function validateBlock(
   block: EditorBlock,
   registry?: ToolRegistry,
 ): EditorValidationResult {
-  const errors: EditorError[] = [];
-  const warnings: EditorError[] = [];
-  if (!block || typeof block !== "object") {
-    return {
-      valid: false,
-      errors: [editorError("block.invalid", "Block must be an object.")],
-      warnings: [],
-    };
-  }
-  if (!block.id) {
-    errors.push(editorError("block.id.required", "Block id is required."));
-  }
-  if (!block.type) {
-    errors.push(
-      editorError("block.type.required", "Block type is required.", block.id),
-    );
-  }
-  if (block.type === "unsupported") {
-    warnings.push(
-      editorError(
-        "block.unsupported",
-        "Unsupported block is preserved.",
-        block.id,
-      ),
-    );
-  }
-  const tool = registry?.get(block.type);
-  if (tool?.validate) {
-    const valid = tool.validate(asRecord(block.data));
-    if (typeof valid === "boolean" && !valid) {
-      errors.push(
-        editorError("block.data.invalid", "Block data is invalid.", block.id),
-      );
-    }
-  }
-  return { valid: errors.length === 0, errors, warnings };
+  return validateDocument({
+    id: "validation",
+    schemaVersion: "1.0.0",
+    blocks: [block],
+  }, registry);
 }
 
 function sanitizeValue(value: unknown): void {
@@ -207,7 +246,7 @@ function sanitizeValue(value: unknown): void {
       if (!mark || typeof mark !== "object") return false;
       const candidate = mark as Record<string, unknown>;
       return !(candidate.type === "link" &&
-        typeof candidate.href === "string" && !isSafeHref(candidate.href));
+        (typeof candidate.href !== "string" || !isSafeHref(candidate.href)));
     });
     if (marks.length > 0) {
       record.marks = marks;

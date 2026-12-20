@@ -10,6 +10,7 @@ import {
 } from "../UI/component-contracts.ts";
 import {
   UI_INTERACTION_CONTRACTS,
+  UI_SUPPORT_ATTRIBUTES,
   uiInteractionAuditRecords,
   uiInteractionGeneratedTargets,
   uiInteractionHooks,
@@ -62,7 +63,7 @@ Deno.test("interaction contract metadata keeps hooks and generated targets stabl
   const auditRecords = uiInteractionAuditRecords();
 
   assert(
-    UI_INTERACTION_CONTRACTS.length >= 103,
+    UI_INTERACTION_CONTRACTS.length >= 111,
     "interaction contract count must stay at or above the manifest minimum",
   );
   assertEquals(
@@ -182,4 +183,41 @@ Deno.test("content keyboard activation delegates once and respects disabled and 
       );
     }
   });
+});
+
+Deno.test("each runtime attribute has an explicit interaction or supporting role", () => {
+  const files = new Set(UI_INTERACTION_CONTRACTS.map((c) => c.source));
+  files.add("TypeScript/UI/dom.ts");
+  const attrs = new Set<string>();
+  for (const path of files) {
+    const source = Deno.readTextFileSync(path);
+    for (const attribute of source.match(/data-adlaire-[a-z0-9-]+/g) ?? []) {
+      attrs.add(attribute);
+    }
+  }
+  for (const contract of UI_INTERACTION_CONTRACTS) {
+    assert(
+      contract.fallbackPolicy && contract.stateScope,
+      "missing interaction scope " + contract.hook,
+    );
+    if (contract.stateScope === "target") {
+      assert(contract.stateTarget, "missing write target " + contract.hook);
+    }
+    if (contract.hook.startsWith("data-adlaire-")) {
+      assert(attrs.delete(contract.hook), "unbound " + contract.hook);
+    }
+  }
+  assertEquals(
+    [...attrs].sort(),
+    UI_SUPPORT_ATTRIBUTES,
+    "unclassified or obsolete attribute",
+  );
+  const sort = uiInteractionAuditRecords().find((c) =>
+    c.hook === "data-adlaire-sort"
+  );
+  assertEquals(
+    [sort?.stateTarget, sort?.stateAttribute],
+    ["th", "aria-sort"],
+    "sort writes to header",
+  );
 });

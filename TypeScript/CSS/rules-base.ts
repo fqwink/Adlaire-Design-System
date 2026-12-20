@@ -9,6 +9,11 @@ export const BASE_RULE_FILE: CssRuleFile = {
   box-sizing: border-box;
 }
 
+/* Component display rules must respect HTML visibility. */
+:root [hidden][hidden]:not([hidden="until-found"]) {
+  display: none;
+}
+
 html {
   scroll-behavior: smooth;
   -webkit-font-smoothing: antialiased;
@@ -22,7 +27,7 @@ html {
 }
 
 @media (forced-colors: active) {
-  :focus-visible:focus {
+  :root :focus-visible:focus:not([disabled]) {
     outline: 2px solid Highlight;
     outline-offset: 2px;
   }

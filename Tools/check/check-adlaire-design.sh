@@ -11,6 +11,8 @@ case "${1:-}" in
     ;;
   "--release-check")
     RUN_RELEASE_CHECK=1
+    RELEASE_SHA=$(git -C "$ROOT" rev-parse HEAD)
+    echo "[Release readiness] checking $RELEASE_SHA"
     ;;
   *)
     echo "usage: sh Tools/check/check-adlaire-design.sh [--release-check]" >&2
@@ -433,7 +435,13 @@ DENO_DOCKER_REFERENCE=$(cat "$TMP_DIR/dockerReference")
 DENO_REQUIRED_FAILURE_MESSAGE=$(cat "$TMP_DIR/requiredFailureMessage")
 DENO_BUG_FIX_ZERO_PRINCIPLE=$(cat "$TMP_DIR/bugFixZeroPrinciple")
 
+if git -C "$ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  git -C "$ROOT" ls-files -- Work/ >"$TMP_DIR/tracked-work"
+  [ ! -s "$TMP_DIR/tracked-work" ] || fail "Ignored local artifact policy" "Work/ must contain only local, untracked files."
+fi
+
 find "$ROOT" -mindepth 1 -maxdepth 1 \
+  ! \( -name 'Work' -type d \) \
   ! -name '.git' \
   ! -name '.gitignore' \
   ! -name '.DS_Store' \
@@ -1591,8 +1599,11 @@ for js_hook in \
   'data-adlaire-high-contrast-toggle' \
   'data-adlaire-token-override-toggle' \
   'data-adlaire-toast-dismiss' \
-  'adlaire-dialog.is-open' \
-  'adlaire-bottom-sheet.is-open' \
+  'adlaire-dialog' \
+  'adlaire-bottom-sheet' \
+  'adlaire-confirm-dialog' \
+  'adlaire-notice-dialog' \
+  '.is-open:not([hidden]):not([aria-modal=false])' \
   'adlaire-popover.is-open'; do
   require_text "TypeScript/UI/components.ts" "$js_hook" "Interaction readiness"
   require_text "UI/components.js" "$js_hook" "Interaction readiness"
@@ -1732,7 +1743,7 @@ fi
 forms_ts_hooks="$TMP_DIR/forms-ts-hooks.txt"
 forms_js_hooks="$TMP_DIR/forms-js-hooks.txt"
 forms_hook_diff="$TMP_DIR/forms-hook-diff.txt"
-grep -h -E -o 'data-adlaire-[A-Za-z0-9-]+' "$ROOT/TypeScript/UI/forms.ts" "$ROOT/TypeScript/UI/dom.ts" | sort -u > "$forms_ts_hooks"
+grep -h -E -o 'data-adlaire-[A-Za-z0-9-]+' "$ROOT/TypeScript/UI/forms.ts" | sort -u > "$forms_ts_hooks"
 grep -E -o 'data-adlaire-[A-Za-z0-9-]+' "$ROOT/UI/forms.js" | sort -u > "$forms_js_hooks"
 if ! cmp -s "$forms_ts_hooks" "$forms_js_hooks"; then
   comm -3 "$forms_ts_hooks" "$forms_js_hooks" > "$forms_hook_diff"
@@ -1818,7 +1829,7 @@ fi
 wysiwyg_ts_hooks="$TMP_DIR/wysiwyg-ts-hooks.txt"
 wysiwyg_js_hooks="$TMP_DIR/wysiwyg-js-hooks.txt"
 wysiwyg_hook_diff="$TMP_DIR/wysiwyg-hook-diff.txt"
-grep -h -E -o 'data-adlaire-[A-Za-z0-9-]+' "$ROOT/TypeScript/EditorUI/wysiwyg.ts" "$ROOT/TypeScript/UI/dom.ts" | sort -u > "$wysiwyg_ts_hooks"
+grep -h -E -o 'data-adlaire-[A-Za-z0-9-]+' "$ROOT/TypeScript/EditorUI/wysiwyg.ts" | sort -u > "$wysiwyg_ts_hooks"
 grep -E -o 'data-adlaire-[A-Za-z0-9-]+' "$ROOT/EditorUI/wysiwyg.js" | sort -u > "$wysiwyg_js_hooks"
 if ! cmp -s "$wysiwyg_ts_hooks" "$wysiwyg_js_hooks"; then
   comm -3 "$wysiwyg_ts_hooks" "$wysiwyg_js_hooks" > "$wysiwyg_hook_diff"
@@ -3277,7 +3288,26 @@ end
 def contract_array(body, field)
   match = body.match(/^\s*#{Regexp.escape(field)}: \[(.*?)\],/m)
   abort("[UI component contract metadata] contract missing #{field}") unless match
-  match[1].scan(/"((?:\\.|[^"\\])*)"/).flatten.map { |value| decode_contract_string_literal(value) }
+  match[1].scan(/"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)'/).map { |double, single| decode_contract_string_literal(double || single) }
+end
+
+def sample_section_classes(html)
+  sections = {}
+  stack = []
+  html.gsub(/<!--.*?-->/m, "").scan(/<\/?[a-zA-Z][^>]*>/).each do |tag|
+    if tag.match?(%r{\A</section\b})
+      stack.pop
+      next
+    end
+    if tag.match?(/\A<section\b/)
+      label = tag[/\saria-labelledby=["']([^"']+)["']/, 1]
+      stack << label
+      sections[label] ||= [] if label
+    end
+    classes = tag[/\sclass=["']([^"']+)["']/, 1]
+    stack.compact.each { |label| sections[label].concat(classes.split) } if classes
+  end
+  sections
 end
 
 allowed_responsive_modes = %w[desktop tablet mobile reduced-motion print touch]
@@ -3316,6 +3346,11 @@ contracts.each { |contract| contract_counts[contract.fetch(:id)] += 1 }
 duplicate_contract_ids = contract_counts.select { |_id, count| count > 1 }.keys
 abort("[UI component contract metadata] duplicate contract ids: #{duplicate_contract_ids.join(", ")}") unless duplicate_contract_ids.empty?
 
+additional = contract_coverage.fetch("additionalSampleSections")
+unknown = additional.keys - contract_counts.keys
+abort("[UI component contract metadata] extra section mapping: #{unknown.join(", ")}") unless unknown.empty?
+section_cache = {}
+css_cache = {}
 contracts.each do |contract|
   id = contract.fetch(:id)
   abort("[UI component contract metadata] Component_Contract_Matrix missing #{id}") unless matrix.include?(id)
@@ -3337,31 +3372,48 @@ contracts.each do |contract|
   behavior_outputs = contract.fetch(:generated_behavior).map do |path|
     [path, read_contract_file(root, path, "#{id} generated behavior")]
   end
-  contract_texts = [sample] + css_outputs.map { |_path, text| text } + behavior_sources.map { |_path, text| text } + behavior_outputs.map { |_path, text| text }
+  sample = sample.gsub(/<!--.*?-->/m, "")
 
   missing_catalog = contract.fetch(:required_classes).reject { |klass| catalog.include?("`#{klass}`") }
   abort("[UI component contract metadata] #{id} catalog missing classes: #{missing_catalog.join(", ")}") unless missing_catalog.empty?
 
-  missing_css = contract.fetch(:required_classes).reject do |klass|
-    css_outputs.any? { |_path, text| text.include?(klass) }
+  css_classes = css_outputs.flat_map do |path, text|
+    css_cache[path] ||= text.gsub(%r{/\*.*?\*/}m, "").scan(/\.adlaire-[\w-]+/).uniq
   end
+  missing_css = contract.fetch(:required_classes) - css_classes
   abort("[UI component contract metadata] #{id} generated CSS missing classes: #{missing_css.join(", ")}") unless missing_css.empty?
 
-  missing_sample = contract.fetch(:required_classes).reject { |klass| sample.include?(klass.delete_prefix(".")) }
-  abort("[UI component contract metadata] #{id} sample missing classes: #{missing_sample.join(", ")}") unless missing_sample.empty?
-
-  sample_section = contract.fetch(:sample_section)
-  abort("[UI component contract metadata] #{id} sampleSection must not be empty.") if sample_section.empty?
-  abort("[UI component contract metadata] #{id} sample missing section id: #{sample_section}") unless sample.include?(%Q(id="#{sample_section}"))
+  sections = section_cache[contract.fetch(:sample)] ||= sample_section_classes(sample)
+  labels = [contract.fetch(:sample_section)] + additional.fetch(id, [])
+  abort("[UI component contract metadata] #{id} duplicate sample sections") unless labels.uniq == labels
+  if labels.length > 1
+    row = "| `#{id}` | `#{labels.first}` | " + labels.drop(1).map { |label| "`#{label}`" }.join("、") + " |"
+    abort("[UI component contract metadata] #{id} section mapping differs in matrix") unless matrix.lines.count { |line| line.chomp == row } == 1
+  end
+  required = contract.fetch(:required_classes).map { |klass| klass.delete_prefix(".") }
+  covered = labels.flat_map do |label|
+    classes = sections.fetch(label, [])
+    abort("[UI component contract metadata] #{id} missing or unrelated section: #{label}") if (classes & required).empty?
+    classes
+  end
+  missing_sample = required - covered
+  abort("[UI component contract metadata] #{id} missing from #{labels.join(", ")}: #{missing_sample.join(", ")}") unless missing_sample.empty?
 
   aria_requirements = contract.fetch(:aria_requirements)
   abort("[UI component contract metadata] #{id} must define aria requirements.") if aria_requirements.empty?
-  missing_aria = aria_requirements.reject { |snippet| sample.include?(snippet) }
+  missing_aria = aria_requirements.reject { |snippet| sample.match?(/\s#{Regexp.escape(snippet)}(?=[\s>])/) }
   abort("[UI component contract metadata] #{id} sample missing aria requirements: #{missing_aria.join(", ")}") unless missing_aria.empty?
 
   state_attributes = contract.fetch(:state_attributes)
   abort("[UI component contract metadata] #{id} must define state attributes.") if state_attributes.empty?
-  missing_state = state_attributes.reject { |snippet| contract_texts.any? { |text| text.include?(snippet) } }
+  missing_state = state_attributes.reject do |snippet|
+    token = /(?<![\w-])#{Regexp.escape(snippet)}(?![\w-])/
+    if snippet.start_with?("data-adlaire-") || snippet == "aria-sort"
+      behavior_outputs.any? { |_path, text| text.match?(token) }
+    else
+      sample.match?(token)
+    end
+  end
   abort("[UI component contract metadata] #{id} missing state attributes: #{missing_state.join(", ")}") unless missing_state.empty?
 
   required_icons = contract.fetch(:required_icons)
@@ -3375,11 +3427,10 @@ contracts.each do |contract|
   abort("[UI component contract metadata] #{id} must define responsive modes.") if responsive_modes.empty?
   invalid_modes = responsive_modes - allowed_responsive_modes
   abort("[UI component contract metadata] #{id} uses invalid responsive modes: #{invalid_modes.join(", ")}") unless invalid_modes.empty?
-  if (responsive_modes & %w[tablet mobile]).any?
-    abort("[UI component contract metadata] #{id} responsive CSS missing @media coverage.") unless css_outputs.any? { |_path, text| text.include?("@media") }
-  end
+  # Layout at the declared breakpoints is checked on the sample DOM by
+  # browser.ts. Fluid rules need no media query in their own CSS file.
   if responsive_modes.include?("reduced-motion")
-    abort("[UI component contract metadata] #{id} responsive CSS missing reduced-motion coverage.") unless css_outputs.any? { |_path, text| text.include?("prefers-reduced-motion") }
+    abort("[UI component contract metadata] #{id} responsive CSS missing reduced-motion coverage.") unless css_outputs.any? { |_path, text| text.gsub(%r{/\*.*?\*/}m, "").include?("prefers-reduced-motion") }
   end
 
   hooks = contract.fetch(:hooks)
@@ -3389,16 +3440,16 @@ contracts.each do |contract|
   abort("[UI component contract metadata] #{id} defines hooks without generated behavior.") if behavior_outputs.empty?
 
   missing_source_hooks = hooks.reject do |hook|
-    behavior_sources.any? { |_path, text| text.include?(hook) }
+    behavior_sources.any? { |_path, text| text.match?(/(?<![\w-])#{Regexp.escape(hook)}(?![\w-])/) }
   end
   abort("[UI component contract metadata] #{id} behavior source missing hooks: #{missing_source_hooks.join(", ")}") unless missing_source_hooks.empty?
 
   missing_output_hooks = hooks.reject do |hook|
-    behavior_outputs.any? { |_path, text| text.include?(hook) }
+    behavior_outputs.any? { |_path, text| text.match?(/(?<![\w-])#{Regexp.escape(hook)}(?![\w-])/) }
   end
   abort("[UI component contract metadata] #{id} generated behavior missing hooks: #{missing_output_hooks.join(", ")}") unless missing_output_hooks.empty?
 
-  missing_sample_hooks = hooks.reject { |hook| sample.include?(hook) }
+  missing_sample_hooks = hooks.reject { |hook| sample.gsub(/<!--.*?-->/m, "").match?(/\s#{Regexp.escape(hook)}(?=[\s=>])/) }
   abort("[UI component contract metadata] #{id} sample missing hooks: #{missing_sample_hooks.join(", ")}") unless missing_sample_hooks.empty?
 end
 RUBY
@@ -3495,9 +3546,9 @@ contract_blocks.each do |block|
   abort("[UI interaction contract metadata] source missing hook #{hook}: #{source_path}") unless contains_exact_token?(source_text, hook)
   abort("[UI interaction contract metadata] generated output missing hook #{hook}: #{generated_path}") unless contains_exact_token?(generated_text, hook)
   if sample_required == "true"
-    abort("[UI interaction contract metadata] sample missing required hook #{hook}") unless contains_exact_token?(sample, hook)
+    abort("[UI interaction contract metadata] sample missing required hook #{hook}") unless sample.gsub(/<!--.*?-->/m, "").match?(/\s#{Regexp.escape(hook)}(?=[\s=>])/)
   end
-  if state_attribute && ![source_text, generated_text, sample].any? { |text| contains_exact_token?(text, state_attribute) }
+  if state_attribute && !contains_exact_token?(generated_text, state_attribute)
     abort("[UI interaction contract metadata] #{hook} missing state attribute #{state_attribute}")
   end
   hooks << hook
@@ -3638,9 +3689,9 @@ RUBY
 ROOT="$ROOT" ruby <<'RUBY'
 root = ENV.fetch("ROOT")
 sample_path = File.join(root, "Samples/design/index.html")
-html = File.read(sample_path)
+html = File.read(sample_path).gsub(/<!--.*?-->/m, "")
 
-ids = html.scan(/\bid="([^"]+)"/).flatten
+ids = html.scan(/\sid=["']([^"']+)["']/).flatten
 id_counts = Hash.new(0)
 ids.each { |id| id_counts[id] += 1 }
 duplicate_ids = id_counts.select { |_id, count| count > 1 }.keys
@@ -3652,32 +3703,46 @@ links = html.scan(/\shref=["']#([^"']+)["']/).flatten
 missing_links = links.uniq - ids
 abort("[Sample navigation] missing anchors: #{missing_links.join(", ")}") unless missing_links.empty?
 %w[aria-controls aria-labelledby aria-describedby aria-owns aria-activedescendant].each do |attribute|
-  missing = html.scan(/\b#{attribute}="([^"]+)"/).flatten.flat_map { |value| value.split(/\s+/) }.reject { |id| id_lookup[id] }.uniq
+  missing = html.scan(/\s#{attribute}=["']([^"']+)["']/).flatten.flat_map { |value| value.split(/\s+/) }.reject { |id| id_lookup[id] }.uniq
   abort("[Sample accessibility contract] Samples/design/index.html #{attribute} missing referenced ids: #{missing.join(", ")}") unless missing.empty?
 end
 
-tab_controls = html.scan(/<[^>]+\brole="tab"[^>]*>/m)
-tab_panels = html.scan(/<[^>]+\brole="tabpanel"[^>]*>/m)
+tab_controls = html.scan(/<[^>]+\srole=["']tab["'][^>]*>/m)
+tab_panels = html.scan(/<[^>]+\srole=["']tabpanel["'][^>]*>/m)
 abort("[Sample accessibility contract] Samples/design/index.html must keep role=tab controls.") if tab_controls.empty?
 abort("[Sample accessibility contract] Samples/design/index.html must keep role=tabpanel panels.") if tab_panels.empty?
 
-tab_panel_ids = tab_panels.map { |tag| tag[/\bid="([^"]+)"/, 1] }.compact
-tab_ids = tab_controls.map { |tag| tag[/\bid="([^"]+)"/, 1] }.compact
+def tab_attributes(tag)
+  tag.scan(/\s([\w-]+)=["']([^"']+)["']/).to_h
+end
+
+panels = {}
+tab_panels.each do |tag|
+  panel = tab_attributes(tag)
+  panel["hidden"] = tag.match?(/\shidden(?=[\s=>])/i)
+  id = panel["id"]
+  abort("[Sample accessibility contract] role=tabpanel missing id: #{tag}") unless id
+  panels[id] = panel
+end
 tab_controls.each do |tag|
-  id = tag[/\bid="([^"]+)"/, 1]
-  controls = tag[/\baria-controls="([^"]+)"/, 1]
-  selected = tag[/\baria-selected="([^"]+)"/, 1]
+  tab = tab_attributes(tag)
+  id, controls, selected = tab.values_at("id", "aria-controls", "aria-selected")
   abort("[Sample accessibility contract] role=tab missing id: #{tag}") unless id
   abort("[Sample accessibility contract] role=tab #{id} missing aria-controls.") unless controls
-  abort("[Sample accessibility contract] role=tab #{id} controls unknown panel: #{controls}") unless tab_panel_ids.include?(controls)
+  panel = panels.delete(controls)
+  abort("[Sample accessibility contract] #{id} controls unknown or shared panel: #{controls}") unless panel
+  abort("[Sample accessibility contract] #{controls} must refer back to #{id}") unless panel["aria-labelledby"] == id
+  abort("[Sample accessibility contract] #{id} and #{controls} belong to different groups") unless tab["data-adlaire-group"] == panel["data-adlaire-group"]
+  target = tab["data-adlaire-tab"] || tab["data-adlaire-workspace-tab"]
+  abort("[Sample accessibility contract] #{id} action does not target #{controls}") unless target == "##{controls}"
   abort("[Sample accessibility contract] role=tab #{id} missing aria-selected.") unless %w[true false].include?(selected)
+  abort("[Sample accessibility contract] #{controls} visibility disagrees with #{id}") unless panel["hidden"] == (selected == "false")
 end
-tab_panels.each do |tag|
-  id = tag[/\bid="([^"]+)"/, 1]
-  labelled_by = tag[/\baria-labelledby="([^"]+)"/, 1]
-  abort("[Sample accessibility contract] role=tabpanel missing id: #{tag}") unless id
-  abort("[Sample accessibility contract] role=tabpanel #{id} missing aria-labelledby.") unless labelled_by
-  abort("[Sample accessibility contract] role=tabpanel #{id} labelled by unknown tab: #{labelled_by}") unless tab_ids.include?(labelled_by)
+abort("[Sample accessibility contract] unpaired panels: #{panels.keys.join(", ")}") unless panels.empty?
+html.scan(/<([\w-]+)\b[^>]*\srole=["']tablist["'][^>]*>(.*?)<\/\1>/m).each do |_, list|
+  tabs = list.scan(/<[^>]+\srole=["']tab["'][^>]*>/m)
+  selected = tabs.count { |tab| tab_attributes(tab)["aria-selected"] == "true" }
+  abort("[Sample accessibility contract] each tablist must have one selected tab") unless selected == 1
 end
 RUBY
 
@@ -3836,43 +3901,41 @@ boundary_docs.each do |doc|
   abort("[Source/output/sample boundary contract] #{doc} missing contract term") unless text.include?("Source/output/sample boundary contract")
 end
 
-def source_css_parts(root, source)
-  source_text = File.read(File.join(root, source))
-  direct = source_text.match(/css:\s*`(.*?)`\s*,?\s*\}\s*as const;/m)
-  return [decode_ts_template_css(direct[1])] if direct
-  source_text.scan(/export const [A-Z0-9_]+(?:\s*:[^=]+)?\s*=\s*`(.*?)`;/m).flatten.map { |part| decode_ts_template_css(part) }
-end
-
-def decode_ts_template_css(part)
-  part.gsub(/\\\\/, "\\")
-end
-
-target_entries.each do |output, kind, _first_line, modules, _migrated|
-  next if kind == "token"
-
-  sources = modules.map { |source| "TypeScript/CSS/#{source}" }
-  css_parts = sources.reject { |source| source == "TypeScript/CSS/rules.ts" }.flat_map { |source| source_css_parts(root, source) }
-  abort("[Generated CSS source] missing css template fragments for #{output}: #{sources.join(", ")}") if css_parts.empty?
-
-  generated = File.read(File.join(root, output))
-  abort("[Generated CSS] differs from manifest sourceModules: #{sources.join(", ")} -> #{output}") unless css_parts.join == generated
-end
-
+# The Docker Deno CSS contract test compares compiled bytes and the independent
+# manifest order of leaf modules. Keep filesystem and token checks here.
 defined_vars = {}
-duplicate_vars = []
+token_locations = {}
 Dir.glob(File.join(root, "Tokens", "*.css")).each do |file|
-  File.read(file).scan(/(--adlaire-[a-z0-9-]+)\s*:/).flatten.each do |name|
-    duplicate_vars << name if defined_vars[name] && defined_vars[name] != file
-    defined_vars[name] = file
+  # The same token may be overridden inside a different media query.
+  scope = []
+  css = File.read(file).gsub(%r{/\*.*?\*/}m) { |comment| "\n" * comment.count("\n") }
+  css.each_line.with_index(1) do |line, number|
+    line.scan(/([^{};]+)\{|(\})|(--adlaire-[a-z0-9-]+)\s*:/).each do |selector, close, name|
+      if selector
+        scope << selector.strip
+      elsif close
+        scope.pop
+      else
+        key = [scope.dup, name]
+        location = "#{File.basename(file)}:#{number}"
+        first = token_locations[key]
+        if first || (defined_vars[name] && defined_vars[name] != file)
+          abort("[Token inventory] duplicate CSS token #{name} in #{scope.join(" ")} at #{location}, first defined at #{first || defined_vars[name]}")
+        end
+        token_locations[key] = location
+        defined_vars[name] = file
+      end
+    end
   end
 end
-abort("[Token inventory] duplicate CSS token definitions: #{duplicate_vars.uniq.sort.join(", ")}") unless duplicate_vars.empty?
 allowed_component_vars = {
   "--adlaire-progress-value" => true,
   "--adlaire-range-value" => true,
   "--adlaire-upload-progress" => true,
   "--adlaire-token-swatch-color" => true,
   "--adlaire-preview-compare-position" => true,
+  "--adlaire-panel-size" => true,
+  "--adlaire-pane-ratio" => true,
 }
 used_vars = Dir.glob(File.join(root, "{Tokens,UI,EditorUI,Samples/design}", "**", "*.css")).each_with_object({}) do |file, vars|
   File.read(file).scan(/var\((--adlaire-[a-z0-9-]+)/).flatten.each { |name| vars[name] = true }
@@ -3905,25 +3968,90 @@ require "json"
 
 root = ENV.fetch("ROOT")
 manifest = JSON.parse(File.read(File.join(root, ENV.fetch("CONTRACT_MANIFEST"))))
-required_terms = manifest.fetch("documentationGovernance").fetch("requiredTerms")
-governance_docs = ["README.md", "Samples/README.md", "Brand/README.md"] + Dir.chdir(root) { Dir.glob("Docs/*").sort }
-document_text = governance_docs.map do |path|
-  File.read(File.join(root, path))
-end.join("\n")
-missing_terms = required_terms.reject { |term| document_text.include?(term) }
-abort("[Documentation governance] documentation missing required governance terms: #{missing_terms.join(", ")}") unless missing_terms.empty?
+governance = manifest.fetch("documentationGovernance")
+terms = governance.fetch("requiredTerms")
+owners = governance.fetch("termOwners")
+unknown = owners.keys - terms
+abort("[Documentation governance] unknown terms: #{unknown.join(", ")}") unless unknown.empty?
+docs = {}
+paths = ["README.md", "Samples/README.md", "Brand/README.md"] + manifest.fetch("repositoryInventory").fetch("documents")
+paths.each do |path|
+  docs[path] = File.read(File.join(root, path), encoding: "UTF-8")
+end
+count = manifest.fetch("assetInventory").fetch("iconCount").to_s
+%w[Docs/Master_Spec Docs/Document_Index Samples/README.md].each do |path|
+  totals = docs.fetch(path).scan(/official ([\d,]+) SVG icons/i).flatten.map { |n| n.delete(",") }.uniq
+  abort("[Icon inventory] #{path} incorrect official SVG count") unless totals == [count]
+end
+sample = File.read(File.join(root, "Samples/design/index.html")).gsub(/<!--.*?-->/m, "")
+classes = sample.scan(/\sclass=["']([^"']+)["']/).flatten.flat_map(&:split).uniq
+%w[Generic_Component Admin_UI WYSIWYG_Editor_UI].each do |family|
+  path = "Docs/#{family}_Catalog"
+  catalog = docs.fetch(path)
+  required = catalog.scan(/^- `\.(adlaire-[\w-]+)`$/).flatten
+  if required.empty? || required.uniq != required
+    abort("[Catalog coverage] #{path} empty or duplicate required classes")
+  end
+  coverage = catalog[/^## サンプルの掲載範囲\n(.*?)(?=^## |\z)/m, 1]
+  abort("[Catalog coverage] #{path} missing sample coverage") unless coverage
+  exceptions = coverage.scan(/`\.(adlaire-[\w-]+)`/).flatten
+  absent = required - classes
+  unless absent.sort == exceptions.sort
+    abort("[Catalog coverage] #{path} missing explanations: #{absent - exceptions}, stale entries: #{exceptions - absent}")
+  end
+end
+terms.each do |term|
+  paths_for_term = owners.fetch(term, ["Docs/Master_Spec"])
+  unless paths_for_term.is_a?(Array) && !paths_for_term.empty? && paths_for_term.uniq == paths_for_term
+    abort("[Documentation governance] invalid owners for #{term}")
+  end
+  paths_for_term.each do |path|
+    abort("[Documentation governance] #{path} missing #{term}") unless docs[path]&.include?(term)
+  end
+end
+
+# Compare local destinations rather than translated labels.
+links = {}
+docs.each do |path, text|
+  links[path] = text.scan(/\]\(([^)\s]+)\)/).flatten.reject { |url| url.start_with?("https://", "http://", "#") }.map do |url|
+    full = File.expand_path(url.split("#", 2).first, File.dirname(File.join(root, path)))
+    unless full.start_with?(root + "/") && File.file?(full)
+      abort("[Documentation link] #{path} has invalid destination: #{url}")
+    end
+    full.delete_prefix(root + "/")
+  end.uniq
+end
+guides = %w[Docs/README.ja.md Docs/README.en.md]
+missing = (guides + ["LICENSE"]) - links.fetch("README.md")
+abort("[Language gateway] missing links: #{missing.join(", ")}") unless missing.empty?
+commands = %w[generate.sh check-adlaire-design.sh check-browser.sh] + ["check-adlaire-design.sh --release-check"]
+expected_pairs = manifest.fetch("generatedJavaScriptPairs").map { |pair| pair.values_at("source", "generated") }
+guides.each do |path|
+  missing = (guides - [path] + %w[README.md LICENSE Docs/Document_Index Docs/Master_Spec Docs/Editor_Master_Spec Samples/README.md]) - links.fetch(path)
+  abort("[Reader guide] #{path} missing links: #{missing.join(", ")}") unless missing.empty?
+  guide = docs.fetch(path)
+  actual = guide.scan(/^sh Tools\/check\/(.+)$/).flatten
+  abort("[Reader guide] #{path} check commands differ: #{actual.inspect}") unless actual == commands
+  pairs = guide.scan(/^\| `(TypeScript\/[^ `]+\.ts)` \| `([^ `]+\.js)` \|$/)
+  abort("[Reader guide] #{path} JavaScript source/output pairs differ") unless pairs == expected_pairs
+  icon_count = path.end_with?(".ja.md") ? /公式 SVG アイコン ([\d,]+) 個/ : /([\d,]+) official SVG icons/
+  abort("[Reader guide] #{path} incorrect SVG count") unless guide.scan(icon_count).flatten.map { |n| n.delete(",") } == [count]
+end
+unless guides.map { |path| (links.fetch(path) - guides).sort }.uniq.length == 1
+  abort("[Reader guide] English and Japanese guides must link to the same repository files")
+end
 RUBY
 
 if grep -R -n -E 'TODO|FIXME|未修正|未完了タスク|保留' "$ROOT/README.md" "$ROOT/Docs" "$ROOT/Samples/README.md" "$ROOT/Brand/README.md" >/dev/null 2>&1; then
   fail "Documentation governance" "documentation must not contain unresolved task markers."
 fi
 
-DOCKER_BIN=$(command -v docker 2>/dev/null || true)
-if [ -z "$DOCKER_BIN" ] && [ -x "/Applications/Docker.app/Contents/Resources/bin/docker" ]; then
-  DOCKER_BIN="/Applications/Docker.app/Contents/Resources/bin/docker"
+if [ -z "${DOCKER_BIN:-}" ]; then
+  DOCKER_BIN=$(command -v docker 2>/dev/null || printf '%s' /Applications/Docker.app/Contents/Resources/bin/docker)
 fi
-if [ -z "$DOCKER_BIN" ]; then
-  fail "Deno validation" "$DENO_REQUIRED_FAILURE_MESSAGE"
+DOCKER_BIN=$(command -v "$DOCKER_BIN" 2>/dev/null || true)
+if [ ! -f "$DOCKER_BIN" ] || [ ! -x "$DOCKER_BIN" ]; then
+  fail "Deno validation" "Docker executable unavailable. $DENO_REQUIRED_FAILURE_MESSAGE"
 fi
 DOCKER_BIN_DIR=$(dirname "$DOCKER_BIN")
 DOCKER_PATH="$DOCKER_BIN_DIR:$PATH"
@@ -3934,6 +4062,7 @@ if ! PATH="$DOCKER_PATH" "$DOCKER_BIN" run --rm --network none -v "$ROOT:/worksp
   -e DENO_TEST_TARGETS="$DENO_TEST_TARGETS" --entrypoint sh "$DENO_DOCKER_REFERENCE" -ec '
     deno --version
     deno fmt --check $DENO_FORMAT_TARGETS
+    deno lint TypeScript
     deno check --no-npm $DENO_TYPECHECK_TARGETS
     deno run --allow-read TypeScript/CSS/index.ts check-generated-css
     deno run --allow-read TypeScript/JavaScript/index.ts check-generated-js
@@ -3997,6 +4126,15 @@ if [ "$RUN_RELEASE_CHECK" -eq 1 ]; then
     cat "$TMP_DIR/stale-backup-branches" >&2
     exit 1
   fi
+  echo "[Release readiness] $RELEASE_SHA normal checks passed"
+  if ! DOCKER_BIN="$DOCKER_BIN" sh "$TOOL_DIR/check-browser.sh"; then
+    fail "Release readiness" "$RELEASE_SHA browser checks failed"
+  fi
+  git -C "$ROOT" status --porcelain >"$TMP_DIR/final-status"
+  if [ -s "$TMP_DIR/final-status" ] || [ "$(git -C "$ROOT" rev-parse HEAD)" != "$RELEASE_SHA" ]; then
+    fail "Release readiness" "Worktree or revision changed during validation."
+  fi
+  echo "[Release readiness] $RELEASE_SHA browser checks passed. Record known bugs and untested environments before release."
   echo "adlaire-design-release-check-ok"
   exit 0
 fi

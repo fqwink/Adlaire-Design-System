@@ -989,6 +989,8 @@ export const COMPONENT_CONTRACTS: readonly ComponentContract[] = [
     catalog: "Docs/Generic_Component_Catalog",
     cssSources: [
       "TypeScript/CSS/rules-components-overlays-surfaces.ts",
+      "TypeScript/CSS/rules-components-operations-data-dialogs.ts",
+      "TypeScript/CSS/rules-components-platform-surfaces.ts",
       "TypeScript/CSS/rules-components-platform-states.ts",
     ],
     generatedCss: ["UI/components.css"],
@@ -1005,7 +1007,7 @@ export const COMPONENT_CONTRACTS: readonly ComponentContract[] = [
       ".adlaire-touch-target",
     ],
     hooks: ["data-adlaire-dismiss", "data-adlaire-toast-dismiss"],
-    ariaRequirements: ['role="dialog"', 'aria-modal="true"'],
+    ariaRequirements: ['role="dialog"', 'aria-modal="false"'],
     stateAttributes: [
       "hidden",
       "is-open",

@@ -52,17 +52,20 @@ export class ToolRegistry {
     ) {
       throw new Error("Editor tool must define type and kind.");
     }
-    this.#tools.set(tool.type, tool);
+    if (!tool.type.trim() || !["block", "inline"].includes(tool.kind)) {
+      throw new TypeError("Invalid tool type or kind.");
+    }
+    this.#tools.set(tool.kind + ":" + tool.type, tool);
   }
 
-  get(type: string): EditorTool | undefined {
-    return this.#tools.get(type);
+  get(type: string, kind?: EditorTool["kind"]): EditorTool | undefined {
+    return kind
+      ? this.#tools.get(kind + ":" + type)
+      : this.#tools.get("block:" + type) ?? this.#tools.get("inline:" + type);
   }
-
-  has(type: string): boolean {
-    return this.#tools.has(type);
+  has(type: string, kind?: EditorTool["kind"]): boolean {
+    return this.get(type, kind) !== undefined;
   }
-
   list(): EditorTool[] {
     return [...this.#tools.values()];
   }
@@ -120,7 +123,7 @@ export function createDefaultInlineTools(): EditorTool[] {
       type: "link",
       kind: "inline",
       normalize: (data) => ({ ...asRecord(data) }),
-      validate: (data) => typeof asRecord(data).href === "string",
+      validate: (data) => isSafeHref(asRecord(data).href as string),
       sanitize: {},
     },
     {
@@ -143,23 +146,31 @@ export function createDefaultInlineTools(): EditorTool[] {
 export async function handlePaste(
   event: PasteEvent,
   registry: ToolRegistry,
+  defaultBlock = "paragraph",
 ): Promise<EditorBlock[]> {
-  const blocks: EditorBlock[] = [];
   for (const tool of registry.list()) {
     if (tool.kind !== "block" || !tool.onPaste) continue;
-    const data = await tool.onPaste(event);
-    blocks.push({
-      id: createId(`paste-${tool.type}`),
-      type: tool.type,
-      data: asRecord(data),
-    });
+    const data = await tool.onPaste(structuredClone(event));
+    if (!isRecord(data) || !jsonValue(data)) continue;
+    if (tool.validate && (await tool.validate(cloneJson(data))) !== true) {
+      continue;
+    }
+    return [
+      createBlock(tool.type, cloneJson(data), createId("paste-" + tool.type)),
+    ];
   }
-  if (blocks.length > 0) return blocks;
-  return [
-    createBlock("paragraph", {
-      text: [{ type: "text", text: String(event.data ?? "") }],
-    }),
-  ];
+  const fallback = registry.get(defaultBlock, "block");
+  if (!fallback) throw new Error("Missing paste tool: " + defaultBlock);
+  const value = String(event.data ?? "");
+  const data = defaultBlock === "code"
+    ? { code: value }
+    : { text: [{ type: "text", text: value }] };
+  if (
+    fallback.validate && (await fallback.validate(cloneJson(data))) !== true
+  ) {
+    throw new Error("Invalid paste fallback: " + defaultBlock);
+  }
+  return [createBlock(defaultBlock, data)];
 }
 
 export function normalizeDocument(
@@ -190,23 +201,26 @@ export function normalizeBlock(
   const rawType = typeof block?.type === "string" && block.type.length > 0
     ? block.type
     : "unsupported";
-  const type = registry.has(rawType) ? rawType : "unsupported";
+  const type = registry.has(rawType, "block") ? rawType : "unsupported";
   const rawData = asRecord(cloneJson(block?.data ?? {}));
-  const tool = registry.get(type);
-  const data = asRecord(
-    type === "unsupported" && rawType !== "unsupported"
-      ? ({
-        originalType: rawType,
-        originalData: rawData,
-      } satisfies UnsupportedData)
-      : tool?.normalize?.(rawData) ?? rawData,
-  );
+  const tool = registry.get(type, "block");
+  const data = type === "unsupported" && rawType !== "unsupported"
+    ? ({
+      originalType: rawType,
+      originalData: rawData,
+    } satisfies UnsupportedData)
+    : tool?.normalize
+    ? tool.normalize(rawData)
+    : rawData;
+  if (!isRecord(data) || !jsonValue(data)) {
+    throw new TypeError("Invalid normalization result: " + type);
+  }
   const normalized: EditorBlock = {
     id: typeof block?.id === "string" && block.id.length > 0
       ? block.id
       : createStableFallbackId(rawType, rawData),
     type,
-    data,
+    data: cloneJson(data),
     ...(block?.meta === undefined ? {} : { meta: cloneJson(block.meta) }),
   };
   if (Array.isArray(block?.children) && block.children.length > 0) {
@@ -369,7 +383,12 @@ function defaultBlockTools(): EditorTool[] {
       }),
       validate: (data) =>
         isListStyle(asRecord(data).style) &&
-        Array.isArray(asRecord(data).items),
+        Array.isArray(asRecord(data).items) &&
+        (asRecord(data).items as unknown[]).every((x) =>
+          (asRecord(x).checked === undefined ||
+            typeof asRecord(x).checked === "boolean") &&
+          validateInlineContent(asRecord(x).content)
+        ),
       merge: (left, right): ListData => ({
         style: normalizeListStyle(asRecord(left).style),
         items: [
@@ -396,7 +415,7 @@ function defaultBlockTools(): EditorTool[] {
         (asRecord(data).language === undefined ||
           typeof asRecord(data).language === "string"),
       merge: (left, right): CodeData => ({
-        code: `${String(asRecord(left).code ?? "")}\n${
+        code: `${String(asRecord(left).code ?? "")}${
           String(asRecord(right).code ?? "")
         }`,
         ...(typeof asRecord(left).language === "string"
@@ -412,7 +431,7 @@ function defaultBlockTools(): EditorTool[] {
       normalize: (data) => ({
         text: sanitizeInlineContent(asRecord(data).text),
       }),
-      validate: () => true,
+      validate: (data) => validateInlineContent(asRecord(data).text),
       merge: (left, right) => ({
         text: [
           ...sanitizeInlineContent(asRecord(left).text),
@@ -429,7 +448,10 @@ function defaultBlockTools(): EditorTool[] {
         src: String(asRecord(data).src ?? ""),
         alt: String(asRecord(data).alt ?? ""),
       }),
-      validate: (data) => typeof asRecord(data).src === "string",
+      validate: (data) =>
+        isSafeResource(asRecord(data).src) &&
+        (asRecord(data).alt === undefined ||
+          typeof asRecord(data).alt === "string"),
       sanitize: {},
     },
     {
@@ -440,7 +462,10 @@ function defaultBlockTools(): EditorTool[] {
         href: String(asRecord(data).href ?? ""),
         label: String(asRecord(data).label ?? ""),
       }),
-      validate: (data) => typeof asRecord(data).href === "string",
+      validate: (data) =>
+        isSafeResource(asRecord(data).href) &&
+        (asRecord(data).label === undefined ||
+          typeof asRecord(data).label === "string"),
       sanitize: {},
     },
     {
@@ -459,7 +484,10 @@ function defaultBlockTools(): EditorTool[] {
         tone: String(asRecord(data).tone ?? "info"),
         text: sanitizeInlineContent(asRecord(data).text),
       }),
-      validate: () => true,
+      validate: (data) =>
+        (asRecord(data).tone === undefined ||
+          typeof asRecord(data).tone === "string") &&
+        validateInlineContent(asRecord(data).text),
       allowsChildren: true,
       sanitize: {},
     },
@@ -514,13 +542,62 @@ function isInlineMark(value: unknown): value is InlineMark {
     value.type === "strike"
   ) return true;
   return value.type === "link" && typeof value.href === "string" &&
+    isSafeHref(value.href) &&
     (value.title === undefined || typeof value.title === "string");
 }
 
+export function isSafeResource(value: unknown): value is string {
+  if (
+    typeof value !== "string" || !value ||
+    (/[\s\\]/.test(value) ||
+      Array.from(value).some((c) =>
+        c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127
+      )) ||
+    value.startsWith("//")
+  ) return false;
+  if (/^https?:\/\//i.test(value)) {
+    try {
+      return !!new URL(value).hostname;
+    } catch {
+      return false;
+    }
+  }
+  return !/^[^/?#]*:/.test(value) && !/^[?#]/.test(value);
+}
 export function isSafeHref(href: string): boolean {
-  return href.startsWith("#") || href.startsWith("/") ||
-    href.startsWith("http://") || href.startsWith("https://") ||
-    href.startsWith("mailto:") || href.startsWith("tel:");
+  return isSafeResource(href) ||
+    (typeof href === "string" &&
+      /^(?:#|(?:mailto|tel):[^\s\\]+)[^\s\\]*$/i.test(href));
+}
+
+export function sameData(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (
+    !isContainer(a) || !isContainer(b) || Array.isArray(a) !== Array.isArray(b)
+  ) return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length &&
+    keys.every((k) => Object.hasOwn(b, k) && sameData(a[k], b[k]));
+}
+function isContainer(v: unknown): v is Record<string, unknown> {
+  return v !== null && typeof v === "object";
+}
+export function jsonValue(value: unknown, depth = 0): boolean {
+  if (depth > 128) return false;
+  if (
+    value === null || typeof value === "string" || typeof value === "boolean"
+  ) return true;
+  if (typeof value === "number") return Number.isFinite(value);
+  if (!isContainer(value)) return false;
+  if (
+    !Array.isArray(value) &&
+    Object.getPrototypeOf(value) !== Object.prototype &&
+    Object.getPrototypeOf(value) !== null
+  ) return false;
+  if (Array.isArray(value) && value.length !== Object.keys(value).length) {
+    return false;
+  }
+  return Object.values(value).every((v) => jsonValue(v, depth + 1));
 }
 
 function mergeAdjacentText(content: InlineContent[]): InlineContent[] {
@@ -567,7 +644,7 @@ function normalizeListItems(value: unknown): ListData["items"] {
   });
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 

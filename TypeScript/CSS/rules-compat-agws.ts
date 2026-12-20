@@ -23,6 +23,7 @@ export const COMPAT_AGWS_RULE_FILE: CssRuleFile = {
   padding-left: 20px;
 }
 
+:where([data-adlaire-compat="agws"], #contactForm) :is(
 [aria-label],
 [target="_blank"],
 [rel="stylesheet"],
@@ -35,7 +36,7 @@ export const COMPAT_AGWS_RULE_FILE: CssRuleFile = {
 [type="email"],
 [rows],
 [value],
-[for] {
+[for]) {
   font: inherit;
 }
 `,

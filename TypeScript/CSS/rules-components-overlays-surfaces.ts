@@ -1,13 +1,4 @@
 export const COMPONENTS_OVERLAY_SURFACES_CSS = `
-.adlaire-modal,
-.adlaire-drawer {
-  position: fixed;
-  inset: 0;
-  display: none;
-  background-color: var(--adlaire-overlay-white-80);
-  z-index: var(--adlaire-z-page-top);
-}
-
 .adlaire-overlay-open {
   overflow: hidden;
 }
@@ -18,27 +9,6 @@ export const COMPONENTS_OVERLAY_SURFACES_CSS = `
 
 [data-adlaire-overlay-depth] {
   scroll-behavior: auto;
-}
-
-.adlaire-modal.is-open,
-.adlaire-drawer.is-open {
-  display: grid;
-}
-
-.adlaire-modal {
-  place-items: center;
-  padding: 24px;
-}
-
-.adlaire-modal-dialog {
-  display: grid;
-  width: min(100%, 640px);
-  max-height: 100%;
-  overflow: auto;
-  background-color: var(--adlaire-surface-card);
-  border: 1px solid var(--adlaire-surface-border);
-  border-radius: var(--adlaire-radius-lg);
-  box-shadow: var(--adlaire-shadow-card);
 }
 
 .adlaire-modal-header,
@@ -107,16 +77,6 @@ export const COMPONENTS_OVERLAY_SURFACES_CSS = `
 
 .adlaire-drawer-left {
   justify-content: start;
-}
-
-.adlaire-drawer-panel {
-  display: grid;
-  width: min(100%, 420px);
-  grid-template-rows: auto 1fr auto;
-  overflow: auto;
-  background-color: var(--adlaire-surface-card);
-  border-left: 1px solid var(--adlaire-surface-border);
-  box-shadow: var(--adlaire-shadow-card);
 }
 
 .adlaire-drawer-left .adlaire-drawer-panel {

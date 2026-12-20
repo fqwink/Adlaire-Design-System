@@ -16,6 +16,16 @@ Contract definitions live in `Docs/Master_Spec`. This matrix records which catal
 
 `TypeScript/Tests/` records Deno unit tests for high-value repository contracts. Deno unit test target coverage and Deno unit test execution verify CSS target metadata, CSS source modules, component and interaction metadata, and editor runtime state transitions without creating a new authority layer.
 
+## サンプルの掲載範囲
+
+[サンプル画面](../Samples/design/index.html) の各 `section` を `aria-labelledby` の値で識別する。主な掲載節は `TypeScript/UI/component-contracts.ts` の `sampleSection`、複数の節にまたがる場合の追加分は [検査契約](../Tools/check/adlaire-design-contracts.json) の `contractCoverage.additionalSampleSections` に記載する。各節には対象のクラスが少なくとも一つ必要で、指定した節の合計で必須クラスをすべて確認する。他の節の同名クラスは数えない。
+
+| 契約 ID | 主な掲載節 | 追加の掲載節 |
+| --- | --- | --- |
+| `admin-operations-core` | `admin-title` | `admin-ops-title` |
+| `data-workbench-core` | `advanced-ui-title` | `data-workbench-record-title` |
+| `form-input-core` | `quality-title` | `advanced-ui-title` |
+
 ## Contract Matrix
 
 | Family | Catalog / spec | CSS source | Generated CSS | JavaScript source | Generated JavaScript | Sample coverage | Check coverage |
@@ -111,3 +121,7 @@ Contract definitions live in `Docs/Master_Spec`. This matrix records which catal
 ## 操作の検証範囲
 
 `TypeScript/UI/interaction-contracts.ts` の宣言とサンプルのフックは通常検査で照合する。実際の状態遷移は `TypeScript/Tests/browser.ts` に記載した操作を対象とする。宣言数から実ブラウザで検証した操作数を推定しない。
+
+操作契約は 111 件で、見本必須は 96 件、任意は 15 件。操作の起点を `hook`、状態の範囲を `stateScope`、対象の探し方を `fallbackPolicy` に記録する。別要素に状態を書くときは `stateTarget` を指定する。例えば並べ替えボタンの `aria-sort` は列見出しに書き込む。独立した操作を持たない設定・状態・構造の属性と接頭辞は `UI_SUPPORT_ATTRIBUTES` で管理する。新しい属性がどちらにも含まれない場合、Deno 検査で差分を報告する。
+
+ブラウザ検査では 31 件の部品契約から対象クラスを取得し、画面幅ごとに実際の要素と表示幅を確認する。列の折り返し、初期スクロール、ダイアログの重なり、手入力とリセット、並べ替え後の行順は専用の操作試験で確認する。

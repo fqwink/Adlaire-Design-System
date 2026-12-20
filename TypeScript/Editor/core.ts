@@ -1,16 +1,20 @@
-import { applyCommand } from "./commands.ts";
+import { prepareCommand, validUpdate } from "./commands.ts";
 import {
   asRecord,
   cloneDocument,
+  cloneJson,
   createDefaultBlockRegistry,
   createEmptyDocument,
+  flattenBlocks,
+  jsonValue,
   normalizeDocument,
+  sameData,
   ToolRegistry,
 } from "./document.ts";
 import { editorError, EventBus } from "./events.ts";
 import { History } from "./history.ts";
 import { normalizeSelection, sameSelection } from "./selection.ts";
-import { sanitizeDocument, validateDocument } from "./validation.ts";
+import { inspectDocument, inspectStructure } from "./validation.ts";
 import type {
   EditorCommand,
   EditorCommandResult,
@@ -20,6 +24,7 @@ import type {
   EditorError,
   EditorEventListener,
   EditorSelection,
+  EditorValidationResult,
   HistoryCheckpoint,
   PublishContext,
   PublishRequest,
@@ -71,6 +76,7 @@ type DispatchCommandValidation =
 
 export class HeadlessEditorController implements EditorController {
   #registry: ToolRegistry;
+  #preflight: ToolRegistry;
   #events = new EventBus();
   #history: History;
   #document: EditorDocument;
@@ -78,7 +84,13 @@ export class HeadlessEditorController implements EditorController {
   #readOnly: boolean;
   #sequence = 0;
   #revision = 0;
-  #savingRevision = 0;
+  #saved: EditorDocument;
+  #saving?: EditorDocument;
+  #validation: EditorValidationResult = {
+    valid: true,
+    errors: [],
+    warnings: [],
+  };
   #overlappingSave = false;
   #overlappingPublish = false;
   #saveState: SaveState = { dirty: false, saving: false };
@@ -87,15 +99,32 @@ export class HeadlessEditorController implements EditorController {
   constructor(config: EditorConfig = {}) {
     const defaultBlock = config.defaultBlock ?? "paragraph";
     this.#registry = createDefaultBlockRegistry(config.tools ?? []);
+    // Checking a button must never run application callbacks.
+    this.#preflight = createDefaultBlockRegistry(
+      (config.tools ?? []).map((tool) => ({
+        type: tool.type,
+        kind: tool.kind,
+        allowsChildren: tool.allowsChildren,
+        ...(tool.merge ? { merge: (left: unknown) => left } : {}),
+      })),
+    );
     if (!this.#registry.has(defaultBlock)) {
       throw new Error(`Default block '${defaultBlock}' is not registered.`);
     }
-    this.#history = new History(config.historyLimit);
+    // The controller retains immutable revisions internally. All public reads are detached.
+    this.#history = new History(config.historyLimit, (state) => ({ ...state }));
     this.#readOnly = Boolean(config.readOnly);
-    this.#document = normalizeDocument(
-      config.document ?? createEmptyDocument(),
-      this.#registry,
-    );
+    const input = config.document ?? createEmptyDocument();
+    if (!jsonValue(input)) throw new TypeError("Expected JSON document.");
+    const issue = inspectStructure(input, this.#registry);
+    if (
+      issue && issue.code !== "block.id.duplicate" &&
+      issue.code !== "block.children.notAllowed"
+    ) throw new TypeError(issue.message);
+    this.#document = issue || invalidContent(input)
+      ? cloneDocument(input)
+      : normalizeDocument(input, this.#registry);
+    this.#saved = this.#document;
     this.#emitValidation();
   }
 
@@ -104,10 +133,46 @@ export class HeadlessEditorController implements EditorController {
   }
 
   setDocument(document: EditorDocument): void {
-    this.#document = sanitizeDocument(
-      normalizeDocument(document, this.#registry),
-      this.#registry,
+    if (this.#readOnly) {
+      this.#emitError(
+        editorError("command.readOnly", "Document is read-only."),
+      );
+      return;
+    }
+    const issue = inspectStructure(document, this.#registry);
+    if (issue || !jsonValue(document)) {
+      this.#emitError(
+        issue ?? editorError("document.invalid", "Expected JSON document."),
+      );
+      return;
+    }
+    if (invalidContent(document)) {
+      this.#emitError(
+        editorError("block.data.invalid", "Invalid source data."),
+      );
+      return;
+    }
+    let candidate: EditorDocument;
+    try {
+      candidate = normalizeDocument(document, this.#registry);
+    } catch {
+      this.#emitError(
+        editorError("block.data.invalid", "Unable to normalize document."),
+      );
+      return;
+    }
+    const check = inspectDocument(candidate, this.#registry);
+    const error = check.current.errors.find((e) =>
+      e.code !== "validation.pending"
     );
+    if (error) {
+      this.#emitError(error);
+      return;
+    }
+    const previous = this.#selection;
+    this.#document = candidate;
+    this.#saved = candidate;
+    this.#saving = undefined;
     this.#selection = normalizeSelection(this.#document, this.#selection);
     this.#overlappingSave ||= this.#saveState.saving;
     this.#overlappingPublish ||= this.#publishState.publishing;
@@ -115,20 +180,22 @@ export class HeadlessEditorController implements EditorController {
     this.#publishState = { publishing: false };
     this.#history.clear();
     this.#revision++;
+    this.#emitValidation(check);
     this.#events.emit({
       type: "document:changed",
-      document: this.getDocument(),
+      document: this.#document,
     });
-    this.#events.emit({
-      type: "selection:changed",
-      selection: this.getSelection(),
-    });
+    if (!sameSelection(previous, this.#selection)) {
+      this.#events.emit({
+        type: "selection:changed",
+        selection: this.getSelection(),
+      });
+    }
     this.#events.emit({
       type: "history:changed",
       canUndo: this.#history.canUndo,
       canRedo: this.#history.canRedo,
     });
-    this.#emitValidation();
   }
 
   dispatch(command: EditorCommand): EditorCommandResult {
@@ -150,7 +217,7 @@ export class HeadlessEditorController implements EditorController {
         commandContext<PublishContext>(dispatchCommand),
       );
     }
-    return this.#applyDocumentCommand(dispatchCommand, true);
+    return this.#edit([dispatchCommand]);
   }
 
   dispatchBatch(commands: EditorCommand[]): EditorCommandResult {
@@ -176,84 +243,76 @@ export class HeadlessEditorController implements EditorController {
       if (!validation.ok) return this.#fail(validation.error);
     }
 
-    const before = {
-      document: this.#document,
-      selection: this.#selection,
-    };
-    let nextDocument = this.#document;
-    let nextSelection = this.#selection;
-    let hasDocumentChange = false;
-    let hasSelectionChange = false;
-    const errors: EditorError[] = [];
+    return this.#edit(commands);
+  }
 
-    for (const command of commands) {
-      if (command.type === "set-selection") {
-        const selection = commandSelection(command);
-        const normalized = normalizeSelection(nextDocument, selection);
-        if (!commandSelectionIsExplicitNull(command) && normalized === null) {
-          errors.push(
-            editorError(
-              "selection.invalid",
-              "Selection must reference valid document positions.",
-            ),
-          );
-          break;
+  #edit(commands: EditorCommand[]): EditorCommandResult {
+    const before = { document: this.#document, selection: this.#selection };
+    let document = before.document, selection = before.selection;
+    let check: ReturnType<typeof inspectDocument> | undefined;
+    try {
+      for (const command of commands) {
+        if (command.type === "set-selection") {
+          const value = commandSelection(command);
+          selection = normalizeSelection(document, value);
+          if (value !== null && !selection) {
+            return this.#error("selection.invalid", "Invalid selection.");
+          }
+          continue;
         }
-        hasSelectionChange = hasSelectionChange ||
-          !sameSelection(nextSelection, normalized);
-        nextSelection = normalized;
-        continue;
+        const result = prepareCommand(document, command, this.#registry);
+        if (result.errors.length) return this.#fail(result.errors[0]);
+        if (!result.changed) continue;
+        document = result.document;
+        const p = asRecord(command.payload);
+        if (command.type === "insert-block" && p.select === true) {
+          const point = { blockId: asRecord(p.block).id as string };
+          selection = { mode: "block", anchor: point, focus: point };
+        } else selection = normalizeSelection(document, selection);
       }
-      const result = applyCommand(nextDocument, command, this.#registry);
-      if (result.errors.length > 0) {
-        errors.push(...result.errors);
-        break;
+      const changed = !sameData(before.document, document);
+      const selected = !sameSelection(before.selection, selection);
+      if (changed) {
+        check = inspectDocument(document, this.#registry);
+        const error = check.current.errors.find((e) =>
+          e.code !== "validation.pending"
+        );
+        if (error) return this.#fail(error);
+        this.#history.push({
+          before,
+          after: { document, selection },
+          commands,
+        });
+        this.#document = document;
       }
-      if (result.changed) hasDocumentChange = true;
-      nextDocument = sanitizeDocument(
-        normalizeDocument(result.document, this.#registry),
-        this.#registry,
+      this.#selection = selection;
+      if (changed || selected) this.#emitChanged(changed, selected, check);
+      return {
+        document: this.getDocument(),
+        selection: this.getSelection(),
+        changed: changed || selected,
+      };
+    } catch {
+      return this.#error(
+        "command.failed",
+        "Unable to prepare the edit and history.",
       );
-      nextSelection = normalizeSelection(nextDocument, nextSelection);
     }
-
-    if (errors.length > 0) {
-      for (const error of errors) this.#emitError(error);
-      return {
-        document: this.getDocument(),
-        selection: this.getSelection(),
-        changed: false,
-        errors,
-      };
-    }
-    if (!hasDocumentChange && !hasSelectionChange) {
-      return {
-        document: this.getDocument(),
-        selection: this.getSelection(),
-        changed: false,
-      };
-    }
-
-    this.#document = nextDocument;
-    this.#selection = nextSelection;
-    if (hasDocumentChange) {
-      this.#saveState = { ...this.#saveState, dirty: true };
-      this.#history.push({
-        before,
-        after: { document: this.#document, selection: this.#selection },
-        commands,
-      });
-    }
-    this.#emitChanged(hasDocumentChange);
-    return {
-      document: this.getDocument(),
-      selection: this.getSelection(),
-      changed: true,
-    };
   }
 
   canDispatch(command: EditorCommand): boolean {
-    return validateDispatchCommand(command, this.#readOnly, "single").ok;
+    if (!validateDispatchCommand(command, this.#readOnly, "single").ok) {
+      return false;
+    }
+    if (command.type === "request-publish") return this.#validation.valid;
+    if (command.type === "save") return true;
+    if (command.type === "set-selection") {
+      const value = commandSelection(command);
+      return value === null ||
+        normalizeSelection(this.#document, value) !== null;
+    }
+    return prepareCommand(this.#document, command, this.#preflight).errors
+      .length === 0;
   }
 
   getSelection(): EditorSelection | null {
@@ -273,7 +332,7 @@ export class HeadlessEditorController implements EditorController {
   }
 
   getValidationSummary(): ValidationSummary {
-    const validation = validateDocument(this.#document, this.#registry);
+    const validation = cloneJson(this.#validation);
     return {
       valid: validation.valid,
       errorCount: validation.errors.length,
@@ -315,10 +374,10 @@ export class HeadlessEditorController implements EditorController {
         changed: false,
       };
     }
+    const previous = this.#selection;
     this.#document = snapshot.before.document;
     this.#selection = snapshot.before.selection;
-    this.#saveState = { ...this.#saveState, dirty: true };
-    this.#emitChanged(true);
+    this.#emitChanged(true, !sameSelection(previous, this.#selection));
     return {
       document: this.getDocument(),
       selection: this.getSelection(),
@@ -341,10 +400,10 @@ export class HeadlessEditorController implements EditorController {
         changed: false,
       };
     }
+    const previous = this.#selection;
     this.#document = snapshot.after.document;
     this.#selection = snapshot.after.selection;
-    this.#saveState = { ...this.#saveState, dirty: true };
-    this.#emitChanged(true);
+    this.#emitChanged(true, !sameSelection(previous, this.#selection));
     return {
       document: this.getDocument(),
       selection: this.getSelection(),
@@ -353,15 +412,13 @@ export class HeadlessEditorController implements EditorController {
   }
 
   save(context: SaveContext = { reason: "manual" }): SaveRequest {
-    const revision = this.#revision;
-    const document = sanitizeDocument(this.#document, this.#registry);
-    const validation = validateDocument(document, this.#registry);
-    for (const error of validation.errors) this.#emitError(error);
+    const document = this.getDocument();
+    const detachedContext = cloneJson(context);
     this.#overlappingSave ||= this.#saveState.saving;
-    this.#savingRevision = revision;
+    this.#saving = this.#document;
     const request: SaveRequest = {
       document,
-      context,
+      context: detachedContext,
       state: {
         ...this.#saveState,
         saving: true,
@@ -383,15 +440,16 @@ export class HeadlessEditorController implements EditorController {
         ? this.#overlappingSave
         : state.requestId !== this.#saveState.requestId)
     ) return this.getSaveState();
-    this.#overlappingSave = false;
     const normalizedState = normalizeCompletionError(state, "Save failed.");
     const failed =
       Object.prototype.hasOwnProperty.call(normalizedState, "error") &&
       normalizedState.error !== undefined;
+    if (!failed && this.#saving) this.#saved = this.#saving;
+    this.#saving = undefined;
     this.#saveState = {
       ...this.#saveState,
       ...normalizedState,
-      dirty: failed || this.#savingRevision !== this.#revision,
+      dirty: !sameData(this.#saved, this.#document),
       saving: false,
     };
     if (
@@ -413,10 +471,10 @@ export class HeadlessEditorController implements EditorController {
         ? this.#overlappingSave
         : requestId !== this.#saveState.requestId)
     ) return this.getSaveState();
-    this.#overlappingSave = false;
+    this.#saving = undefined;
     this.#saveState = {
       ...this.#saveState,
-      dirty: true,
+      dirty: !sameData(this.#saved, this.#document),
       saving: false,
       error: normalizeStateError(error, "Save failed."),
     };
@@ -429,9 +487,19 @@ export class HeadlessEditorController implements EditorController {
   requestPublish(
     context: PublishContext = { reason: "manual" },
   ): PublishRequest {
-    const document = sanitizeDocument(this.#document, this.#registry);
-    const validation = validateDocument(document, this.#registry);
-    for (const error of validation.errors) this.#emitError(error);
+    const validation = cloneJson(this.#validation);
+    const document = this.getDocument();
+    if (!validation.valid) {
+      const error = validation.errors[0];
+      this.#emitError(error);
+      return {
+        document,
+        context: cloneJson(context),
+        validation,
+        state: { publishing: false, error: error.message },
+      };
+    }
+    const detachedContext = cloneJson(context);
     this.#overlappingPublish ||= this.#publishState.publishing;
     this.#publishState = {
       ...this.#publishState,
@@ -442,7 +510,7 @@ export class HeadlessEditorController implements EditorController {
     delete this.#publishState.error;
     const request = {
       document,
-      context,
+      context: detachedContext,
       validation,
       state: this.getPublishState(),
     };
@@ -457,7 +525,6 @@ export class HeadlessEditorController implements EditorController {
         ? this.#overlappingPublish
         : state.requestId !== this.#publishState.requestId)
     ) return this.getPublishState();
-    this.#overlappingPublish = false;
     const normalizedState = normalizeCompletionError(state, "Publish failed.");
     this.#publishState = {
       ...this.#publishState,
@@ -471,6 +538,7 @@ export class HeadlessEditorController implements EditorController {
     ) delete this.#publishState.error;
     if (this.#publishState.error !== undefined) {
       delete this.#publishState.lastCompletedAt;
+      const failure = this.getPublishState();
       this.#emitError(
         editorError(
           "publish.failed",
@@ -479,7 +547,7 @@ export class HeadlessEditorController implements EditorController {
       );
       this.#events.emit({
         type: "publish:failed",
-        state: this.getPublishState(),
+        state: failure,
       });
       return this.getPublishState();
     }
@@ -497,24 +565,10 @@ export class HeadlessEditorController implements EditorController {
         ? this.#overlappingPublish
         : requestId !== this.#publishState.requestId)
     ) return this.getPublishState();
-    this.#overlappingPublish = false;
-    this.#publishState = {
-      ...this.#publishState,
-      publishing: false,
+    return this.completePublish({
+      requestId: this.#publishState.requestId,
       error: normalizeStateError(error, "Publish failed."),
-    };
-    delete this.#publishState.lastCompletedAt;
-    this.#emitError(
-      editorError(
-        "publish.failed",
-        this.#publishState.error ?? "Publish failed.",
-      ),
-    );
-    this.#events.emit({
-      type: "publish:failed",
-      state: this.getPublishState(),
     });
-    return this.getPublishState();
   }
 
   subscribe(listener: EditorEventListener): Unsubscribe {
@@ -523,45 +577,6 @@ export class HeadlessEditorController implements EditorController {
 
   destroy(): void {
     this.#events.clear();
-  }
-
-  #applyDocumentCommand(
-    command: EditorCommand,
-    pushHistory: boolean,
-  ): EditorCommandResult {
-    const before = {
-      document: this.#document,
-      selection: this.#selection,
-    };
-    const result = applyCommand(this.#document, command, this.#registry);
-    if (!result.changed || result.errors.length > 0) {
-      for (const error of result.errors) this.#emitError(error);
-      return {
-        document: this.getDocument(),
-        selection: this.getSelection(),
-        changed: false,
-        errors: result.errors,
-      };
-    }
-    this.#document = sanitizeDocument(
-      normalizeDocument(result.document, this.#registry),
-      this.#registry,
-    );
-    this.#selection = normalizeSelection(this.#document, this.#selection);
-    this.#saveState = { ...this.#saveState, dirty: true };
-    if (pushHistory) {
-      this.#history.push({
-        before,
-        after: { document: this.#document, selection: this.#selection },
-        commands: [command],
-      });
-    }
-    this.#emitChanged(true);
-    return {
-      document: this.getDocument(),
-      selection: this.getSelection(),
-      changed: true,
-    };
   }
 
   #setSelection(
@@ -582,7 +597,7 @@ export class HeadlessEditorController implements EditorController {
       };
     }
     this.#selection = normalized;
-    this.#emitChanged(false);
+    this.#emitChanged(false, true);
     return {
       document: this.getDocument(),
       selection: this.getSelection(),
@@ -600,6 +615,9 @@ export class HeadlessEditorController implements EditorController {
   }
 
   #requestPublish(context?: PublishContext): EditorCommandResult {
+    if (!this.#validation.valid) {
+      return this.#fail(cloneJson(this.#validation.errors[0]));
+    }
     return {
       document: this.getDocument(),
       selection: this.getSelection(),
@@ -608,18 +626,29 @@ export class HeadlessEditorController implements EditorController {
     };
   }
 
-  #emitChanged(documentChanged: boolean): void {
+  #emitChanged(
+    documentChanged: boolean,
+    selected: boolean,
+    check?: ReturnType<typeof inspectDocument>,
+  ): void {
     if (documentChanged) {
       this.#revision++;
+      this.#saveState = {
+        ...this.#saveState,
+        dirty: !sameData(this.#saved, this.#document),
+      };
+      this.#emitValidation(check);
       this.#events.emit({
         type: "document:changed",
-        document: this.getDocument(),
+        document: this.#document,
       });
     }
-    this.#events.emit({
-      type: "selection:changed",
-      selection: this.getSelection(),
-    });
+    if (selected) {
+      this.#events.emit({
+        type: "selection:changed",
+        selection: this.getSelection(),
+      });
+    }
     if (documentChanged) {
       this.#events.emit({
         type: "history:changed",
@@ -627,13 +656,21 @@ export class HeadlessEditorController implements EditorController {
         canRedo: this.#history.canRedo,
       });
     }
-    if (documentChanged) this.#emitValidation();
   }
-
-  #emitValidation(): void {
-    const validation = validateDocument(this.#document, this.#registry);
-    this.#events.emit({ type: "validation:changed", validation });
-    for (const error of validation.errors) this.#emitError(error);
+  #emitValidation(
+    check = inspectDocument(this.#document, this.#registry),
+  ): void {
+    const revision = this.#revision;
+    const report = (validation: EditorValidationResult) => {
+      if (this.#revision !== revision) return;
+      this.#validation = validation;
+      this.#events.emit({ type: "validation:changed", validation });
+      for (const error of validation.errors) {
+        if (error.code !== "validation.pending") this.#emitError(error);
+      }
+    };
+    report(check.current);
+    check.ready?.then(report);
   }
 
   #emitError(error: EditorError): void {
@@ -653,6 +690,12 @@ export class HeadlessEditorController implements EditorController {
   #error(code: string, message: string): EditorCommandResult {
     return this.#fail(editorError(code, message));
   }
+}
+
+function invalidContent(document: EditorDocument): boolean {
+  return flattenBlocks(document).some((block) =>
+    Object.keys(block.data).length > 0 && !validUpdate(block.type, block.data)
+  );
 }
 
 export function createEditor(config: EditorConfig = {}): EditorController {
@@ -676,6 +719,12 @@ function validateDispatchCommand(
         "command.invalid",
         "Command must be an object with a string type.",
       ),
+    };
+  }
+  if (!jsonValue(value)) {
+    return {
+      ok: false,
+      error: editorError("command.payload.invalid", "Expected JSON command."),
     };
   }
   if (!knownCommands.has(value.type)) {

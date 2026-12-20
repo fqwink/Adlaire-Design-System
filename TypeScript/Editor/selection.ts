@@ -15,7 +15,11 @@ export function isValidPosition(
   ) return false;
   let value: unknown = block.data;
   for (const part of position.path ?? []) {
-    if (typeof part !== "string" && !Number.isSafeInteger(part)) return false;
+    if (
+      Array.isArray(value)
+        ? typeof part !== "number" || !Number.isSafeInteger(part) || part < 0
+        : typeof part !== "string"
+    ) return false;
     if (
       typeof value !== "object" || value === null || !Object.hasOwn(value, part)
     ) return false;
@@ -48,7 +52,7 @@ export function isValidSelection(
   selection: EditorSelection | null,
 ): boolean {
   return selection === null ||
-    (["block", "range", "caret"].includes(selection.mode) &&
+    (!!selection && ["block", "range", "caret"].includes(selection.mode) &&
       isValidPosition(document, selection.anchor) &&
       isValidPosition(document, selection.focus));
 }

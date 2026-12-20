@@ -62,6 +62,17 @@ The current repository name is `Adlaire-Design`. The formal system name is `Adla
 - `.adlaire-data-table-state`
 - `.adlaire-skeleton`
 
+## サンプルの掲載範囲
+
+[管理画面の見本](../Samples/design/index.html) には操作バーと一括操作があり、件数は共通の表示部品で示す。次の3件は初期 HTML には掲載しない。
+
+| 用途 | 静的な掲載例の対象外 | 確認方法 |
+| --- | --- | --- |
+| 管理用の別レイアウト | `.adlaire-admin-data-list`、`.adlaire-admin-kpi-card` | 一覧と指標カードを使う画面で、項目の並びと表示幅を確認する。 |
+| データがない状態 | `.adlaire-admin-empty-state` | データのある例と区別して、空の一覧で表示と復帰操作を確認する。 |
+
+行選択や一括操作後に変化する状態は、表示件数、選択属性、実際の対象を照合する。
+
 ## Catalog Governance
 
 | Item | Rule |

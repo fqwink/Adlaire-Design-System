@@ -6,8 +6,7 @@ export const COMPONENTS_PLATFORM_SURFACES_CSS = `.adlaire-backdrop {
 }
 
 .adlaire-dialog {
-  display: grid;
-  gap: 16px;
+  gap: var(--adlaire-space-4);
   max-width: min(560px, calc(100vw - 32px));
   padding: 20px;
   background-color: var(--adlaire-surface-card);
@@ -17,10 +16,18 @@ export const COMPONENTS_PLATFORM_SURFACES_CSS = `.adlaire-backdrop {
   color: var(--adlaire-surface-text);
 }
 
-.adlaire-dialog[aria-modal="true"],
-.adlaire-dialog.is-open {
+.adlaire-dialog[aria-modal="false"],
+.adlaire-dialog-stack > .adlaire-dialog {
   position: relative;
-  z-index: var(--adlaire-layer-modal);
+  inset: auto;
+  display: grid;
+}
+
+.adlaire-dialog.is-open:not([aria-modal="false"]) {
+  margin: auto;
+  height: fit-content;
+  max-height: calc(100vh - 32px);
+  overflow: auto;
 }
 
 .adlaire-dialog-stack {

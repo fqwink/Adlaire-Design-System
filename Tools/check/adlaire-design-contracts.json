@@ -33,20 +33,20 @@
     ]
   },
   "javaScriptSourceHashes": {
-    "TypeScript/Editor/commands.ts": "36ba7f74b2b83bd72354465d1f1475ff8eaa8c34a5873ffc7af2ba14f5480f98",
-    "TypeScript/Editor/core.ts": "809b8fb7faccd868b47d3982a3087d3515e1121da057edf010850beabaf8e862",
-    "TypeScript/Editor/document.ts": "24f22c2f82ba57d051c2238e17499ade271486ec434cd46164320aa033f5eda2",
-    "TypeScript/Editor/events.ts": "74043734dac3dbe3303ba7de50d76da3a314a9aa0909a2b309262b1bf9043613",
-    "TypeScript/Editor/history.ts": "ec65228c3e647268d74df69801b290848be9d5b0b721dc0fe41788464e3fc817",
+    "TypeScript/Editor/commands.ts": "f4cdbd41914d2761d15316c782c3b9fdb701f96e5b386e43ec0e81c03c72d51d",
+    "TypeScript/Editor/core.ts": "baf95e80fbf94b9f790d7db539d1b6964ec5d69bde6b8a9603e520644110f86c",
+    "TypeScript/Editor/document.ts": "5d7cd50336d59e51d3e4a59a9cf99fbbaa41525e0bad962b1c87c455576ce8e3",
+    "TypeScript/Editor/events.ts": "f525bcaad007cd68e875b595c4ff6710faa1b7cc831a488fc457990c6927c043",
+    "TypeScript/Editor/history.ts": "a0df7204d4014891a95e4385e8cb893721890902e1f7e65ce99d28811e2227ee",
     "TypeScript/Editor/index.ts": "b647cea5c97ada5e9c14684d49fff95607991db4f71e533a881ea15302354d9e",
-    "TypeScript/Editor/selection.ts": "7a3a97c103f88aede415a1729d4341906b3719df8e39e743f2fa3397f0225e2b",
-    "TypeScript/Editor/types.ts": "f925cdb93f111b2e423912b724d020d7ccf31099bfd06698cdcbbe5589847068",
-    "TypeScript/Editor/validation.ts": "3c3cf940923c3f26502eab62ee466b985fbeea305564222699ba123aa35c7e96",
-    "TypeScript/EditorUI/wysiwyg.ts": "0ce91bf1a62bebaf421278c42a88a69fb07baa4dc1dbbc728d78bf0b5a900d24",
-    "TypeScript/UI/components.ts": "0adc7950fc92acaa0f40fb37ce85bf70c686d4b1194e6ae9a092e3e4d3a473d2",
-    "TypeScript/UI/content.ts": "c157fa5a96a5c0ed8895f4bd83c90c7ec8bda6687a6c90a1562b052b5e00494e",
-    "TypeScript/UI/dom.ts": "24dda4670b2286bf9ef83f702b73bba9c8be935ea2310d4cdee08886e5693099",
-    "TypeScript/UI/forms.ts": "eeb69b1a853fd6fddb3839d81c0f37edd06cf6a6a3abc0763e7bc91da47e50b8"
+    "TypeScript/Editor/selection.ts": "28a7656887304ec0a037370a41a313f5dd289570f97a099fc4ce6730fe46b0ab",
+    "TypeScript/Editor/types.ts": "ecf1c34c5bcd141bfaa1d72c6b5c856d93fc6acdc19f5a8c74082b6846e84c73",
+    "TypeScript/Editor/validation.ts": "4c778fdfe9d47ff4e49c957e29dd9c79897f00d9a5361786c12917a2b10c6157",
+    "TypeScript/EditorUI/wysiwyg.ts": "d27b81a2bf0f72a7e3108b2ee60eeb0aeee0878399c3cac090273d7fcbe8bad6",
+    "TypeScript/UI/components.ts": "ad042da9d788820b047b07efc306d2271801ec70da4bf21f3954e239f65f2f10",
+    "TypeScript/UI/content.ts": "b1512a21f577ab4e70940d7cc792745a25ae7b9d11adfd4aad85d649d9769d08",
+    "TypeScript/UI/dom.ts": "57b67b2c26cde6a6bf70c66ef768cd03780a31976cc92a1a8874daf6d2481850",
+    "TypeScript/UI/forms.ts": "f0b0c361af5aa8fa6acb18a5d7b38c2ed131934462e4ec0cdac7fd5a70daf81e"
   },
   "generatedJavaScriptPairs": [
     {
@@ -54,8 +54,8 @@
       "source": "TypeScript/UI/components.ts",
       "generated": "UI/components.js",
       "header": "/* Adlaire-Design component interactions */",
-      "bytes": 52329,
-      "sha256": "96980f537124e51d84a72873d8f9c151d6199b610f8119a3069772a48cd64920",
+      "bytes": 61019,
+      "sha256": "0ae140ae20e5722f21e0a958e014698a3c3ac26ef30314cdf69e5557137c3c7e",
       "parityTerms": [
         "data-adlaire-toggle",
         "data-adlaire-dismiss",
@@ -73,8 +73,8 @@
       "source": "TypeScript/UI/forms.ts",
       "generated": "UI/forms.js",
       "header": "/* Adlaire-Design form interactions */",
-      "bytes": 36995,
-      "sha256": "3ca8a8356d7d633d8ae6079eea460bcf8a5e6f5d40a169d13b054b71a7fadde4",
+      "bytes": 39538,
+      "sha256": "fd46157a588f07df59b48f36d342b159386e6a0fc26550f22ebcd31b97542b7f",
       "parityTerms": [
         "data-adlaire-filter-input",
         "data-adlaire-combobox-input",
@@ -92,8 +92,8 @@
       "source": "TypeScript/UI/content.ts",
       "generated": "UI/content.js",
       "header": "/* Adlaire-Design content interactions */",
-      "bytes": 13872,
-      "sha256": "9576073b3e5f9fa7911a8c273f2442ce8ddb90a0249a0b60278bf15316f0ffe6",
+      "bytes": 16832,
+      "sha256": "87ee260b63ce511b7f988a24c470daffed02432b678bc1d226b9b50ee0d6dfcf",
       "parityTerms": [
         "data-adlaire-sort",
         "data-adlaire-code-copy",
@@ -109,8 +109,8 @@
       "source": "TypeScript/EditorUI/wysiwyg.ts",
       "generated": "EditorUI/wysiwyg.js",
       "header": "/* Adlaire-Design WYSIWYG editor interactions */",
-      "bytes": 15581,
-      "sha256": "fed246c259b523aad5eb8312cafaba01b57006a6ebe4fb4cf40d9b1bbf2d4518",
+      "bytes": 15390,
+      "sha256": "55dd2d5106dc96378903f62f5ad8fd9c20846fffb9f8dc726a5f3f3a7d41576b",
       "parityTerms": [
         "data-adlaire-wysiwyg-mode",
         "data-adlaire-wysiwyg-toggle",
@@ -127,8 +127,8 @@
       "source": "TypeScript/Editor/index.ts",
       "generated": "EditorUI/editor.js",
       "header": "/* Adlaire-Design editor core */",
-      "bytes": 59629,
-      "sha256": "4bbdd2c8d858e736a06fee6a4ee4b3923cc668af8a8ee34fcad010ae1a5e2166",
+      "bytes": 74744,
+      "sha256": "d2baba23969d09638e2e4dbad945aad03c2a7cf5f54648a3058bb74768d542a6",
       "parityTerms": [
         "AdlaireEditor",
         "HeadlessEditorController",
@@ -143,7 +143,18 @@
   ],
   "contractCoverage": {
     "minimumComponentContractCount": 31,
-    "minimumInteractionContractCount": 103,
+    "minimumInteractionContractCount": 111,
+    "additionalSampleSections": {
+      "admin-operations-core": [
+        "admin-ops-title"
+      ],
+      "data-workbench-core": [
+        "data-workbench-record-title"
+      ],
+      "form-input-core": [
+        "advanced-ui-title"
+      ]
+    },
     "requiredComponentCoverage": [
       "catalog",
       "sample"
@@ -376,7 +387,7 @@
       "Brand/adlaire-ogp-default.png",
       "Brand/adlaire-image-brand-overview.webp"
     ],
-    "brandFilePattern": "^adlaire-(logo|image|ogp|icon|brand)-.+\\.(svg|png|webp)$",
+    "brandFilePattern": "^adlaire-(?:(?:logo|icon)-.+\\.svg|(?:image|ogp)-.+\\.(?:png|webp)|brand-.+\\.(?:svg|png|webp))$",
     "brandSupportFiles": [
       ".gitkeep",
       "README.md"
@@ -485,7 +496,29 @@
         "adlaire-icon-status-permission-granted.svg",
         "adlaire-icon-status-slo-met.svg"
       ]
-    ]
+    ],
+    "brandMetadata": {
+      "Brand/adlaire-logo-primary.svg": {
+        "width": 720,
+        "height": 160,
+        "sha256": "b891f3505b04327e997910e4a96523050d03f052eb94625a2bfec88e13de3983"
+      },
+      "Brand/adlaire-logo-mark.svg": {
+        "width": 192,
+        "height": 192,
+        "sha256": "e65e7f1d81e4b7df447ff11568155f5c8d2959301bb0d01bc3bb2861c4ab325a"
+      },
+      "Brand/adlaire-ogp-default.png": {
+        "width": 1200,
+        "height": 630,
+        "sha256": "551d96d2988f6bd9cc9606c8d8cd6beb0ccc00b59d815ac90f352a22884694b5"
+      },
+      "Brand/adlaire-image-brand-overview.webp": {
+        "width": 1440,
+        "height": 720,
+        "sha256": "49f6d1459eb4bb58fad833ee4d4778184d5c3e642fa19998f171eaa5e9a8e1f9"
+      }
+    }
   },
   "documentationGovernance": {
     "dataIntegrityRules": {
@@ -563,7 +596,40 @@
       "check-covered contract",
       "Catalog Governance",
       "Pending Tasks"
-    ]
+    ],
+    "termOwners": {
+      "npm packages": [
+        "Docs/README.en.md"
+      ],
+      "Deno-backed generated CSS parity check": [
+        "Docs/README.en.md"
+      ],
+      "Visual Baseline hash": [
+        "Docs/Document_Index"
+      ],
+      "Complete Deno release evidence": [
+        "Docs/Document_Index"
+      ],
+      "zero known check failures": [
+        "Docs/Document_Index"
+      ],
+      "Category naming": [
+        "Docs/Icon_Set_Catalog"
+      ],
+      "Catalog Governance": [
+        "Docs/Icon_Set_Catalog",
+        "Docs/Brand_Asset_Catalog",
+        "Docs/Generic_Component_Catalog",
+        "Docs/Admin_UI_Catalog",
+        "Docs/WYSIWYG_Editor_UI_Catalog"
+      ],
+      "Brand asset inventory is checked": [
+        "Docs/Brand_Asset_Catalog"
+      ],
+      "Pending Tasks": [
+        "Docs/Pending_Tasks"
+      ]
+    }
   },
   "repositoryInventory": {
     "rootFiles": [

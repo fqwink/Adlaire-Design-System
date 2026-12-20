@@ -19,6 +19,7 @@
   padding-left: 20px;
 }
 
+:where([data-adlaire-compat="agws"], #contactForm) :is(
 [aria-label],
 [target="_blank"],
 [rel="stylesheet"],
@@ -31,6 +32,6 @@
 [type="email"],
 [rows],
 [value],
-[for] {
+[for]) {
   font: inherit;
 }

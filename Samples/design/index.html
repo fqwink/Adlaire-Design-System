@@ -264,20 +264,20 @@
         <div class="adlaire-card-header">
           <h2 class="adlaire-section-title">多言語化UI</h2>
         </div>
-        <div class="adlaire-card-body">
+        <div class="adlaire-card-body" data-adlaire-filter>
           <div class="adlaire-language-switcher" aria-label="言語切替">
             <span class="adlaire-language-switcher-label">Language</span>
             <button class="adlaire-language-current" type="button">日本語</button>
             <div class="adlaire-language-list">
-              <a class="adlaire-language-option adlaire-language-option-current" href="#generic-title" aria-current="true">日本語</a>
-              <a class="adlaire-language-option" href="#generic-title">English</a>
-              <a class="adlaire-language-option" href="#generic-title">Deutsch</a>
+              <a data-adlaire-filter-item class="adlaire-language-option adlaire-language-option-current" href="#generic-title" aria-current="true">日本語</a>
+              <a data-adlaire-filter-item class="adlaire-language-option" href="#generic-title">English</a>
+              <a data-adlaire-filter-item class="adlaire-language-option" href="#generic-title">Deutsch</a>
             </div>
           </div>
           <form class="adlaire-filter" aria-label="絞り込みサンプル">
             <div class="adlaire-filter-row">
-              <input class="adlaire-filter-input" type="search" placeholder="Search UI">
-              <span class="adlaire-filter-count" data-adlaire-filter-count>3</span>
+              <input class="adlaire-filter-input" type="search" data-adlaire-filter-input aria-label="言語を絞り込む" placeholder="Search languages">
+              <span class="adlaire-filter-count" data-adlaire-filter-count aria-live="polite">3</span>
             </div>
           </form>
         </div>
@@ -411,7 +411,7 @@
         <span class="adlaire-status-pill" data-sample-overlay-state>overlay states ready</span>
       </div>
       <div class="sample-overlay-grid">
-        <article class="adlaire-dialog" aria-labelledby="sample-dialog-title" role="dialog" aria-modal="true" data-sample-dialog>
+        <article class="adlaire-dialog" aria-labelledby="sample-dialog-title" role="dialog" aria-modal="false" data-sample-dialog>
           <div class="adlaire-dialog-header">
             <h3 id="sample-dialog-title" class="adlaire-dialog-title">Publish confirmation</h3>
             <button class="adlaire-dialog-close" type="button" aria-label="Close dialog" data-sample-toggle-hidden="[data-sample-dialog]">x</button>
@@ -494,8 +494,8 @@
               <span class="adlaire-file-output" data-sample-file-output aria-live="polite">No attachment selected</span>
             </div>
             <div class="adlaire-settings-row">
-              <span>Only show checked states</span>
-              <label><input type="checkbox" data-adlaire-toggle-input="[data-sample-form-toggle]" checked><span class="adlaire-toggle" role="switch" aria-checked="true" data-sample-form-toggle></span></label>
+              <label for="sample-only-checked">Only show checked states</label>
+              <label><input id="sample-only-checked" type="checkbox" data-adlaire-toggle-input="[data-sample-form-toggle]" checked><span class="adlaire-toggle" role="switch" aria-checked="true" data-sample-form-toggle></span></label>
             </div>
             <div class="adlaire-range-field" data-adlaire-range style="--adlaire-range-value: 48%">
               <label class="adlaire-field">Threshold<input class="adlaire-form-control" type="range" min="0" max="100" value="48" data-adlaire-range-input data-adlaire-range-output="[data-sample-range-output]" data-adlaire-range-suffix="%"></label>
@@ -2482,8 +2482,8 @@
         <li class="adlaire-approval-flow-item">Release approval</li>
       </ol>
       <ul class="adlaire-review-checklist">
-        <li class="adlaire-review-checklist-item"><input type="checkbox" checked> Icons counted</li>
-        <li class="adlaire-review-checklist-item"><input type="checkbox" checked> Samples covered</li>
+        <li class="adlaire-review-checklist-item"><label><input type="checkbox" checked> Icons counted</label></li>
+        <li class="adlaire-review-checklist-item"><label><input type="checkbox" checked> Samples covered</label></li>
       </ul>
       <div class="adlaire-responsive-preview">
         <strong>Responsive preview</strong>
@@ -2987,7 +2987,7 @@
         </div>
       </article>
 
-      <article class="adlaire-wysiwyg adlaire-wysiwyg-readonly" data-sample-editor-state>
+      <article class="adlaire-wysiwyg adlaire-wysiwyg-readonly" aria-readonly="true" data-sample-editor-state>
         <div class="adlaire-wysiwyg-header">
           <div class="adlaire-wysiwyg-title">Mobile surface</div>
           <div class="adlaire-wysiwyg-status">readonly</div>

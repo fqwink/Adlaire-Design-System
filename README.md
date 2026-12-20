@@ -1,40 +1,14 @@
 # Adlaire-Design-System
 
-Adlaire-Design-System is the formal system name. `Adlaire-Design` is the current repository name.
+[日本語ガイド](Docs/README.ja.md) · [English guide](Docs/README.en.md) · [利用条件 / License](LICENSE)
 
-Adlaire-Design-System は正式なシステム名です。`Adlaire-Design` は当面のリポジトリ名です。
+Adlaire-Design-System は、デザイントークン、UI 部品、構造化エディターを管理するフロントエンド基盤です。当面のリポジトリ名は `Adlaire-Design` です。
 
-## Language / 言語
+Adlaire-Design-System is the frontend foundation for design tokens, UI components and the structured editor. The current repository name is `Adlaire-Design`.
 
-| Language | Document |
-| --- | --- |
-| English | [Docs/README.en.md](Docs/README.en.md) |
-| 日本語 | [Docs/README.ja.md](Docs/README.ja.md) |
+[全体仕様 / Specification](Docs/Master_Spec) · [索引 / Index](Docs/Document_Index) · [Editor](Docs/Editor_Master_Spec) · [検査契約 / Checks](Tools/check/adlaire-design-contracts.json)
 
-## Contract Anchor / 契約アンカー
-
-This root README is the language gateway. The full English and Japanese README documents above describe the repository in detail.
-
-このルートREADMEは言語選択の入口です。詳細なREADME本文は上記の英語版・日本語版に分離しています。
-
-The language README documents are reader guides. The governing specification remains `Docs/Master_Spec`, and the repository index remains `Docs/Document_Index`.
-
-言語別READMEは読者向けガイドです。仕様正本は `Docs/Master_Spec`、リポジトリ索引は `Docs/Document_Index` です。
-
-Authority remains:
-
-| Area | Source |
-| --- | --- |
-| Overall specification / 全体仕様 | `Docs/Master_Spec` |
-| Repository index / リポジトリ索引 | `Docs/Document_Index` |
-| Editor specification / Editor仕様 | `Docs/Editor_Master_Spec` |
-| Check contract manifest / 検査契約マニフェスト | `Tools/check/adlaire-design-contracts.json` |
-
-The README language split must preserve these checked contracts: Source/output/sample boundary contract, CSS target manifest contract, Editor runtime module registry contract, Generated JavaScript integrity contract, Deno format target coverage, Deno unit test target coverage, Deno-backed generated JavaScript integrity check, and Visual Baseline.
-
-READMEの言語分離後も、Source/output/sample boundary contract、CSS target manifest contract、Editor runtime module registry contract、Generated JavaScript integrity contract、Deno format target coverage、Deno unit test target coverage、Deno-backed generated JavaScript integrity check、Visual Baseline は維持します。
-
-## Generated JavaScript Pair Anchor / 生成JavaScriptペアアンカー
+## 正本と配布物 / Sources and outputs
 
 | Source | Generated output |
 | --- | --- |
@@ -44,6 +18,6 @@ READMEの言語分離後も、Source/output/sample boundary contract、CSS targe
 | `TypeScript/EditorUI/wysiwyg.ts` | `EditorUI/wysiwyg.js` |
 | `TypeScript/Editor/index.ts` | `EditorUI/editor.js` |
 
-`Samples/sample-current.png` is the Visual Baseline reference screenshot.
-Reference screenshot changes require the related source or contract change in the same review unit.
-The Visual Baseline hash, byte size, Visual Baseline dimensions, and Visual Baseline capture procedure are listed in `Tools/check/adlaire-design-contracts.json`.
+[Docs/Master_Spec](Docs/Master_Spec) defines the Source/output/sample boundary contract, CSS target manifest contract, Editor runtime module registry contract and Generated JavaScript integrity contract. [Docs/Document_Index](Docs/Document_Index) lists Deno format target coverage, Deno unit test target coverage and the Deno-backed generated JavaScript integrity check.
+
+[Samples/sample-current.png](Samples/sample-current.png) is the Visual Baseline. See the [sample guide](Samples/README.md) for review instructions. Reference screenshot changes require the related source or contract change in the same review unit. The [check manifest](Tools/check/adlaire-design-contracts.json) records the Visual Baseline hash, byte size, Visual Baseline dimensions and Visual Baseline capture procedure.

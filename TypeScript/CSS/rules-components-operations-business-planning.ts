@@ -86,7 +86,7 @@ export const COMPONENTS_OPERATIONS_BUSINESS_PLANNING_CSS =
 }
 
 .adlaire-resource-calendar {
-  grid-template-columns: minmax(160px, 0.8fr) minmax(0, 1.2fr);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
 }
 
 .adlaire-availability-cell,
@@ -213,7 +213,7 @@ export const COMPONENTS_OPERATIONS_BUSINESS_PLANNING_CSS =
 }
 
 .adlaire-document-library {
-  grid-template-columns: minmax(180px, 0.8fr) minmax(0, 1.2fr);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
 }
 
 .adlaire-folder-tree,

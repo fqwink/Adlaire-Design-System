@@ -4,17 +4,20 @@ export const COMPONENTS_OPERATIONS_DATA_NAVIGATION_CSS =
 .adlaire-language-list,
 .adlaire-language-option {
   display: flex;
-  gap: 8px;
+  gap: var(--adlaire-space-2);
   align-items: center;
 }
 
 .adlaire-language-switcher {
   position: relative;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
 }
 
 .adlaire-language-list {
   flex-direction: column;
-  min-width: 180px;
+  min-width: min(100%, 180px);
+  max-width: 100%;
   padding: 8px;
   background-color: var(--adlaire-surface-card);
   border: 1px solid var(--adlaire-surface-border);

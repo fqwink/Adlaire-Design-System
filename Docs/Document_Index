@@ -2,6 +2,15 @@
 
 The current repository name is `Adlaire-Design`. The formal system name is `Adlaire-Design-System`.
 
+## 目的別の入口
+
+| 目的 | 読む文書 |
+| --- | --- |
+| 利用方法と利用条件を知る | [日本語](README.ja.md) · [English](README.en.md) · [ライセンス](../LICENSE) |
+| 変更や検査の条件を調べる | [作業規則](../AGENTS.md) · [全体仕様](Master_Spec) · [検査契約](../Tools/check/adlaire-design-contracts.json) |
+| 部品とサンプルの対応を調べる | [部品対応表](Component_Contract_Matrix) · [サンプル](../Samples/README.md) |
+| 文書の編集や保存に関する仕様を調べる | [エディター仕様](Editor_Master_Spec) |
+
 ## Governance
 
 | Path | Owner role | Index role |
@@ -117,7 +126,7 @@ The Generated JavaScript integrity contract のバイト数と SHA-256 は `Tool
 | `Brand/` | Brand assets governed by `assetInventory`. |
 | `Brand/README.md` | Brand asset rules. |
 | `Samples/README.md` | Sample rules and coverage. |
-| `Samples/design/` | Product adoption surface, Generic UI, Advanced Input and Design-System UI, Admin UI, WYSIWYG Editor UI, Git Provider UI, Cloud / Infrastructure UI, official 1520 SVG icons, Tokens, Brand, Sample asset/load contract, JavaScript public surface contract, and sample-only state toggles. |
+| `Samples/design/` | Product adoption surface, Generic UI, Advanced Input and Design-System UI, Admin UI, WYSIWYG Editor UI, Git Provider UI, Cloud / Infrastructure UI, examples from the [official icon set](Icon_Set_Catalog), Tokens, Brand, Sample asset/load contract, JavaScript public surface contract, and sample-only state toggles. |
 | `Samples/*.png`, `Samples/*.webp` | Supporting screenshots. |
 
 ## Visual Baseline
@@ -139,7 +148,7 @@ The shell runner covers:
 
 The manifest records:
 
-- Deno type-check target coverage, Deno unit test target coverage, Deno unit test execution, the Deno complete validation gate, Deno required failure message, and bug-fix-zero validation principle.
+- Deno format target coverage, Deno type-check target coverage, Deno unit test target coverage, Deno unit test execution, the Deno complete validation gate, Deno required failure message, and bug-fix-zero validation principle.
 - Generated JavaScript parity contract terms, Generated JavaScript integrity contract metadata, `repositoryInventory`, generated CSS inventory, generated JavaScript inventory, and CSS target metadata.
 - `tokenCategories`, `editorRuntimeModules`, `assetInventory`, `documentationGovernance`, Interaction audit contract coverage, Visual Baseline hash requirements, Visual Baseline dimensions, and Visual Baseline capture procedure.
 
@@ -162,4 +171,5 @@ The manifest records:
 
 - `Tools/check/generate.sh` は TypeScript 正本から配布物とハッシュを更新する。
 - `Tools/check/check-assets.sh` は通常検査の一部として SVG とブランド資産を検査する。
-- `Tools/check/check-browser.sh` は `TypeScript/Tests/browser.ts` を一時ページで実行する。検査範囲は `Samples/README.md` を参照。
+- `Tools/check/check-browser.sh` は `TypeScript/Tests/browser.ts` を一時ページで実行する。リリース検査にも含める。検査範囲は [サンプルの説明](../Samples/README.md) を参照。
+- 通常検査とブラウザ検査は `DOCKER_BIN`、実行パス上の `docker`、macOS の Docker Desktop の順で参照する。明示した実行ファイルが使えない場合は停止する。ブラウザは macOS の Microsoft Edge を既定とし、`BROWSER_BIN` で変更できる。各画面幅の実行上限は実時間で45秒とする。

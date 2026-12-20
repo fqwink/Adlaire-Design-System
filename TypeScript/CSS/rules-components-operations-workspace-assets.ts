@@ -1,17 +1,17 @@
 export const COMPONENTS_OPERATIONS_WORKSPACE_ASSETS_CSS =
   `.adlaire-asset-browser {
-  grid-template-columns: minmax(0, 1.4fr) minmax(220px, 0.8fr);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
 }
 
 .adlaire-thumbnail-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 96px), 1fr));
   gap: 10px;
 }
 
 .adlaire-thumbnail-item {
   display: grid;
-  gap: 8px;
+  gap: var(--adlaire-space-2);
   min-width: 0;
   padding: 8px;
   background-color: var(--adlaire-surface-soft);
@@ -34,7 +34,7 @@ export const COMPONENTS_OPERATIONS_WORKSPACE_ASSETS_CSS =
 
 .adlaire-media-metadata-panel {
   display: grid;
-  gap: 8px;
+  gap: var(--adlaire-space-2);
   padding: 12px;
   background-color: var(--adlaire-surface-soft);
   border: 1px solid var(--adlaire-surface-border);
