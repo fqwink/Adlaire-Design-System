@@ -289,7 +289,7 @@
     {
       "file": "TypeScript/Editor/commands.ts",
       "module": "commands.ts",
-      "responsibility": "Command definitions and command execution.",
+      "responsibility": "コマンドの定義と実行。",
       "requiredExports": [
         "export function applyCommand"
       ]
@@ -297,7 +297,7 @@
     {
       "file": "TypeScript/Editor/core.ts",
       "module": "core.ts",
-      "responsibility": "Editor creation and runtime coordination.",
+      "responsibility": "エディターの生成、処理の調整と確定。",
       "requiredExports": [
         "export class HeadlessEditorController",
         "export function createEditor"
@@ -306,7 +306,7 @@
     {
       "file": "TypeScript/Editor/document.ts",
       "module": "document.ts",
-      "responsibility": "Structured document data and block operations.",
+      "responsibility": "構造化文書の管理とブロック操作。",
       "requiredExports": [
         "export class ToolRegistry",
         "export class BlockRegistry",
@@ -318,7 +318,7 @@
     {
       "file": "TypeScript/Editor/events.ts",
       "module": "events.ts",
-      "responsibility": "Runtime events.",
+      "responsibility": "イベントの生成と購読者への通知。",
       "requiredExports": [
         "export class EventBus",
         "export function editorError"
@@ -327,7 +327,7 @@
     {
       "file": "TypeScript/Editor/history.ts",
       "module": "history.ts",
-      "responsibility": "Undo and redo history, including history reset for document replacement.",
+      "responsibility": "取り消し、やり直し、文書の置換に伴う履歴の初期化。",
       "requiredExports": [
         "export class History",
         "clear(): void"
@@ -336,7 +336,7 @@
     {
       "file": "TypeScript/Editor/index.ts",
       "module": "index.ts",
-      "responsibility": "Public TypeScript entry point.",
+      "responsibility": "TypeScript の公開入口。",
       "requiredExports": [
         "export const AdlaireEditor"
       ]
@@ -344,7 +344,7 @@
     {
       "file": "TypeScript/Editor/selection.ts",
       "module": "selection.ts",
-      "responsibility": "Selection model.",
+      "responsibility": "選択範囲と位置の管理。",
       "requiredExports": [
         "export function normalizeSelection",
         "export function sameSelection"
@@ -353,7 +353,7 @@
     {
       "file": "TypeScript/Editor/types.ts",
       "module": "types.ts",
-      "responsibility": "Shared editor types.",
+      "responsibility": "エディターの共通型。",
       "requiredExports": [
         "export interface EditorDocument",
         "export interface EditorController",
@@ -371,7 +371,7 @@
     {
       "file": "TypeScript/Editor/validation.ts",
       "module": "validation.ts",
-      "responsibility": "Document, command, and selection validation.",
+      "responsibility": "文書、コマンド、選択範囲の検証。",
       "requiredExports": [
         "export function validateDocument",
         "export async function validateDocumentAsync"
@@ -540,8 +540,8 @@
       "TypeScript/UI/component-contracts.ts",
       "TypeScript/UI/interaction-contracts.ts",
       "Representative UI component contract metadata",
-      "Samples are supporting",
-      "official 1520 SVG icons",
+      "見本は確認用資料",
+      "公式 SVG アイコン 1520 件",
       "startup synchronization",
       "matching merged branch",
       "local Git consistency baseline",
@@ -586,16 +586,16 @@
       "Ignored local artifact policy",
       "Token category boundaries",
       "Token family usage discipline",
-      "Category naming",
-      "Brand asset inventory is checked",
+      "分類名",
+      "ブランド資産の照合",
       "Visual Baseline",
       "Visual Baseline dimensions",
       "Visual Baseline capture procedure",
-      "Reference screenshot changes require",
+      "基準画像の変更は",
       "output file unit",
       "check-covered contract",
-      "Catalog Governance",
-      "Pending Tasks"
+      "カタログの管理規則",
+      "作業状況の確認先"
     ],
     "termOwners": {
       "npm packages": [
@@ -613,20 +613,20 @@
       "zero known check failures": [
         "Docs/Document_Index"
       ],
-      "Category naming": [
+      "分類名": [
         "Docs/Icon_Set_Catalog"
       ],
-      "Catalog Governance": [
+      "カタログの管理規則": [
         "Docs/Icon_Set_Catalog",
         "Docs/Brand_Asset_Catalog",
         "Docs/Generic_Component_Catalog",
         "Docs/Admin_UI_Catalog",
         "Docs/WYSIWYG_Editor_UI_Catalog"
       ],
-      "Brand asset inventory is checked": [
+      "ブランド資産の照合": [
         "Docs/Brand_Asset_Catalog"
       ],
-      "Pending Tasks": [
+      "作業状況の確認先": [
         "Docs/Pending_Tasks"
       ]
     }
@@ -1038,7 +1038,7 @@
       "Visual Baseline",
       "Visual Baseline dimensions",
       "Visual Baseline capture procedure",
-      "Reference screenshot changes require",
+      "基準画像の変更は",
       "Samples/sample-current.png"
     ],
     "requiredDocs": [

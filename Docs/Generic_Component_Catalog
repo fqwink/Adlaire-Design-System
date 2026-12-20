@@ -1,39 +1,31 @@
-# Adlaire-Design-System Generic Component Catalog
+# Adlaire-Design-System 汎用部品カタログ
 
-This catalog governs reusable public UI, content UI, form UI, layout UI, utility UI, and Git Provider UI for Adlaire-Design-System.
+当面のリポジトリ名は `Adlaire-Design`。[全体仕様](Master_Spec) に基づき、共通の表示・操作部品を定める。
 
-The current repository name is `Adlaire-Design`. The formal system name is `Adlaire-Design-System`.
+## 管理範囲
 
-`Docs/Master_Spec` is the higher-level source of truth. This catalog is a catalog source within that authority model, not a separate source of truth.
-
-## Scope
-
-| Owns | Does not own |
+| 担当する範囲 | 他の仕様で扱う範囲 |
 | --- | --- |
-| Generic public UI components | Admin-only UI |
-| Content and documentation UI | WYSIWYG Editor UI |
-| Form UI | Official SVG icon files |
-| Layout UI | Brand asset files |
-| Git Provider UI | Editor runtime internals |
+| 汎用の公開画面 | 管理専用の画面 |
+| コンテンツと文書 | WYSIWYG 編集画面 |
+| フォーム | 公式 SVG ファイル |
+| レイアウト | ブランド資産 |
+| Git 連携 | エディター本体 |
 
-## Implementation Targets
+## 配布物の分担
 
-| Target | Role |
+| 配布物 | 役割 |
 | --- | --- |
-| `UI/components.css` | Reusable public components and Admin-shared surfaces. |
-| `UI/components.js` | Component behavior. |
-| `UI/content.css` | Content and documentation UI. |
-| `UI/content.js` | Content behavior. |
-| `UI/forms.css` | Form UI. |
-| `UI/forms.js` | Form behavior. |
-| `UI/grid.css` | Grid and section layout. |
-| `UI/layout.css` | Page, app shell, and split pane layout. |
-| `UI/utilities.css` | Small utilities. |
-| `Tokens/` | Shared values only when they serve multiple components. |
+| `UI/components.css`、`UI/components.js` | 公開画面と管理画面で共用する部品と操作 |
+| `UI/content.css`、`UI/content.js` | コンテンツと文書の表示・操作 |
+| `UI/forms.css`、`UI/forms.js` | 入力とフォームの操作 |
+| `UI/grid.css`、`UI/layout.css` | グリッド、節、ページ、アプリ全体の枠と領域の分割 |
+| `UI/utilities.css` | 小規模な補助クラス |
+| `Tokens/` | 複数の部品で共用する値 |
 
-## Implemented Groups
+## 実装済みの部品群
 
-| Group | Examples | State |
+| 分類 | 部品例（識別用の英語表記） | 状態 |
 | --- | --- | --- |
 | Surface UI | card, panel, well, surface grid, surface item | 実装済み |
 | Action UI | action row, button group, toolbar, CTA | 実装済み |
@@ -149,9 +141,9 @@ The current repository name is `Adlaire-Design`. The formal system name is `Adla
 | Cloud / Infrastructure UI | service card, region, environment, resource grid, topology, runtime, database, storage, queue, worker, domain, certificate, secret, quota, cost | 実装済み |
 | Accessibility UI | skip link, focus ring, landmark label, screen-reader helpers | 実装済み |
 
-## Required Class Families
+## 必須クラス
 
-This catalog expects the following class families to remain implemented:
+次のクラスはカタログと配布 CSS の両方で維持する。
 
 - `.adlaire-card`
 - `.adlaire-panel`
@@ -980,17 +972,9 @@ This catalog expects the following class families to remain implemented:
 
 動的に付く状態クラスは初期 HTML の件数に含めず、操作前後の値、フォーカスと表示を検査する。
 
-## Catalog Governance
+## カタログの管理規則
 
-| Item | Rule |
-| --- | --- |
-| Implementation state | Use `実装済み`, `策定済み`, or `対象外`. |
-| Required class families | Treat listed classes as a check-covered contract between this catalog and generated CSS. |
-| Out of scope | WYSIWYG-only UI, Admin-only classification, official SVG icon files, brand assets. |
-| Synchronization | Update `Docs/Master_Spec`, target generated files, TypeScript source, and checks when needed. |
-| Change unit | Specification, catalog, implementation, and check updates are reviewed together. |
-
-Samples can demonstrate these components, but Samples are not the source of truth.
+状態は `実装済み`、`策定済み`、`対象外` で示す。上記の管理範囲に従い、変更時は `Docs/Master_Spec`、このカタログ、TypeScript 正本、対応する生成 CSS・JavaScript と検査をまとめて確認する。見本は動作と外観を確認するために使う。
 
 ## 入力・一覧の操作
 
@@ -1013,3 +997,15 @@ Samples can demonstrate these components, but Samples are not the source of trut
 モーダルは最後に開いた面を最前面にし、背景操作を制限する。同じ対象を参照する起動元の状態を揃える。内側で処理された Escape は外側へ適用しない。静的な見本には `aria-modal="false"` を指定する。閉じた要素は `hidden` で表示とフォーカスの両方から外す。通知の削除時は、通知内にフォーカスがあった場合だけ近くの操作先へ移す。
 
 タブの初期選択は有効な選択項目、次に先頭の有効項目を優先する。全項目が無効なら移動先を設けない。タブや保存ビューの選択には矢印、Home、End を使う。幅変更ハンドルは左右キーとドラッグに対応し、右から左の配置では方向を反転する。幅を確保できないときは縦に積む。
+
+## 状態変化の受け入れ条件
+
+| 対象 | 照合内容 |
+| --- | --- |
+| 入力と検証 | `input` と `change` のどちらからも最終値を反映し、連続した通知で同じ変更を二重に扱わない。`pattern` などの制約変更後も有効性、説明、概要を更新する。概要には `label[for]` を含む関連ラベルを優先する。 |
+| フォーム | `form` 属性を含めて所有者を特定する。同名ラジオの組全体で選択・変更・エラーを同期する。初期値を省略した範囲入力はブラウザの実効初期値と比較する。 |
+| 初期化 | リセット確定後はフォーム外の関連入力、比較スライダーの位置、日付プリセット、検証概要も初期値に合わせる。リセットが取り消された場合は変更しない。手入力後のプリセットは両端の値から再判定する。 |
+| 操作制限 | コンボボックスが無効または読み取り専用になったら候補を閉じ、無効な候補への参照を取り除く。トークンの操作対象は表示入力とし、隠し項目を先頭に置いても禁止時は削除や通知をしない。 |
+| 表 | 数値は符号、整数部の桁数、各桁と小数部で大小を判定し、桁の大きい整数も区別する。列表示は結合前の論理列に基づき、再表示で見出し、明細、集計の列幅を元に戻す。対応できない表では操作を開始しない。 |
+| モーダル | 表示中に追加された背景要素も操作対象から外す。開いた要素を直接取り外した場合も残る階層を再評価し、背景の元の状態とフォーカスを回復する。 |
+| タブとカルーセル | 非表示のタブを選択せず、選択先、フォーカス、対応パネルを一致させる。スライド内で操作したボタンが非表示になる場合は次の操作先にフォーカスを移す。 |

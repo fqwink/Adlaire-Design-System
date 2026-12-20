@@ -1,24 +1,20 @@
-# Adlaire-Design-System Admin UI Catalog
+# Adlaire-Design-System 管理画面カタログ
 
-This catalog governs Admin-only UI patterns used by administrators, operators, editors, reviewers, and maintainers in Adlaire-Design-System.
+当面のリポジトリ名は `Adlaire-Design`。[全体仕様](Master_Spec) に基づき、管理者、運用担当者、編集者、レビュー担当者、保守担当者のための操作を定める。
 
-The current repository name is `Adlaire-Design`. The formal system name is `Adlaire-Design-System`.
+## 管理範囲
 
-`Docs/Master_Spec` is the higher-level source of truth. This catalog is a catalog source within that authority model, not a separate source of truth.
-
-## Scope
-
-| Owns | Does not own |
+| 担当する範囲 | 他の仕様で扱う範囲 |
 | --- | --- |
-| Admin dashboard UI | Generic public-only UI |
-| Settings and data-list UI | WYSIWYG Editor UI |
-| Bulk action and danger-zone UI | Official SVG icon files |
-| Permission, role, scope, audit, and security UI | Editor runtime internals |
-| Admin layout and responsive policy | Brand asset files |
+| 管理ダッシュボード | 公開画面専用の部品 |
+| 設定とデータ一覧 | WYSIWYG 編集画面 |
+| 一括操作と削除などの取り消しにくい操作 | 公式 SVG ファイル |
+| 権限、役割、範囲、監査とセキュリティ | エディター本体 |
+| 管理画面の配置と画面幅への対応 | ブランド資産 |
 
-## Implemented Groups
+## 実装済みの部品群
 
-| Group | Examples | State |
+| 分類 | 部品例（識別用の英語表記） | 状態 |
 | --- | --- | --- |
 | Dashboard | admin dashboard, KPI card, status board | 実装済み |
 | Settings | settings rows, environment switcher, feature flags | 実装済み |
@@ -31,7 +27,7 @@ The current repository name is `Adlaire-Design`. The formal system name is `Adla
 | Responsive System | mobile stack, mobile scroll, mobile actions, admin layout | 実装済み |
 | Operational Feedback | bulk feedback, progress, table state, skeleton loading | 実装済み |
 
-## Required Class Families
+## 必須クラス
 
 - `.adlaire-admin-dashboard`
 - `.adlaire-admin-settings`
@@ -73,14 +69,10 @@ The current repository name is `Adlaire-Design`. The formal system name is `Adla
 
 行選択や一括操作後に変化する状態は、表示件数、選択属性、実際の対象を照合する。
 
-## Catalog Governance
+## カタログの管理規則
 
-| Item | Rule |
-| --- | --- |
-| Implementation state | Use `実装済み`, `策定済み`, or `対象外`. |
-| Required class families | Treat listed classes as a check-covered contract between this catalog and generated CSS. |
-| Out of scope | Generic public-only UI, WYSIWYG Editor UI, official SVG icon files, brand assets. |
-| Synchronization | Update `Docs/Master_Spec`, this catalog, generated CSS/JS, TypeScript source, and checks when needed. |
-| Change unit | Specification, catalog, implementation, and check updates are reviewed together. |
+状態は `実装済み`、`策定済み`、`対象外` で示す。上記の管理範囲に従い、変更時は `Docs/Master_Spec`、このカタログ、TypeScript 正本、対応する生成 CSS・JavaScript と検査をまとめて確認する。必須クラスを配布 CSS と照合し、見本は動作と外観の確認に使う。
 
-Samples can demonstrate Admin UI, but Samples are not the source of truth.
+## 複数の操作ボタンがある場合
+
+同じサイドバーを操作するすべてのボタンについて、開閉後、画面幅の変更後、外側の操作で閉じた後に `aria-expanded` と表示を照合する。一覧の選択や列表示の共通規則は [汎用部品](Generic_Component_Catalog) に従う。

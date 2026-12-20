@@ -1,5 +1,5 @@
-# Adlaire-Design-System Pending Tasks
+# Adlaire-Design-System 作業状況の確認先
 
-Task requests and status are tracked in [GitHub Issues](https://github.com/fqwink/Adlaire-Design-System/issues). This file is retained for existing links and does not contain a separate task list.
+当面のリポジトリ名は `Adlaire-Design`。依頼、進捗、完了条件は [GitHub Issues](https://github.com/fqwink/Adlaire-Design-System/issues) で管理する。このページは既存リンクからの案内に限る。
 
-The specification source remains [Docs/Master_Spec](Master_Spec).
+[全体仕様](Master_Spec) · [文書索引](Document_Index)

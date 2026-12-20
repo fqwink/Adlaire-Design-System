@@ -29,17 +29,49 @@ groups = icons.group_by { |file| Digest::SHA256.file(file).hexdigest }.values.se
 shared = groups.map { |group| group.map { |file| File.basename(file) }.sort }.sort
 expected = asset_inventory.fetch("sharedIconFiles")
 abort("[Icon aliases] changed groups: #{((shared - expected) + (expected - shared)).inspect}") unless shared == expected
-catalog = File.read(File.join(root, "Docs/Icon_Set_Catalog"))
-abort("[Icon inventory] catalog count mismatch") unless catalog.include?("exactly #{icons.length} SVG files")
+catalog = File.read(File.join(root, "Docs/Icon_Set_Catalog")).gsub(/<!--.*?-->/m, "")
+abort("[Icon inventory] catalog count mismatch") unless catalog.scan(/公式 SVG アイコン (\d+) 件/).flatten == [icons.length.to_s]
+
+# A title or a definition alone is not a drawing. Follow local uses without
+# treating unreferenced symbols as visible or looping through cyclic references.
+def icon_drawing?(node, ids, ancestors = [])
+  return false if ancestors.any? { |ancestor| ancestor.equal?(node) } || node.namespace != "http://www.w3.org/2000/svg"
+  a = node.attributes
+  return false if a["display"] == "none" || a["visibility"] == "hidden"
+  case node.name
+  when "svg", "g", "symbol"
+    node.elements.any? do |child|
+      child.name != "symbol" && icon_drawing?(child, ids, ancestors + [node])
+    end
+  when "use"
+    id = (a["href"] || a["xlink:href"]).to_s[/\A#(.+)\z/, 1]
+    ids[id] && icon_drawing?(ids[id], ids, ancestors + [node])
+  when "path"
+    a["d"].to_s.match?(/\A\s*M\s*[-+.\d]/i)
+  when "circle"
+    a["r"].to_f.positive?
+  when "ellipse"
+    a["rx"].to_f.positive? && a["ry"].to_f.positive?
+  when "rect"
+    a["width"].to_f.positive? && a["height"].to_f.positive?
+  when "line"
+    a["x1"].to_f != a["x2"].to_f || a["y1"].to_f != a["y2"].to_f
+  when "polyline", "polygon"
+    a["points"].to_s.strip.split(/[\s,]+/).size >= 4
+  end
+end
 
 icons.each do |icon|
   begin
     svg = REXML::Document.new(File.read(icon)).root
     abort("[Icon geometry] #{icon}") unless svg && svg.name == "svg" && svg.attributes["viewBox"] == "0 0 24 24"
+    ids = {}
     svg.each_recursive do |element|
       next unless element.is_a?(REXML::Element)
+      ids[element.attributes["id"]] = element if element.attributes["id"]
       abort("[Icon stroke] #{icon}") unless [nil, "2"].include?(element.attributes["stroke-width"])
     end
+    abort("[Icon drawing] missing SVG geometry: #{icon}") unless icon_drawing?(svg, ids)
     abort("[Icon sizing] #{icon}") unless [nil, "2"].include?(svg.attributes["stroke-width"]) && !svg.attributes["width"] && !svg.attributes["height"]
   rescue REXML::ParseException => error
     abort("[Icon XML] #{icon}: #{error.message}")
@@ -54,7 +86,11 @@ abort("[Icon inventory] sample official total must be #{expected_icon_count}") u
 sample_icons = html.scan(/<img\b[^>]*\ssrc=["']\.\.\/\.\.\/Icons\/([^"']+)["']/).flatten.uniq
 missing = sample_icons - icons.map { |path| File.basename(path) }
 abort("[Icon inventory] missing sample icons: #{missing.join(", ")}") unless missing.empty?
-abort("[Icon inventory] sample count mismatch") unless !sample_icons.empty? && catalog.include?("固有の参照先は #{sample_icons.length} 件")
+listed = catalog.scan(/固有の参照先は (\d+) 件/).flatten
+abort("[Icon inventory] sample count mismatch") unless !sample_icons.empty? && listed == [sample_icons.length.to_s]
+guide = File.read(File.join(root, "Samples/README.md")).gsub(/<!--.*?-->/m, "")
+counts = guide.scan(/見本が参照する異なるファイルは (\d+) 件/).flatten
+abort("[Icon inventory] Samples/README.md expected #{sample_icons.length} distinct icons") unless counts == [sample_icons.length.to_s]
 
 def brand_dimensions(file, data)
   case File.extname(file)

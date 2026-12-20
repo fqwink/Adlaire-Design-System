@@ -1,48 +1,48 @@
-# Adlaire Editor Master Specification
+# Adlaire-Design-System エディター仕様
 
-`Docs/Editor_Master_Spec` is the source of truth for the structured editor runtime and WYSIWYG Editor UI details.
+当面のリポジトリ名は `Adlaire-Design`。`Docs/Editor_Master_Spec` は構造化エディター本体と WYSIWYG 編集画面の詳細仕様を定める。[全体仕様](Master_Spec) · [文書索引](Document_Index) · [編集画面の部品一覧](WYSIWYG_Editor_UI_Catalog)
 
-## Scope
+## 対象範囲
 
-| Area | Managed by |
+| 対象 | 管理場所 |
 | --- | --- |
-| Editor runtime source | `TypeScript/Editor/` |
-| Editor runtime output | `EditorUI/editor.js` |
-| WYSIWYG Editor UI source | `TypeScript/EditorUI/wysiwyg.ts` |
-| WYSIWYG Editor UI output | `EditorUI/wysiwyg.css`, `EditorUI/wysiwyg.js` |
-| WYSIWYG UI catalog | `Docs/WYSIWYG_Editor_UI_Catalog` |
+| 編集処理の正本 | `TypeScript/Editor/` |
+| エディター本体の配布版 | `EditorUI/editor.js` |
+| 編集画面の操作の正本 | `TypeScript/EditorUI/wysiwyg.ts` |
+| 編集画面の配布物 | `EditorUI/wysiwyg.css`、`EditorUI/wysiwyg.js` |
+| 編集画面のカタログ | `Docs/WYSIWYG_Editor_UI_Catalog` |
 
-## Runtime Modules
+## モジュールの分担
 
-| Module | Responsibility |
+| ファイル | 責務 |
 | --- | --- |
-| `core.ts` | Editor creation and runtime coordination. |
-| `document.ts` | Structured document data and block operations. |
-| `commands.ts` | Command definitions and command execution. |
-| `selection.ts` | Selection model. |
-| `history.ts` | Undo and redo history, including history reset for document replacement. |
-| `validation.ts` | Document, command, and selection validation. |
-| `events.ts` | Runtime events. |
-| `types.ts` | Shared editor types. |
-| `index.ts` | Public TypeScript entry point. |
+| `core.ts` | エディターの生成、処理の調整と確定。 |
+| `document.ts` | 構造化文書の管理とブロック操作。 |
+| `commands.ts` | コマンドの定義と実行。 |
+| `selection.ts` | 選択範囲と位置の管理。 |
+| `history.ts` | 取り消し、やり直し、文書の置換に伴う履歴の初期化。 |
+| `validation.ts` | 文書、コマンド、選択範囲の検証。 |
+| `events.ts` | イベントの生成と購読者への通知。 |
+| `types.ts` | エディターの共通型。 |
+| `index.ts` | TypeScript の公開入口。 |
 
-The Editor runtime module registry contract keeps this table, the flat `TypeScript/Editor/*.ts` file set, `TypeScript/Editor/index.ts` re-exports, generated `EditorUI/editor.js`, and repository checks synchronized whenever runtime modules change.
+Editor runtime module registry contract に従い、上表、`TypeScript/Editor/*.ts` の直下の構成、`TypeScript/Editor/index.ts` の再公開、配布版 `EditorUI/editor.js`、検査契約の `editorRuntimeModules` を同時に照合する。
 
-The runtime keeps invalid commands from mutating document state. Duplicate block identifiers, invalid payloads, and invalid selection references are errors.
+ブロック ID の重複、不正な操作内容、存在しない選択位置を検出したら、元の状態を保持してエラーを返す。
 
-## Runtime Contract
+## 各処理の境界（Runtime Contract）
 
-| Contract | Rule |
+| 責務 | 守る条件 |
 | --- | --- |
-| Public entry point | `TypeScript/Editor/index.ts` exports the runtime modules and the `AdlaireEditor` browser global. |
-| Command boundary | `commands.ts` owns command execution and returns non-mutating failures for invalid commands. |
-| Document boundary | `document.ts` owns block creation, registries, normalization, paste handling, and block lookup helpers. |
-| Selection boundary | `selection.ts` owns selection position helpers and must not mutate documents. |
-| History boundary | `history.ts` owns undo/redo state, history reset, and isolated document snapshots. |
-| Validation boundary | `validation.ts` owns document, block, command, and selection validation. |
-| Event boundary | `events.ts` owns editor event and error construction. |
-| Type boundary | `types.ts` owns shared runtime types and does not import implementation modules. |
-| Output boundary | `EditorUI/editor.js` is generated runtime output and is checked for the public browser global. |
+| 公開入口 | `TypeScript/Editor/index.ts` から公開する操作とブラウザの `AdlaireEditor` の対応を明示する。 |
+| 操作（Command boundary） | `commands.ts` では不正な入力による変更を拒否する。 |
+| 文書（Document boundary） | `document.ts` はブロックの生成と検索、ツール登録、正規化、貼り付けを扱う。 |
+| 選択（Selection boundary） | `selection.ts` は位置の移動時に文書を書き換えない。 |
+| 履歴（History boundary） | `history.ts` は履歴を独立した複製で保持し、文書の置換確定時に初期化する（history reset）。 |
+| 検証（Validation boundary） | `validation.ts` は文書、ブロック、コマンド、選択範囲を判定する。 |
+| 通知（Event boundary） | `events.ts` でイベントとエラーを生成する。 |
+| 型（Type boundary） | `types.ts` に共通型を定義し、実装モジュールへの依存を持たせない。 |
+| 配布（Output boundary） | `EditorUI/editor.js` を生成し、ブラウザで公開される操作を確認する。 |
 
 読み取り専用時は `undo()` と `redo()` を履歴の取り出し前に拒否し、`changed: false` と `command.readOnly` を返す。文書・選択範囲・保存状態・履歴を保持し、読み取り専用を解除すると同じ履歴を使える。正本と `EditorUI/editor.js` の両方でこの動作を検査する。
 
@@ -70,7 +70,7 @@ The runtime keeps invalid commands from mutating document state. Duplicate block
 
 ### 取り込みと編集の境界
 
-- 文書は有限な数値を含む JSON とし、ブロック ID は子孫を含めて文書内で一意にする。子を許可するのは標準では `callout` と `component`。未対応の型は元の型とデータを保持する。重複 ID や許可されない親子関係を含む初期文書は復旧用の下書きとして保持し、構造を直した文書を `setDocument` で渡す。差し替え時に構造や同期検証が不正なら現在の文書・履歴を維持する。
+- 文書は有限な数値を含む JSON とし、ブロック ID は子孫を含めて文書内で一意にする。子を許可するのは標準では `callout` と `component`。未対応の型は元の型とデータを保持する。重複 ID や許可されない親子関係を含む初期文書は復旧用の下書きとして保持し、構造を直した文書を `setDocument` で渡す。差し替え時は構造、同期・非同期の検証がすべて成功するまで現在の文書・履歴を維持する。
 - 挿入の `index` は先頭の 0 から末尾の要素数までの整数。省略時は末尾に置く。`select: true` で挿入したブロックを選択する。移動の `toIndex` は移動元を外した後の兄弟要素を基準にする。ロック解除は対象ブロックの `meta.locked` を単独で `false` にする。祖先のロックは先に解除する。
 - 分割位置には対象 ID、`["code"]` または `["text", 番号, "text"]`、文字列内の整数オフセットを指定する。位置省略時はコード・段落・見出し・引用・コールアウトの末尾に空の後続ブロックを作る。分割後の ID は既存のものと重ならないよう採番する。結合は同型でツールが対応し、子がなくメタ情報と必要な書式が一致する場合に限る。コードは対象の末尾に元の本文をそのまま連結し、改行は加えない。
 - 変更前にコマンドと履歴を準備する。一括編集は全体を確定するか、文書・選択・履歴・未保存状態を維持する。同値更新では履歴と変更通知を増やさない。購読者は登録順に各自の複製を受け取る。例外はイベント種別とともに記録し、後続の購読者への通知を続ける。
@@ -79,54 +79,58 @@ The runtime keeps invalid commands from mutating document state. Duplicate block
 
 1. ツールは種別と型名の組で登録する。同じ組は後の登録が優先される。`get("code", "block")` と `get("code", "inline")` は別々に取得できる。種別省略時はブロックを優先する。
 2. `canDispatch` では登録した処理を実行しない。実行時は各ブロックの検証を一度だけ開始する。`validation.pending` の間は発行を開始せず、古い版の完了通知を破棄する。非同期検証の不合格や例外があっても復旧用の下書きは残す。
-3. `EditorConfig.defaultBlock` は生成時に登録を確認する。独立した貼り付け関数には `handlePaste(event, registry, defaultBlock)` として明示的に渡す。`onPaste` の結果を登録順に検査し、最初に受理されたデータだけを使う。全ツールが辞退した場合は既定の段落、または指定した型を使い、コードには文字列を渡す。処理が例外を返した場合は貼り付けを中止する。
+3. `EditorConfig.defaultBlock` は生成時に登録を確認する。独立した貼り付け関数には `handlePaste(event, registry, defaultBlock)` として明示的に渡す。`onPaste` の結果を登録順に検査し、最初に受理されたデータだけを使う。テキストを全ツールが辞退した場合は既定の段落、または指定した型を使い、コードには文字列を渡す。処理が例外を返した場合は貼り付けを中止する。
 4. 標準の画像とファイルは相対パス、ルート相対パス、ホストを持つ HTTP・HTTPS を許可する。空値、空白、制御文字、バックスラッシュ、`//` で始まる参照を拒否する。リンクにはフラグメント、`mailto:`、`tel:` も使える。下書きは復旧用に原文を保つ。表示前に `sanitizeDocument` を適用して無効なリンク指定を除去し、無効な画像・ファイル参照は空にする。発行前には検証合格が必要となる。
 5. `sanitizer` とツールの `sanitize` は予約済みの設定欄で、独自ルールの実行機能はない。標準の参照先制限は常に有効。独自ブロックは `normalize` と `validate` でその型の入力を処理する。
 
-## Runtime Responsibility Checkpoints
+## 文書を失わないための受け入れ条件
 
-| Module | Checkpoint |
+次の表は実装と回帰試験の判定基準である。復旧用に開けることと、安全に編集や発行ができることは別々に確認する。
+
+| 操作 | 受け入れ条件 |
 | --- | --- |
-| `core.ts` | `HeadlessEditorController`, `dispatch`, `dispatchBatch`, read-only enforcement, save request, save completion, save failure, publish request, publish completion, publish failure, validation summary, readOnly transition, checkpoint labels, and state snapshot access stay in runtime coordination. |
-| `commands.ts` | `applyCommand`, block mutation commands, and non-mutating failure results stay in the command boundary. |
-| `document.ts` | `ToolRegistry`, `BlockRegistry`, document cloning, block lookup, normalization, and paste handling stay in the document boundary. |
-| `selection.ts` | selection validation, normalization, first/last/next/previous position helpers, and selection equality stay in the selection boundary. |
-| `history.ts` | `History`, undo, redo, clear, snapshot cloning, history reset, and history limit enforcement stay in the history boundary. |
-| `validation.ts` | `sanitizeDocument`, `validateDocument`, `validateDocumentAsync`, and block validation stay in the validation boundary. |
-| `events.ts` | `EventBus`, event subscription, event emission, and editorError construction stay in the event boundary. |
-| `types.ts` | `EditorDocument`, `EditorBlock`, `EditorCommand`, `EditorSelection`, `EditorError`, save state snapshot, publish state snapshot, validation summary, checkpoint, completeSave controller contract, failSave controller contract, completePublish controller contract, failPublish controller contract, and public controller types stay in the type boundary. |
+| 取り込み | JSON で往復できる値だけを受理する。配列の欠番と追加キーは独立に調べる。既知ブロックの必須値は補完前に確認し、`code` の空オブジェクトを空の本文として取り込まない。省略値の初期化は新規作成時に限る。 |
+| 原本と拡張データ | 未登録の型には取り込み前後で警告し、元の型とデータを維持する。`unsupported` の `data.originalData` はオブジェクトに限り、配列など保持できない値や、正規化で消える追加属性を含む差し替えは拒否する。独自情報は文書の `meta` または登録済みツールで扱う。 |
+| 差し替え | `setDocument` は候補の検証がすべて成功してから履歴を初期化する。非同期検証中も編集中の文書を保持する。失敗、例外、別の差し替えや編集で古くなった結果は元の文書や保存状態に反映しない。 |
+| 分割・結合 | 操作前に本文全体、書式、双方の型と構造を検査する。文字列を誤って格納した段落、未知のインライン要素が混在する段落は原文のまま残す。結合元の削除は全内容を保持できると確認した後に限る。対象と結合元を交換した場合、一括操作の途中でも同じ条件を適用する。 |
+| 文字位置 | オフセットは UTF-16 のコード単位で測り、サロゲートペアの間を選択端点や分割位置にしない。`A😀B` では 1 と 3 を許し、2 を拒否する。 |
+| 位置情報 | `sourceRange` は原本への参照で、開始・終了は非負の安全な整数、開始は終了以下とする。分割・結合後の対応が不明なら範囲を無効にし、取り消しで元に戻す。`validationState` は `valid`、`invalid`、`warning` に限る。 |
+| 復旧 | 文書内の既知の不正やロックで実行できない操作は事前判定でも拒否する。修正対象を識別できるエラーを返し、原本を退避して修正した文書で差し替えられることを確認する。 |
+| 検証中の変更 | 検証中に同じエディターへ再入する更新は成功扱いにしない。確定直前に文書の版と読み取り専用状態を再照合する。失敗時に履歴を積まず、例外後や制限解除後に操作を再開できることを確認する。 |
+| 購読中の変更 | 確定した版ごとに戻り値と通知を固定する。通知が次の編集を起こしても、A の後に B を受理したなら A と B を順に各1回通知する。 |
+| 公開関数 | `applyCommand` は構造または同期検証が不正なら拒否する。非同期検証と発行可否はコントローラーで管理する。失敗結果や公開された準備処理を通じて入力の未編集部分を書き換えられないようにする。 |
+| 貼り付け | ツールが返す値の構造を検査し、正規化後の値を検証する。全ツールが辞退した場合の文字列への退避はテキストだけに適用し、未対応のファイルを文字列化して挿入しない。 |
+| 表示 | `sanitizeDocument` は表示用の複製でのみ処理する。独自データ内の同名キーと標準の書式やリンクを区別する。未知の値をリンクとして解釈せず、標準の参照先制限を維持する。 |
 
-## UI Surface
+## 実装ごとの確認項目（Runtime Responsibility Checkpoints）
 
-WYSIWYG Editor UI covers:
+| モジュール | 確認項目 |
+| --- | --- |
+| `core.ts` | `HeadlessEditorController` の `dispatch`、`dispatchBatch`、読み取り専用への移行（readOnly transition）、検証の集計（validation summary）、履歴の識別名（checkpoint labels）、保存と発行の要求・応答。 |
+| `commands.ts` | `applyCommand` の失敗時に入力が不変であること（non-mutating failure results）。 |
+| `document.ts` | `ToolRegistry` と `BlockRegistry`、文書の複製、ブロック検索、正規化、貼り付け。 |
+| `selection.ts` | 前後・先頭・末尾への移動と選択の同一性（selection equality）。 |
+| `history.ts` | `History` の取り消し、やり直し、上限、消去、履歴の複製（snapshot cloning）。 |
+| `validation.ts` | `validateDocument`、`validateDocumentAsync`、ブロック検証と `sanitizeDocument`。 |
+| `events.ts` | `EventBus` の購読、通知、エラー生成（editorError construction）。 |
+| `types.ts` | `EditorDocument`、`EditorBlock`、`EditorCommand`、`EditorSelection`、`EditorError` と公開型（public controller types）。 |
 
-- editor shell
-- toolbar
-- inline toolbar
-- block selection
-- block insertion
-- transformation
-- drag and reorder affordances
-- mobile toolbar and bottom sheet
-- readonly, disabled, locked, warning, and error states
-- publication and accessibility support surfaces
+## 編集画面と検査範囲
 
-Concrete class coverage is maintained in `Docs/WYSIWYG_Editor_UI_Catalog`.
+[編集画面のカタログ](WYSIWYG_Editor_UI_Catalog) は画面枠、ツールバー、選択、挿入、変換、並べ替え、モバイルシート、警告・エラー、操作制限、発行、アクセシビリティを扱う。[汎用 UI](Generic_Component_Catalog) と [管理 UI](Admin_UI_Catalog) の分担に従い、見本は確認用に使う。
 
-## Boundaries
-
-- Generic public UI belongs in `Docs/Generic_Component_Catalog`.
-- Admin UI belongs in `Docs/Admin_UI_Catalog`.
-- Editor runtime internals belong in this file and `TypeScript/Editor/`.
-- Samples may demonstrate editor UI, but Samples are not the source of truth.
-
-## Checks
-
-The repository check verifies required files, generated outputs, catalog governance terms, editor runtime exports, structural runtime file/API markers, controller state APIs, module boundaries, the Editor runtime module registry contract, and forbidden dependency patterns.
+検査は必須ファイル、カタログ、モジュール表、公開操作、配布物と状態遷移を対象とする。通常操作の比較では変更前後の文書を順に記録し、全件を取り消してからやり直す。性能の比較ではブロック数、操作数、予備実行と計測回数をそろえ、正規化、実行可否の照会、更新を別々に測る。
 
 ## 保存・発行の応答と編集履歴
 
-保存と発行の要求は独立して管理する。呼び出し側は要求ごとに `request.state.requestId` を保持し、同じエディターの対応する通知に渡す。
+保存と発行の要求は独立して管理する。付随情報も JSON として保持できるか検証し、非有限数を暗黙に null へ変えない。発行済みの版と現在編集中の版を区別し、前の版への完了通知で最新の変更を発行済みにしない。
+
+| 状態の複製 | 成功時の処理 | 失敗時の処理 |
+| --- | --- | --- |
+| 保存（save state snapshot） | 保存完了（save completion、completeSave controller contract） | 保存失敗（save failure、failSave controller contract） |
+| 発行（publish state snapshot） | 発行完了（publish completion、completePublish controller contract） | 発行失敗（publish failure、failPublish controller contract） |
+
+呼び出し側は要求ごとに `request.state.requestId` を保持し、同じエディターの対応する通知に渡す。
 
 | 要求 | 成功時 | 失敗時 |
 | --- | --- | --- |

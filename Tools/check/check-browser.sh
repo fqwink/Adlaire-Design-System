@@ -27,7 +27,7 @@ ruby -rcgi -ruri -e '
   puts File.read(path).sub("<head>") { %Q{<head><base href="#{base}"><script>#{File.read(ARGV[0])}</script>} }
 ' "$tmp/browser.js" >"$tmp/test.html"
 for width in 320 375 480 481 768 769 1024 1440; do
-  printf '<!doctype html><iframe width="%s" height="1440" src="test.html"></iframe><script>window.onmessage=e=>{if(e.source===document.querySelector("iframe").contentWindow){const out=document.createElement("pre");out.id="results";out.textContent=JSON.stringify(e.data);document.body.appendChild(out)}}</script>' "$width" >"$tmp/frame.html"
+  printf '<!doctype html><iframe width="%s" height="1440" src="test.html"></iframe><script>window.onmessage=e=>{if(e.source===document.querySelector("iframe").contentWindow){const out=document.createElement("pre");out.id="results";out.textContent=JSON.stringify({report:e.data,reduced:matchMedia("(prefers-reduced-motion: reduce)").matches,forced:matchMedia("(forced-colors: active)").matches});document.body.appendChild(out)}}</script>' "$width" >"$tmp/frame.html"
   set --
   if [ "$width" = 768 ]; then set -- --force-prefers-reduced-motion; fi
   if [ "$width" = 1024 ]; then set -- --force-high-contrast; fi
@@ -53,8 +53,11 @@ for width in 320 375 480 481 768 769 1024 1440; do
     --user-data-dir="$tmp/profile" --virtual-time-budget=4000 "$@" --dump-dom "file://$tmp/frame.html" >"$tmp/result.html"
   ruby -rjson -rcgi -e '
     payload=File.read(ARGV[0])[/<pre id="results">(.*?)<\/pre>/m,1] or abort("Missing browser report")
-    data=JSON.parse(CGI.unescapeHTML(payload))
+    result=JSON.parse(CGI.unescapeHTML(payload))
+    data=result.fetch("report")
+    setting = { "768" => "reduced", "1024" => "forced" }[ARGV[1]]
+    abort("[Browser check] #{setting} not active at #{ARGV[1]}px") if setting && !result.fetch(setting)
     abort(data.inspect) unless data.fetch("width")==ARGV[1].to_i && data.fetch("errors").empty?
-    puts "browser-ok #{ARGV[1]}px"
+    puts "browser-ok #{ARGV[1]}px reduced-motion=#{result.fetch("reduced")} forced-colors=#{result.fetch("forced")}"
   ' "$tmp/result.html" "$width"
 done

@@ -1,23 +1,19 @@
-# Adlaire-Design-System Samples
+# Adlaire-Design-System 見本の確認手順
 
-`Samples/` contains supporting visual materials for checking Adlaire-Design-System in context.
+当面のリポジトリ名は `Adlaire-Design`。`Samples/` は表示と動作を確認するための資料である。仕様は [全体仕様](../Docs/Master_Spec) と各カタログ、実装は `TypeScript/` が正本となる。変更箇所は [部品対応表](../Docs/Component_Contract_Matrix) から探す。
 
-The current repository name is `Adlaire-Design`. The formal system name is `Adlaire-Design-System`.
+## ファイルの役割
 
-Samples are not specification sources. The authoritative sources are `Docs/Master_Spec`, the catalogs, `Tokens/`, `UI/`, `EditorUI/`, `Icons/`, and `Brand/`.
-
-## Files
-
-| Path | Role |
+| 場所 | 役割 |
 | --- | --- |
-| `Samples/design/index.html` | Static showcase surface for the current design system, including the Product adoption surface. |
-| `Samples/design/sample.css` | Sample-only layout support. |
-| `Samples/design/sample.js` | Sample-only display and state-toggle support. |
-| `Samples/sample-current.png` | Reference screenshot. |
+| `Samples/design/index.html` | 業務ダッシュボードと部品別の見本 |
+| `Samples/design/sample.css` | 見本専用の配置 |
+| `Samples/design/sample.js` | 見本専用の表示と状態切り替え |
+| `Samples/sample-current.png` | 目視確認用の基準画像 |
+| `Tokens/`、`UI/`、`EditorUI/` | TypeScript から生成した配布物。変更は正本に加え、リポジトリ直下で `sh Tools/check/generate.sh` を実行する。 |
+| `Icons/`、`Brand/` | 公式アイコンとブランド資産 |
 
-`Samples/design/sample.css` and `Samples/design/sample.js` are the only sample-support CSS and JavaScript files allowed by the Generated output placement contract. They must remain sample-only support files and must not become generated design-system outputs or source-of-truth files.
-
-The Source/output/sample boundary contract keeps Samples as non-authoritative confirmation material. Samples can demonstrate contracts, but they do not own TypeScript source, generated CSS, generated JavaScript, tokens, catalogs, or brand asset rules.
+見本の補助 CSS と JavaScript は上記の2本に限る（Generated output placement contract）。正本・生成物・見本の区分（Source/output/sample boundary contract）に従い、見本の変更から製品の仕様やトークンの値を決めない。
 
 ## 目視確認の手順
 
@@ -26,48 +22,36 @@ The Source/output/sample boundary contract keeps Samples as non-authoritative co
 3. 先頭位置、フォントと初期表示画像の読み込み、モーダルが未起動であることを確かめる。静的なパネルと通知は初期状態を保ち、操作前に撮影する。
 4. 保存済み画像のハッシュ・寸法検査と、同じ条件での今回の表示比較を分けて記録する。撮影倍率や環境の違いを確認し、意図した変更理由と比較結果が揃った場合だけ基準画像を更新する。
 
-## Visual Baseline
+## 基準画像（Visual Baseline）
 
-`Samples/sample-current.png` is the current reference screenshot for human visual review. It is not a generated source of truth and must not override catalogs, tokens, generated CSS, generated JavaScript, or checks.
+[検査契約](../Tools/check/adlaire-design-contracts.json) は `Samples/sample-current.png` のハッシュ、バイト数、寸法（Visual Baseline dimensions）、撮影手順（Visual Baseline capture procedure）、対象画面と必須文言を記録する。基準画像の変更は、表示を変えた見本、カタログ、トークン、CSS、JavaScript、検査などと同時にレビューする。
 
-Update the screenshot only when the rendered showcase intentionally changes. A screenshot update must be reviewed together with the matching sample, catalog, token, CSS, JavaScript, or check change that caused the visual change.
+## 確認範囲
 
-The Visual Baseline contract is recorded in `Tools/check/adlaire-design-contracts.json` so the reference screenshot hash, byte size, Visual Baseline dimensions, Visual Baseline capture procedure, sample surface, and required review wording stay check-covered. Reference screenshot changes require the related source or contract change in the same review unit.
+最初の業務ダッシュボード（Product adoption surface）で実際の組み合わせを確認し、続いて概要、トークン、部品、複合入力とデザインシステムの操作、管理画面、編集画面、アイコン、ブランド、運用品質の順に見る。
 
-## Coverage
-
-| Area | Source | Sample coverage |
+| 分野 | 参照先 | 確認内容 |
 | --- | --- | --- |
-| Generic UI | `Docs/Generic_Component_Catalog` | Cards, states, forms, advanced input UI, design-system operations UI, content UI, Layout System v2, overlay/feedback UI, Git Provider UI, Cloud / Infrastructure UI. |
-| Admin UI | `Docs/Admin_UI_Catalog` | Admin state, action priority, mobile support, layout, operational feedback. |
-| WYSIWYG Editor UI | `Docs/WYSIWYG_Editor_UI_Catalog` | Editor surface, toolbar, mobile sheet, slash menu, save/lock/suggestion states. |
-| Icon Set | `Docs/Icon_Set_Catalog`, `Icons/` | Official 1520 SVG icons and category access. |
-| Tokens / Brand | `Tokens/`, `Brand/`, `Docs/Brand_Asset_Catalog` | Token colors, surfaces, layout tokens, brand assets. |
+| 汎用部品 | [部品一覧](../Docs/Generic_Component_Catalog) | カード、状態、フォーム、複合入力、コンテンツ、Layout System v2、重ね表示、Git・クラウド連携 |
+| 管理画面 | [管理 UI](../Docs/Admin_UI_Catalog) | 状態、操作の優先度、モバイル配置、操作結果の表示（operational feedback） |
+| 編集画面 | [編集 UI](../Docs/WYSIWYG_Editor_UI_Catalog) | 本文、ツールバー、モバイルシート、スラッシュメニュー（slash menu）、保存・ロック・提案の状態（save/lock/suggestion states） |
+| アイコン | [分類と使い方](../Docs/Icon_Set_Catalog)、`Icons/` | 公式 SVG アイコン 1520 件から選んだ例と分類 |
+| トークン・ブランド | `Tokens/`、`Brand/`、[ブランド資産](../Docs/Brand_Asset_Catalog) | 配色、背景、レイアウト値とブランド資産 |
 
-The showcase starts with a Product adoption surface that presents the design system as an applied operations dashboard. It then groups the current system into Overview, Tokens, Components, Advanced Input and Design-System UI, Admin, WYSIWYG, Icons, Brand, and operational quality sections so visual review follows the same boundaries as the catalogs. The sample script may toggle representative states for review, but it does not define production behavior.
+## 読み込みと操作
 
-## Load Contract
+[全体仕様](../Docs/Master_Spec) の公開 CSS に続けて `EditorUI/wysiwyg.css`、`Samples/design/sample.css` を読み込む（Sample asset/load contract）。次に `UI/components.js`、`UI/forms.js`、`UI/content.js`、`EditorUI/editor.js`、`EditorUI/wysiwyg.js`、`Samples/design/sample.js` を順に読み込む。JavaScript public surface contract に従い、結合せずに各ファイルを使用し、編集処理は `window.AdlaireEditor` から確認する。
 
-The Sample asset/load contract keeps `Samples/design/index.html` aligned with the public CSS load order from `Docs/Master_Spec`, then `EditorUI/wysiwyg.css`, `Samples/design/sample.css`, generated JavaScript, and `Samples/design/sample.js`.
+ID の重複、ARIA の参照先、タブとパネルの関係を調べる。ページ内リンク、履歴移動、直接のリンクで現在位置が一致することを確認する。外観切り替えの例はボタンの状態表示を示す。ページ全体の配色は変更しない。
 
-The JavaScript public surface contract keeps `UI/components.js`, `UI/forms.js`, `UI/content.js`, `EditorUI/editor.js`, and `EditorUI/wysiwyg.js` loadable without bundling. `EditorUI/editor.js` exposes `window.AdlaireEditor` for structured editor runtime confirmation.
+## 更新時の確認
 
-The sample accessibility reference checks keep duplicate IDs, ARIA ID references, and tab-to-panel relationships aligned with `Samples/design/index.html`.
-
-## Update Rules
-
-- Samples may be updated only as supporting material.
-- If a sample exposes a specification gap, update the authoritative document or catalog first.
-- When Samples change, check whether `Docs/Master_Spec`, `Docs/Document_Index`, and `Tools/check/check-adlaire-design.sh` also need synchronization.
-- Sample HTML, CSS, and JS must not introduce npm, bundling, minification, CSS preprocessors, or source-of-truth values.
-- Sample CSS and JS must stay limited to `Samples/design/sample.css` and `Samples/design/sample.js`.
-- Sample state toggles must use `data-sample-*` attributes so they remain separate from production `data-adlaire-*` behavior.
-- Sample interaction controls cover overlay visibility, progress value changes, and WYSIWYG readonly, locked, accessibility, and save states without becoming production behavior.
-- Product adoption surface markup must remain sample-only and must not introduce new generated CSS/JavaScript outputs or production data contracts.
-- Reference screenshot changes require the related source or contract change in the same review unit.
+- 仕様の不足が判明したら、正本や担当カタログを先に更新する。`Docs/Document_Index` と `Tools/check/check-adlaire-design.sh` の同期も確認する。
+- 見本の HTML、CSS、JavaScript に npm、結合、圧縮、CSS プリプロセッサを導入しない。業務利用例のために配布物や製品データの契約を増やさない。
+- 見本専用の状態切り替えは `data-sample-*`、製品の操作は `data-adlaire-*` を使う。重ね表示（overlay visibility）、進捗値の変化（progress value changes）、編集画面の読み取り専用・ロック・アクセシビリティ・保存状態を確認する。
 
 ## ブラウザ回帰検査
 
 リポジトリ直下で `sh Tools/check/check-browser.sh` を実行する。既定は macOS 版 Microsoft Edge。別の Chromium 系ブラウザは `BROWSER_BIN` に実行ファイルのパスを指定する。ローカル Docker でテストを変換し、一時プロファイルとサンプルの一時コピーを使用する。
 
-幅 320、375、480、481、768、769、1024、1440 px のフレームでページ全体の横方向のはみ出し、入力、コピー、並べ替え、フォーカス、リサイズ、エディターの操作制限を検査する。768 px では動きの低減、1024 px では高コントラストの起動フラグを渡す。実機のタッチ操作、支援技術での読み上げ、基準画像との目視比較は別途確認する。
+320、375、480、481、768、769、1024、1440 px でページ幅、入力、コピー、並べ替え、フォーカス、サイズ変更、エディターの操作制限を確認する。768 px では動きの低減、1024 px では強制色が実際に有効かを判定する。実機のタッチ操作、支援技術の読み上げ、基準画像との目視比較は別途確認する。

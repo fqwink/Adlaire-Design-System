@@ -503,14 +503,14 @@ if find "$ROOT/TypeScript/Tests" -mindepth 1 -type d | grep . >/dev/null 2>&1; t
 fi
 
 require_text "AGENTS.md" "構造化設定ファイルはJSONに統一" "Development configuration policy"
-require_text "Docs/Master_Spec" "JSON is the only structured file format for development, build, generation, check, and release-check settings" "Development configuration policy"
+require_text "Docs/Master_Spec" "開発、ビルド、生成、検査、リリース検査の構造化設定には JSON のみを使う" "Development configuration policy"
 require_text \
   "Docs/Master_Spec" \
-  "The Development configuration contract forbids YAML as a technology selection for development, build, generation, check, and release-check configuration" \
+  "YAML を技術選定から除外する" \
   "Development configuration policy"
-require_text "Docs/Master_Spec" "The Generated output placement contract allows CSS and JavaScript files only at the generated and sample-support paths listed in the JSON inventory" "Generated output placement contract"
-require_text "Docs/Master_Spec" "The TypeScript source inventory contract keeps every TypeScript source file listed in the JSON source inventory and check-covered" "TypeScript source inventory contract"
-require_text "Docs/Master_Spec" "The Source/output/sample boundary contract keeps TypeScript sources, generated outputs, and sample-support files separate" "Source/output/sample boundary contract"
+require_text "Docs/Master_Spec" "出力先（Generated output placement contract）は JSON 台帳に記録した場所に限る" "Generated output placement contract"
+require_text "Docs/Master_Spec" "全 TypeScript ファイルを JSON 台帳と検査の両方に登録する" "TypeScript source inventory contract"
+require_text "Docs/Master_Spec" "正本・生成物・見本の区分（Source/output/sample boundary contract）を守る" "Source/output/sample boundary contract"
 
 find "$ROOT" \
   \( -path "$ROOT/.git" -o -path "$ROOT/.github" \) -prune -o \
@@ -3061,8 +3061,8 @@ for matrix_term in \
   'color, typography, spacing, layout' \
   'generated token CSS' \
   'accessibility hooks' \
-  'minimum review granularity' \
-  'New component families require a matrix row'; do
+  '上表の部品を最小の確認単位とする' \
+  '分野を追加する場合は対応表の行、担当文書、検査をそろえる'; do
   require_text "Docs/Component_Contract_Matrix" "$matrix_term" "Component Contract Matrix"
 done
 
@@ -3339,6 +3339,10 @@ abort("[UI component contract metadata] COMPONENT_CONTRACT_REQUIRED_COVERAGE mis
 required_coverage = required_coverage_match[1].scan(/"([^"]+)"/).flatten
 manifest_required_coverage = contract_coverage.fetch("requiredComponentCoverage")
 abort("[UI component contract metadata] COMPONENT_CONTRACT_REQUIRED_COVERAGE must match contract manifest.") unless required_coverage.sort == manifest_required_coverage.sort
+component_totals = matrix.gsub(/<!--.*?-->/m, "").scan(/^ブラウザ検査では (\d+) 件の部品契約/).flatten
+unless component_totals == [contracts.length.to_s]
+  abort("[Component counts] Docs/Component_Contract_Matrix expected #{contracts.length} component contracts")
+end
 abort("[UI component contract metadata] COMPONENT_CONTRACTS below manifest minimum: #{contracts.length}") if contracts.length < contract_coverage.fetch("minimumComponentContractCount")
 
 contract_counts = Hash.new(0)
@@ -3508,6 +3512,7 @@ generated_pair_keys = generated_javascript_pairs.map { |pair| [pair.fetch("sourc
 expected_interaction_pair_keys = generated_pair_keys.reject { |_source, generated| generated == "EditorUI/editor.js" }
 interaction_pair_keys = []
 hooks = []
+required_samples = 0
 
 contract_blocks.each do |block|
   surface = block[/\bsurface:\s*"([^"]+)"/, 1]
@@ -3546,12 +3551,19 @@ contract_blocks.each do |block|
   abort("[UI interaction contract metadata] source missing hook #{hook}: #{source_path}") unless contains_exact_token?(source_text, hook)
   abort("[UI interaction contract metadata] generated output missing hook #{hook}: #{generated_path}") unless contains_exact_token?(generated_text, hook)
   if sample_required == "true"
+    required_samples += 1
     abort("[UI interaction contract metadata] sample missing required hook #{hook}") unless sample.gsub(/<!--.*?-->/m, "").match?(/\s#{Regexp.escape(hook)}(?=[\s=>])/)
   end
   if state_attribute && !contains_exact_token?(generated_text, state_attribute)
     abort("[UI interaction contract metadata] #{hook} missing state attribute #{state_attribute}")
   end
   hooks << hook
+end
+
+counts = [hooks.size, required_samples, hooks.size - required_samples]
+listed = matrix.gsub(/<!--.*?-->/m, "").scan(/^操作契約は (\d+) 件で、見本必須は (\d+) 件、任意は (\d+) 件。/)
+unless listed == [counts.map(&:to_s)]
+  abort("[Interaction counts] Docs/Component_Contract_Matrix expected total/required/optional #{counts.join("/")}")
 end
 
 hook_counts = Hash.new(0)
@@ -3905,26 +3917,28 @@ end
 # manifest order of leaf modules. Keep filesystem and token checks here.
 defined_vars = {}
 token_locations = {}
+dependencies = Hash.new { |hash, scope| hash[scope] = {} }
+variable_reference = /\bvar\(\s*(--adlaire-[a-z0-9-]+)/
 Dir.glob(File.join(root, "Tokens", "*.css")).each do |file|
   # The same token may be overridden inside a different media query.
   scope = []
   css = File.read(file).gsub(%r{/\*.*?\*/}m) { |comment| "\n" * comment.count("\n") }
-  css.each_line.with_index(1) do |line, number|
-    line.scan(/([^{};]+)\{|(\})|(--adlaire-[a-z0-9-]+)\s*:/).each do |selector, close, name|
-      if selector
-        scope << selector.strip
-      elsif close
-        scope.pop
-      else
-        key = [scope.dup, name]
-        location = "#{File.basename(file)}:#{number}"
-        first = token_locations[key]
-        if first || (defined_vars[name] && defined_vars[name] != file)
-          abort("[Token inventory] duplicate CSS token #{name} in #{scope.join(" ")} at #{location}, first defined at #{first || defined_vars[name]}")
-        end
-        token_locations[key] = location
-        defined_vars[name] = file
+  css.scan(/([^{};]+)\{|(\})|(--adlaire-[a-z0-9-]+)\s*:\s*([^;}]+)/) do |selector, close, name, value|
+    number = Regexp.last_match.pre_match.count("\n") + 1
+    if selector
+      scope << selector.strip
+    elsif close
+      scope.pop
+    else
+      key = [scope.dup, name]
+      location = "#{File.basename(file)}:#{number}"
+      first = token_locations[key]
+      if first || (defined_vars[name] && defined_vars[name] != file)
+        abort("[Token inventory] duplicate CSS token #{name} in #{scope.join(" ")} at #{location}, first defined at #{first || defined_vars[name]}")
       end
+      token_locations[key] = location
+      defined_vars[name] = file
+      dependencies[scope.dup][name] = value.scan(variable_reference).flatten
     end
   end
 end
@@ -3938,10 +3952,31 @@ allowed_component_vars = {
   "--adlaire-pane-ratio" => true,
 }
 used_vars = Dir.glob(File.join(root, "{Tokens,UI,EditorUI,Samples/design}", "**", "*.css")).each_with_object({}) do |file, vars|
-  File.read(file).scan(/var\((--adlaire-[a-z0-9-]+)/).flatten.each { |name| vars[name] = true }
+  css = File.read(file).gsub(%r{/\*.*?\*/}m, "")
+  css.scan(variable_reference).flatten.each { |name| vars[name] = true }
 end
 missing = used_vars.keys.reject { |name| defined_vars[name] || allowed_component_vars[name] }.sort
 abort("[Token usage contract] undefined CSS variables: #{missing.join(", ")}") unless missing.empty?
+
+# A conditional :root can override a subset of the base declarations.
+base_tokens = dependencies.fetch([":root"])
+dependencies.each do |scope, overrides|
+  graph = base_tokens.merge(overrides)
+  checked = {}
+  stack = []
+  visit = lambda do |name|
+    next if checked[name] || !graph.key?(name)
+    if (start = stack.index(name))
+      cycle = stack.drop(start) + [name]
+      abort("[Token cycle] #{scope.join(" ")}: #{cycle.join(" -> ")}")
+    end
+    stack << name
+    graph.fetch(name).each { |dependency| visit.call(dependency) }
+    stack.pop
+    checked[name] = true
+  end
+  graph.each_key { |name| visit.call(name) }
+end
 
 generated_css = Dir.glob(File.join(root, "{UI,EditorUI}", "**", "*.css")).map { |file| File.read(file) }.join("\n")
 required_token_families = {
@@ -3980,7 +4015,7 @@ paths.each do |path|
 end
 count = manifest.fetch("assetInventory").fetch("iconCount").to_s
 %w[Docs/Master_Spec Docs/Document_Index Samples/README.md].each do |path|
-  totals = docs.fetch(path).scan(/official ([\d,]+) SVG icons/i).flatten.map { |n| n.delete(",") }.uniq
+  totals = docs.fetch(path).scan(/(?:official ([\d,]+) SVG icons|公式 SVG アイコン ([\d,]+) 件)/i).flatten.compact.map { |n| n.delete(",") }.uniq
   abort("[Icon inventory] #{path} incorrect official SVG count") unless totals == [count]
 end
 sample = File.read(File.join(root, "Samples/design/index.html")).gsub(/<!--.*?-->/m, "")
@@ -4010,16 +4045,68 @@ terms.each do |term|
   end
 end
 
-# Compare local destinations rather than translated labels.
+# Only rendered, inline Markdown links qualify as navigation. Keep fenced
+# examples available to the separate reader-guide command checks below.
+require "uri"
+def markdown_body(text)
+  fence = nil
+  text.lines.reject do |line|
+    if fence
+      fence = nil if line.match?(/^ {0,3}#{Regexp.escape(fence)}#{Regexp.escape(fence[0])}*\s*$/)
+      true
+    elsif (marker = line[/^ {0,3}(\x60{3,}|~{3,})/, 1])
+      fence = marker
+    else
+      line.match?(/^(?:    |\t)/)
+    end
+  end.join.gsub(/<!--.*?(?:-->|\z)/m, "")
+end
+
+def document_anchors(text)
+  ids = {}
+  text.scan(/^ {0,3}[#]{1,6}[ \t]+(.+)$/).flatten.each do |heading|
+    label = heading.gsub(/\[([^\]]*)\]\([^)]+\)/, '\1').gsub(/<[^>]+>/, "")
+    slug = label.strip.downcase.gsub(/[^\p{L}\p{M}\p{N}_ -]/, "").tr(" ", "-")
+    id = slug
+    suffix = 0
+    while ids.key?(id)
+      suffix += 1
+      id = "#{slug}-#{suffix}"
+    end
+    ids[id] = true
+  end
+  text.scan(/<[a-z][^>]*\sid=["']([^"']+)["']/i).flatten.each { |id| ids[id] = true }
+  text.scan(/<a\b[^>]*\sname=["']([^"']+)["']/i).flatten.each { |id| ids[id] = true }
+  ids
+end
+
 links = {}
-docs.each do |path, text|
-  links[path] = text.scan(/\]\(([^)\s]+)\)/).flatten.reject { |url| url.start_with?("https://", "http://", "#") }.map do |url|
-    full = File.expand_path(url.split("#", 2).first, File.dirname(File.join(root, path)))
+visible = docs.transform_values { |text| markdown_body(text) }
+anchors = visible.transform_values { |text| document_anchors(text) }
+visible.each do |path, body|
+  text = body.gsub(/(\x60+)([^\n]*?)\1/, "")
+  marker = /(?:\bTODO\b|\bFIXME\b|未完了タスク|^\s*(?:[-*+]\s+)?(?:\[[ xX]\]\s*)?(?:未修正|保留)(?=\s|[：:]|$))/
+  if (line = text.lines.find { |item| item.match?(marker) })
+    abort("[Documentation governance] #{path} unresolved task marker: #{line.strip}")
+  end
+  references = text.scan(/(?<!\\)(!?)\[[^\]\n]*\]\(([^)\s]+)\)/)
+  links[path] = references.map do |image, url|
+    next if url.start_with?("https://", "http://")
+    file, fragment = url.split("#", 2)
+    file = file.empty? ? File.basename(path) : URI::DEFAULT_PARSER.unescape(file)
+    full = File.expand_path(file, File.dirname(File.join(root, path)))
     unless full.start_with?(root + "/") && File.file?(full)
       abort("[Documentation link] #{path} has invalid destination: #{url}")
     end
-    full.delete_prefix(root + "/")
-  end.uniq
+    destination = full.delete_prefix(root + "/")
+    if fragment && !fragment.empty?
+      anchors[destination] ||= document_anchors(markdown_body(File.read(full)))
+      unless anchors[destination].key?(URI::DEFAULT_PARSER.unescape(fragment))
+        abort("[Documentation anchor] #{path} has invalid destination: #{url}")
+      end
+    end
+    destination if image.empty? && !url.start_with?("#")
+  end.compact.uniq
 end
 guides = %w[Docs/README.ja.md Docs/README.en.md]
 missing = (guides + ["LICENSE"]) - links.fetch("README.md")
@@ -4041,10 +4128,6 @@ unless guides.map { |path| (links.fetch(path) - guides).sort }.uniq.length == 1
   abort("[Reader guide] English and Japanese guides must link to the same repository files")
 end
 RUBY
-
-if grep -R -n -E 'TODO|FIXME|未修正|未完了タスク|保留' "$ROOT/README.md" "$ROOT/Docs" "$ROOT/Samples/README.md" "$ROOT/Brand/README.md" >/dev/null 2>&1; then
-  fail "Documentation governance" "documentation must not contain unresolved task markers."
-fi
 
 if [ -z "${DOCKER_BIN:-}" ]; then
   DOCKER_BIN=$(command -v docker 2>/dev/null || printf '%s' /Applications/Docker.app/Contents/Resources/bin/docker)
@@ -4072,7 +4155,7 @@ if ! PATH="$DOCKER_PATH" "$DOCKER_BIN" run --rm --network none -v "$ROOT:/worksp
   fail "Deno validation" "$DENO_REQUIRED_FAILURE_MESSAGE $DENO_BUG_FIX_ZERO_PRINCIPLE"
 fi
 
-if [ "$RUN_RELEASE_CHECK" -eq 1 ]; then
+check_release_repository() {
   if ! git -C "$ROOT" fetch backup --prune; then
     fail "Release readiness" "git fetch backup --prune failed; release readiness cannot be claimed until backup/main is refreshed."
   fi
@@ -4083,9 +4166,10 @@ if [ "$RUN_RELEASE_CHECK" -eq 1 ]; then
   require_local_git_config "push.autoSetupRemote" "true"
   require_local_git_config "branch.main.remote" "backup"
   require_local_git_config "branch.main.merge" "refs/heads/main"
+  [ "$(git -C "$ROOT" rev-parse HEAD)" = "$RELEASE_SHA" ] ||
+    fail "Release readiness" "HEAD changed during validation."
   git -C "$ROOT" diff --check
-  git -C "$ROOT" status --short --branch >"$TMP_DIR/git-status"
-  grep -v -E '^## ' "$TMP_DIR/git-status" >"$TMP_DIR/git-worktree-status" || true
+  git -C "$ROOT" status --porcelain --untracked-files=all >"$TMP_DIR/git-worktree-status"
   if [ -s "$TMP_DIR/git-worktree-status" ]; then
     echo "[Release readiness] release check requires a clean git worktree:" >&2
     cat "$TMP_DIR/git-worktree-status" >&2
@@ -4101,7 +4185,9 @@ if [ "$RUN_RELEASE_CHECK" -eq 1 ]; then
   if ! git -C "$ROOT" rev-parse --verify main >/dev/null 2>&1; then
     fail "Release readiness" "release check requires local main."
   fi
-  if [ "$(git -C "$ROOT" rev-parse main)" != "$(git -C "$ROOT" rev-parse backup/main)" ]; then
+  if [ "$(git -C "$ROOT" rev-parse refs/heads/main)" != "$RELEASE_SHA" ] ||
+     [ "$(git -C "$ROOT" rev-parse refs/remotes/backup/main)" != "$RELEASE_SHA" ] ||
+     [ "$(git -C "$ROOT" rev-parse --symbolic-full-name 'main@{upstream}')" != "refs/remotes/backup/main" ]; then
     fail "Release readiness" "release check requires local main to match backup/main."
   fi
   git -C "$ROOT" status --ignored --short >"$TMP_DIR/git-ignored-status"
@@ -4126,14 +4212,15 @@ if [ "$RUN_RELEASE_CHECK" -eq 1 ]; then
     cat "$TMP_DIR/stale-backup-branches" >&2
     exit 1
   fi
+}
+
+if [ "$RUN_RELEASE_CHECK" -eq 1 ]; then
+  check_release_repository
   echo "[Release readiness] $RELEASE_SHA normal checks passed"
   if ! DOCKER_BIN="$DOCKER_BIN" sh "$TOOL_DIR/check-browser.sh"; then
     fail "Release readiness" "$RELEASE_SHA browser checks failed"
   fi
-  git -C "$ROOT" status --porcelain >"$TMP_DIR/final-status"
-  if [ -s "$TMP_DIR/final-status" ] || [ "$(git -C "$ROOT" rev-parse HEAD)" != "$RELEASE_SHA" ]; then
-    fail "Release readiness" "Worktree or revision changed during validation."
-  fi
+  check_release_repository
   echo "[Release readiness] $RELEASE_SHA browser checks passed. Record known bugs and untested environments before release."
   echo "adlaire-design-release-check-ok"
   exit 0

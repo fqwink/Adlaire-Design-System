@@ -1,47 +1,36 @@
-# Adlaire-Design-System Brand Asset Catalog
+# Adlaire-Design-System ブランド資産カタログ
 
-This catalog governs brand assets stored in `Brand/` for Adlaire-Design-System.
+当面のリポジトリ名は `Adlaire-Design`。[全体仕様](Master_Spec) に基づき、`Brand/` に置くファイルと照合方法を定める。
 
-The current repository name is `Adlaire-Design`. The formal system name is `Adlaire-Design-System`.
+## 利用できる形式
 
-`Docs/Master_Spec` is the higher-level source of truth. This catalog is a catalog source within that authority model, not a separate source of truth.
-
-## Allowed Asset Types
-
-| Type | Formats | Naming |
+| 種類 | 形式 | ファイル名 |
 | --- | --- | --- |
-| Logo | SVG | `adlaire-logo-<name>.svg` |
-| Brand image | PNG / WebP | `adlaire-image-<name>.png`, `adlaire-image-<name>.webp` |
-| OGP image | PNG / WebP | `adlaire-ogp-<name>.png`, `adlaire-ogp-<name>.webp` |
-| Brand-specific icon | SVG | `adlaire-icon-<name>.svg` |
-| Brand explanatory asset | SVG / PNG / WebP | `adlaire-brand-<name>.<ext>` |
+| ロゴ | SVG | `adlaire-logo-<name>.svg` |
+| ブランド画像 | PNG / WebP | `adlaire-image-<name>.png`, `adlaire-image-<name>.webp` |
+| OGP 画像 | PNG / WebP | `adlaire-ogp-<name>.png`, `adlaire-ogp-<name>.webp` |
+| ブランド専用アイコン | SVG | `adlaire-icon-<name>.svg` |
+| 説明用の図版 | SVG / PNG / WebP | `adlaire-brand-<name>.<ext>` |
 
-JPG, JPEG, GIF, PDF, AI, PSD, and EPS are not used.
+JPG、JPEG、GIF、PDF、AI、PSD、EPS は使用しない。
 
-Brand asset inventory is checked by required file, allowed naming pattern, and allowed extension. Files outside the approved logo, image, OGP, brand-specific icon, and explanatory asset patterns are not accepted.
+## ブランド資産の照合
 
-## 資産の照合
+必須ファイル、名称、拡張子を検査し、上記以外の種類を除外する。
 
 `Brand/` 直下に通常ファイルだけを置く。補助ファイルは [検査契約](../Tools/check/adlaire-design-contracts.json) の `assetInventory.brandSupportFiles` に限定する。隠しファイルも検査し、下位ディレクトリとシンボリックリンクは認めない。
 
 `requiredBrandAssets` と `brandMetadata` のパスを実ファイルと照合する。SVG はルート要素、名前空間、`viewBox` の幅と高さを調べる。PNG と WebP はヘッダーから形式と寸法を読み取る。各ファイルの SHA-256 を照合し、資産の差し替え時は実際の表示も確認してから台帳を更新する。
 
-## Assets
+## 登録済みの資産
 
-| ID | File | Type | Role | State |
+| ID | ファイル | 種類 | 用途 | 状態 |
 | --- | --- | --- | --- | --- |
-| AD-BRAND-001 | `adlaire-logo-primary.svg` | Logo | Primary logo. | 実装済み |
-| AD-BRAND-002 | `adlaire-logo-mark.svg` | Logo | Small mark. | 実装済み |
-| AD-BRAND-003 | `adlaire-ogp-default.png` | OGP image | Default OGP image. | 実装済み |
-| AD-BRAND-004 | `adlaire-image-brand-overview.webp` | Brand image | Brand overview image. | 実装済み |
+| AD-BRAND-001 | `adlaire-logo-primary.svg` | ロゴ | 基本ロゴ | 実装済み |
+| AD-BRAND-002 | `adlaire-logo-mark.svg` | ロゴ | 小型マーク | 実装済み |
+| AD-BRAND-003 | `adlaire-ogp-default.png` | OGP 画像 | 既定の OGP 画像 | 実装済み |
+| AD-BRAND-004 | `adlaire-image-brand-overview.webp` | ブランド画像 | ブランド概要図 | 実装済み |
 
-## Catalog Governance
+## カタログの管理規則
 
-| Item | Rule |
-| --- | --- |
-| Implementation state | Use `実装済み`, `策定済み`, or `対象外`. |
-| Out of scope | Generic UI, WYSIWYG Editor UI, official icon set, generated CSS and JavaScript. |
-| Synchronization | Update `Docs/Master_Spec`, this catalog, `Docs/Document_Index`, `Brand/`, and checks when needed. |
-| Change unit | Specification, catalog, asset files, and check updates are reviewed together. |
-
-Samples can demonstrate brand assets, but Samples are not the source of truth.
+状態は `実装済み`、`策定済み`、`対象外` のいずれかとする。汎用 UI、編集画面、公式アイコン、生成 CSS と JavaScript は対象外。変更時は `Docs/Master_Spec`、このカタログ、`Docs/Document_Index`、`Brand/` と検査をまとめて確認する。見本は表示確認に用いる。
