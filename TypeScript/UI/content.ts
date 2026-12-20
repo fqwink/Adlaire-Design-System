@@ -1,84 +1,17 @@
 /// <reference lib="dom" />
+import {
+  eventSourceElement,
+  isDisabledInteraction,
+  isNativeInteractive,
+  safeDocumentQuery,
+  safeDocumentQueryAll,
+  safeScopedQueryAll,
+  setBooleanAttribute,
+  writeClipboardText,
+} from "./dom.ts";
 /* Adlaire-Design content interactions */
 (() => {
   "use strict";
-
-  function targetElement(target: EventTarget | null): Element | null {
-    return target instanceof Element ? target : null;
-  }
-
-  function eventSourceElement(event: Event): Element | null {
-    const fallbackTarget = event.target;
-    const path = typeof event.composedPath === "function"
-      ? event.composedPath()
-      : [];
-    for (const target of path) {
-      const element = targetElement(target);
-      if (element) return element;
-    }
-    return targetElement(fallbackTarget);
-  }
-
-  function safeDocumentQuery(
-    selector: string | null | undefined,
-  ): HTMLElement | null {
-    if (!selector) return null;
-    try {
-      return document.querySelector<HTMLElement>(selector);
-    } catch {
-      return null;
-    }
-  }
-
-  function safeScopedQueryAll(
-    root: ParentNode | null | undefined,
-    selector: string | null | undefined,
-  ): HTMLElement[] {
-    if (!root || !selector) return [];
-    try {
-      return Array.from(root.querySelectorAll<HTMLElement>(selector));
-    } catch {
-      return [];
-    }
-  }
-
-  function safeDocumentQueryAll(
-    selector: string | null | undefined,
-  ): HTMLElement[] {
-    return safeScopedQueryAll(document, selector);
-  }
-
-  function setBooleanAttribute(
-    target: Element,
-    attribute: string,
-    active: boolean,
-  ): void {
-    target.setAttribute(attribute, active ? "true" : "false");
-  }
-
-  function isDisabledInteraction(target: Element): boolean {
-    return target.hasAttribute("disabled") ||
-      target.getAttribute("aria-disabled") === "true";
-  }
-
-  function isNativeInteractive(target: Element): boolean {
-    return target instanceof HTMLButtonElement ||
-      target instanceof HTMLAnchorElement ||
-      target instanceof HTMLInputElement ||
-      target instanceof HTMLSelectElement ||
-      target instanceof HTMLTextAreaElement;
-  }
-
-  function writeClipboardText(text: string): boolean {
-    const clipboard = navigator.clipboard;
-    if (!clipboard?.writeText) return false;
-    try {
-      void clipboard.writeText(text).catch(() => undefined);
-      return true;
-    } catch {
-      return false;
-    }
-  }
 
   interface ContentClickBinding {
     readonly selector: string;
@@ -121,43 +54,70 @@
   }
 
   function compareRows(index: number, direction: string, type: string) {
-    return (left: HTMLTableRowElement, right: HTMLTableRowElement): number => {
-      const leftText = cellText(left, index);
-      const rightText = cellText(right, index);
-      const leftNumber = Number(leftText.replace(/,/g, ""));
-      const rightNumber = Number(rightText.replace(/,/g, ""));
-      const leftDate = Date.parse(leftText);
-      const rightDate = Date.parse(rightText);
-      const leftHasValue = leftText !== "";
-      const rightHasValue = rightText !== "";
-      let result: number;
-
-      if (type === "number") {
-        if (!leftHasValue && !rightHasValue) return 0;
-        if (!leftHasValue || Number.isNaN(leftNumber)) return 1;
-        if (!rightHasValue || Number.isNaN(rightNumber)) return -1;
-        result = leftNumber - rightNumber;
-      } else if (
-        leftHasValue && rightHasValue && !Number.isNaN(leftNumber) &&
-        !Number.isNaN(rightNumber)
-      ) {
-        result = leftNumber - rightNumber;
-      } else if (type === "date") {
-        if (!leftHasValue && !rightHasValue) return 0;
-        if (!leftHasValue || Number.isNaN(leftDate)) return 1;
-        if (!rightHasValue || Number.isNaN(rightDate)) return -1;
-        result = leftDate - rightDate;
-      } else if (
-        leftHasValue && rightHasValue && !Number.isNaN(leftDate) &&
-        !Number.isNaN(rightDate)
-      ) {
-        result = leftDate - rightDate;
-      } else {
-        result = leftText.localeCompare(rightText);
+    const cache = new Map<HTMLTableRowElement, string | number | null>();
+    function key(row: HTMLTableRowElement) {
+      if (cache.has(row)) return cache.get(row)!;
+      const text = cellText(row, index);
+      const raw = type === "number"
+        ? Number(text.replace(/,/g, ""))
+        : type === "date"
+        ? Date.parse(text)
+        : text;
+      const value = !text || (typeof raw === "number" && !Number.isFinite(raw))
+        ? null
+        : raw;
+      cache.set(row, value);
+      return value;
+    }
+    return (left: HTMLTableRowElement, right: HTMLTableRowElement) => {
+      const a = key(left), b = key(right);
+      if (a === null || b === null) {
+        return Number(a === null) - Number(b === null);
       }
-
+      const result = typeof a === "number" && typeof b === "number"
+        ? a - b
+        : String(a).localeCompare(String(b));
       return direction === "desc" ? -result : result;
     };
+  }
+
+  function sortBodies(
+    table: HTMLTableElement,
+    headers: Element[],
+    active: Element,
+    multi: boolean,
+  ) {
+    const keys = headers.filter((h) =>
+      h === active ||
+      (multi && h.hasAttribute("aria-sort") &&
+        h.hasAttribute("data-adlaire-sort-order"))
+    )
+      .sort((a, b) =>
+        Number(a.getAttribute("data-adlaire-sort-order")) -
+        Number(b.getAttribute("data-adlaire-sort-order"))
+      )
+      .map((h) =>
+        compareRows(
+          headers.indexOf(h),
+          h.getAttribute("aria-sort") === "descending" ? "desc" : "asc",
+          h.getAttribute("data-adlaire-sort") ??
+            h.querySelector("[data-adlaire-sort]")?.getAttribute(
+              "data-adlaire-sort",
+            ) ?? "text",
+        )
+      );
+    for (const body of Array.from(table.tBodies)) {
+      const rows = Array.from(body.rows).sort((a, b) => {
+        for (const compare of keys) {
+          const result = compare(a, b);
+          if (result) return result;
+        }
+        return 0;
+      });
+      const fragment = document.createDocumentFragment();
+      for (const row of rows) fragment.appendChild(row);
+      body.appendChild(fragment);
+    }
   }
 
   const contentClickBindings: readonly ContentClickBinding[] = [
@@ -225,9 +185,7 @@
       String(sortOrder(headers, columnHeader, multiSort)),
     );
     columnHeader.classList.add("is-selected");
-    Array.from(body.rows).sort(compareRows(index, direction, type)).forEach((
-      row,
-    ) => body.appendChild(row));
+    sortBodies(table, headers, columnHeader, multiSort);
     table.setAttribute(
       "data-adlaire-sort-state",
       `${index}:${direction}:${type}`,
@@ -291,8 +249,11 @@
           columnHeader.getAttribute("aria-sort") === "descending"
             ? "desc"
             : "asc";
-        const type = sortTarget.getAttribute("data-adlaire-sort") ??
-          columnHeader.getAttribute("data-adlaire-sort") ?? "text";
+        const type =
+          columnHeader.querySelector("[data-adlaire-sort]")?.getAttribute(
+            "data-adlaire-sort",
+          ) ?? sortTarget.getAttribute("data-adlaire-sort") ??
+            columnHeader.getAttribute("data-adlaire-sort") ?? "text";
         const multiSort =
           table.getAttribute("data-adlaire-sort-multi") === "true";
         if (!columnHeader.hasAttribute("data-adlaire-sort-order")) {
@@ -306,11 +267,7 @@
           "data-adlaire-sort-state",
           `${index}:${direction}:${type}`,
         );
-        const body = table.tBodies[0] ?? null;
-        if (body) {
-          Array.from(body.rows).sort(compareRows(index, direction, type))
-            .forEach((row) => body.appendChild(row));
-        }
+        sortBodies(table, headers, columnHeader, multiSort);
         writeSortStatus(sortTarget, columnHeader, table, direction, multiSort);
       });
   }
@@ -323,20 +280,14 @@
       : copy.closest(".adlaire-code-block");
     const status = safeDocumentQuery(statusSelector);
     syncCopyStatus(status);
-    if (target && writeClipboardText(target.textContent ?? "")) {
-      copy.setAttribute("data-adlaire-copied", "true");
-      copy.classList.add("is-selected");
-      if (status) {
-        status.textContent = "Copied";
-      }
-      window.setTimeout(() => {
-        copy.removeAttribute("data-adlaire-copied");
-        copy.classList.remove("is-selected");
-        if (status?.textContent === "Copied") status.textContent = "";
-      }, 2000);
-    } else if (status) {
-      status.textContent = "Copy unavailable";
-    }
+    if (target) {
+      void writeClipboardText(
+        copy,
+        target.querySelector("pre code, pre")?.textContent ??
+          target.textContent ?? "",
+        status,
+      );
+    } else if (status) status.textContent = "Copy unavailable";
   }
 
   function syncCopyStatus(status: HTMLElement | null): void {

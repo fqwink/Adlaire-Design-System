@@ -9,14 +9,38 @@ export function isValidPosition(
   document: EditorDocument,
   position: EditorPosition,
 ): boolean {
-  if (!position || !findBlock(document, position.blockId)) return false;
-  if (!position.path || position.path.length === 0) return true;
-  let value: unknown = findBlock(document, position.blockId)?.data;
-  for (const part of position.path) {
-    if (value === null || value === undefined) return false;
+  const block = position && findBlock(document, position.blockId);
+  if (
+    !block || (position.path !== undefined && !Array.isArray(position.path))
+  ) return false;
+  let value: unknown = block.data;
+  for (const part of position.path ?? []) {
+    if (typeof part !== "string" && !Number.isSafeInteger(part)) return false;
+    if (
+      typeof value !== "object" || value === null || !Object.hasOwn(value, part)
+    ) return false;
     value = (value as Record<string | number, unknown>)[part];
   }
-  return typeof position.offset !== "number" || typeof value === "string";
+  const offset = position.offset;
+  if (offset === undefined) return value !== undefined;
+  if (!Number.isSafeInteger(offset) || offset < 0) return false;
+  if (typeof value === "string") return offset <= value.length;
+  if (position.path?.length) return false;
+  const text = block.data.text;
+  const length = Array.isArray(text)
+    ? text.reduce(
+      (n, item) =>
+        n + (item?.type === "hard-break"
+          ? 1
+          : typeof item?.text === "string"
+          ? item.text.length
+          : 0),
+      0,
+    )
+    : typeof block.data.code === "string"
+    ? block.data.code.length
+    : 0;
+  return offset <= length;
 }
 
 export function isValidSelection(
@@ -24,7 +48,8 @@ export function isValidSelection(
   selection: EditorSelection | null,
 ): boolean {
   return selection === null ||
-    (isValidPosition(document, selection.anchor) &&
+    (["block", "range", "caret"].includes(selection.mode) &&
+      isValidPosition(document, selection.anchor) &&
       isValidPosition(document, selection.focus));
 }
 
@@ -43,7 +68,7 @@ export function normalizeSelection(
 export function getFirstBlockPosition(
   document: EditorDocument,
 ): EditorPosition | null {
-  const block = flattenBlocks(document)[0];
+  const block = document.blocks[0];
   return block ? { blockId: block.id } : null;
 }
 

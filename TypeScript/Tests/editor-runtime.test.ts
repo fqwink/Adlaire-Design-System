@@ -244,5 +244,174 @@ Deno.test("distributed editor preserves locked history", async () => {
   await withGlobals({ window: browser }, async () => {
     await import("../../EditorUI/editor.js");
     checkLockedHistory(browser.AdlaireEditor.createEditor);
+    checkEditorBoundaries(browser.AdlaireEditor.createEditor);
   });
+});
+
+function checkEditorBoundaries(factory: typeof createEditor) {
+  const e = factory();
+  const add = (id: string) =>
+    e.dispatch({
+      type: "insert-block",
+      payload: { block: createBlock("paragraph", {}, id) },
+    });
+  add("a");
+  e.save();
+  add("b");
+  assert(e.completeSave().dirty, "edits during save remain dirty");
+  const old = e.save();
+  e.setDocument(e.getDocument());
+  add("c");
+  assert(
+    e.completeSave(old.state).dirty,
+    "replaced document ignores old completion",
+  );
+  const first = e.save(), last = e.save();
+  assert(e.completeSave(first.state).saving, "newer save still pending");
+  assert(!e.completeSave(last.state).dirty, "latest save commits");
+  const p = e.requestPublish(), q = e.requestPublish();
+  assert(e.completePublish(p.state).publishing, "late publish ignored");
+  assert(!e.completePublish(q.state).publishing, "latest publish commits");
+  const pos = { blockId: "a" };
+  const select = (anchor: unknown) => ({
+    type: "set-selection",
+    payload: { selection: { mode: "caret", anchor, focus: pos } },
+  });
+  for (
+    const anchor of [{ ...pos, path: ["missing"] }, { ...pos, offset: -1 }, {
+      ...pos,
+      offset: 999,
+    }, { ...pos, offset: 0.5 }]
+  ) {
+    assertEquals(
+      e.dispatch(select(anchor)).errors?.[0].code,
+      "selection.invalid",
+      "invalid position",
+    );
+  }
+  for (
+    const commands of [[{ type: "set-selection", payload: {} }], [{
+      type: "delete-block",
+      payload: { blockId: "missing" },
+    }, { type: "save", payload: {} }]]
+  ) {
+    assertEquals(
+      e.dispatchBatch(commands).errors?.[0].code,
+      commands.length === 1 ? "selection.invalid" : "command.batch.unsupported",
+      "batch preflight",
+    );
+  }
+  assertEquals(
+    e.dispatch({ type: "set-selection", payload: {} }).errors?.[0].code,
+    "selection.invalid",
+    "missing selection",
+  );
+  const parent = {
+    ...createBlock("callout", {}, "parent"),
+    children: [createBlock("paragraph", {}, "a")],
+  };
+  assertEquals(
+    e.dispatch({ type: "insert-block", payload: { block: parent } }).errors?.[0]
+      .code,
+    "block.id.duplicate",
+    "nested duplicate",
+  );
+  assert(e.dispatch(select(pos)).changed, "selection allowed");
+  assert(!e.getSaveState().dirty, "selection must not dirty document");
+  assert(e.undo().changed, "undo document edit");
+  e.setReadOnly(true);
+  e.dispatch(select(pos));
+  e.dispatchBatch([{ type: "set-selection", payload: { selection: null } }]);
+  e.setReadOnly(false);
+  assert(e.redo().changed, "selection must preserve redo");
+  assertEquals(
+    e.getDocument().blocks.map((b) => b.id),
+    ["a", "b", "c"],
+    "redo restores document",
+  );
+}
+Deno.test("editor persistence, selection and nested ID boundaries", () =>
+  checkEditorBoundaries(createEditor));
+
+Deno.test("stale completions and failures cannot finish newer work", () => {
+  const e = createEditor();
+  const old = e.save(), oldPublish = e.requestPublish();
+  e.setDocument(e.getDocument());
+  const next = e.save(), nextPublish = e.requestPublish();
+  assert(e.completeSave().saving, "ambiguous save");
+  assert(e.completePublish().publishing, "ambiguous publish");
+  assert(e.failSave("stale", old.state.requestId).saving, "stale failure");
+  assert(
+    e.failPublish("stale", oldPublish.state.requestId).publishing,
+    "stale publish",
+  );
+  assertEquals(
+    e.failSave("offline", next.state.requestId).error,
+    "offline",
+    "current failure",
+  );
+  assertEquals(
+    e.failPublish("offline", nextPublish.state.requestId).error,
+    "offline",
+    "current publish failure",
+  );
+  assert(
+    !e.completePublish(nextPublish.state).lastCompletedAt,
+    "duplicate completion",
+  );
+});
+Deno.test("invalid subtree and structural edits leave document and history intact", () => {
+  const editor = createEditor();
+  const child = createBlock("callout", {}, "child");
+  const parent = { ...createBlock("callout", {}, "root"), children: [child] };
+  const insert = (block: typeof parent) => ({
+    type: "insert-block",
+    payload: { block },
+  });
+  assert(
+    !editor.dispatch(insert({ ...parent, children: [child, child] })).changed,
+    "duplicate siblings",
+  );
+  assert(editor.dispatch(insert(parent)).changed, "valid tree");
+  const before = editor.getDocument();
+  assert(
+    !editor.dispatch({ type: "split-block", payload: { blockId: "root" } })
+      .changed,
+    "split must not duplicate descendants",
+  );
+  assert(
+    !editor.dispatch({
+      type: "merge-block",
+      payload: { sourceBlockId: "root", targetBlockId: "child" },
+    }).changed,
+    "merge must not drop descendants",
+  );
+  assertEquals(editor.getDocument(), before, "no changes");
+  assert(
+    editor.undo().changed && editor.getDocument().blocks.length === 0,
+    "only one valid change",
+  );
+});
+Deno.test("large document edits preserve snapshots and bounded history", () => {
+  const e = createEditor({
+    historyLimit: 1,
+    document: {
+      id: "large",
+      schemaVersion: "1.0.0",
+      blocks: Array.from(
+        { length: 1000 },
+        (_, i) => createBlock("paragraph", {}, String(i)),
+      ),
+    },
+  });
+  const initial = e.getDocument();
+  for (const id of ["0", "999"]) {
+    assert(
+      e.dispatch({ type: "delete-block", payload: { blockId: id } }).changed,
+      "delete " + id,
+    );
+  }
+  assertEquals(initial.blocks.length, 1000, "isolated snapshot");
+  assert(e.undo().changed && !e.undo().changed, "history limit");
+  assertEquals(e.getDocument().blocks.at(-1)?.id, "999", "last block restored");
 });

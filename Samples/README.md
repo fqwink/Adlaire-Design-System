@@ -58,3 +58,9 @@ The sample accessibility reference checks keep duplicate IDs, ARIA ID references
 - Sample interaction controls cover overlay visibility, progress value changes, and WYSIWYG readonly, locked, accessibility, and save states without becoming production behavior.
 - Product adoption surface markup must remain sample-only and must not introduce new generated CSS/JavaScript outputs or production data contracts.
 - Reference screenshot changes require the related source or contract change in the same review unit.
+
+## ブラウザ回帰検査
+
+リポジトリ直下で `sh Tools/check/check-browser.sh` を実行する。既定は macOS 版 Microsoft Edge。別の Chromium 系ブラウザは `BROWSER_BIN` に実行ファイルのパスを指定する。ローカル Docker でテストを変換し、一時プロファイルとサンプルの一時コピーを使用する。
+
+幅 320、375、480、481、768、769、1024、1440 px のフレームでページ全体の横方向のはみ出し、入力、コピー、並べ替え、フォーカス、リサイズ、エディターの操作制限を検査する。768 px では動きの低減、1024 px では高コントラストの起動フラグを渡す。実機のタッチ操作、支援技術での読み上げ、基準画像との目視比較は別途確認する。

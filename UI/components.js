@@ -1,238 +1,193 @@
 /* Adlaire-Design component interactions */
-(function () {
+(() => {
+"use strict";
+function targetElement(target) {
+  return target instanceof Element ? target : null;
+}
+function eventSourceElement(event) {
+  const fallbackTarget = event.target;
+  const path = typeof event.composedPath === "function" ? event.composedPath() : [];
+  for (const target of path){
+    const element = targetElement(target);
+    if (element) return element;
+  }
+  return targetElement(fallbackTarget);
+}
+function booleanState(active) {
+  return active ? "true" : "false";
+}
+function setBooleanAttribute(target, attribute, active) {
+  target.setAttribute(attribute, booleanState(active));
+}
+function setOpenState(target, open) {
+  target.hidden = !open;
+  target.classList.toggle("is-open", open);
+}
+function isDisabledInteraction(target) {
+  return !!target.closest("[inert], [aria-disabled=true], [hidden]") || target.hasAttribute("disabled") || target.matches?.(":disabled") || target.getAttribute("aria-disabled") === "true";
+}
+function isNativeInteractive(target) {
+  return target instanceof HTMLButtonElement || target instanceof HTMLAnchorElement || target instanceof HTMLInputElement || target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement;
+}
+function safeDocumentQuery(selector) {
+  if (!selector) return null;
+  try {
+    return document.querySelector(selector);
+  } catch  {
+    return null;
+  }
+}
+function safeScopedQuery(root, selector) {
+  if (!root || !selector) return null;
+  try {
+    return root.querySelector(selector);
+  } catch  {
+    return null;
+  }
+}
+function safeScopedQueryAll(root, selector) {
+  if (!root || !selector) return [];
+  try {
+    return Array.from(root.querySelectorAll(selector));
+  } catch  {
+    return [];
+  }
+}
+function safeDocumentQueryAll(selector) {
+  return safeScopedQueryAll(document, selector);
+}
+function setOptionalText(target, value) {
+  if (target) target.textContent = value;
+}
+const copyRequests = new WeakMap();
+async function writeClipboardText(copy, text, status = null) {
+  const token = Symbol();
+  copyRequests.set(copy, token);
+  copy.removeAttribute("data-adlaire-copied");
+  copy.classList.remove("is-selected");
+  if (status) status.textContent = "";
+  try {
+    const clipboard = navigator.clipboard;
+    await clipboard.writeText(text);
+  } catch  {
+    if (status && copyRequests.get(copy) === token) {
+      status.textContent = "Copy unavailable";
+    }
+    return;
+  }
+  if (copyRequests.get(copy) !== token) return;
+  copy.setAttribute("data-adlaire-copied", "true");
+  copy.classList.add("is-selected");
+  if (status) status.textContent = "Copied";
+  window.setTimeout(()=>{
+    if (copyRequests.get(copy) !== token) return;
+    copy.removeAttribute("data-adlaire-copied");
+    copy.classList.remove("is-selected");
+    if (status?.textContent === "Copied") status.textContent = "";
+  }, 2000);
+}
+(()=>{
   "use strict";
-
-  var lastFocus = null;
-  var overlaySelector = ".adlaire-modal, .adlaire-dialog, .adlaire-drawer, .adlaire-bottom-sheet";
-  var openOverlaySelector = ".adlaire-modal.is-open, .adlaire-dialog.is-open, .adlaire-drawer.is-open, .adlaire-bottom-sheet.is-open";
-
-  function targetElement(target) {
-    return target instanceof Element ? target : null;
+  const openers = new WeakMap();
+  let surfaces = [];
+  function restoreFocus(target) {
+    surfaces = surfaces.filter((item)=>item !== target && item.isConnected);
+    const opener = openers.get(target);
+    if (opener?.isConnected && !isDisabledInteraction(opener)) opener.focus();
+    openers.delete(target);
   }
-
-  function eventSourceElement(event) {
-    var fallbackTarget = event.target;
-    var path = typeof event.composedPath === "function" ? event.composedPath() : [];
-    for (var index = 0; index < path.length; index += 1) {
-      var element = targetElement(path[index]);
-      if (element) {
-        return element;
-      }
-    }
-    return targetElement(fallbackTarget);
-  }
-
-  function booleanState(active) {
-    return active ? "true" : "false";
-  }
-
-  function setBooleanAttribute(target, attribute, active) {
-    target.setAttribute(attribute, booleanState(active));
-  }
-
-  function setOpenState(target, open) {
-    target.hidden = !open;
-    target.classList.toggle("is-open", open);
-  }
-
-  function safeDocumentQuery(selector) {
-    if (!selector) {
-      return null;
-    }
-    try {
-      return document.querySelector(selector);
-    } catch (error) {
-      return null;
-    }
-  }
-
-  function safeScopedQuery(root, selector) {
-    if (!root || !selector) {
-      return null;
-    }
-    try {
-      return root.querySelector(selector);
-    } catch (error) {
-      return null;
-    }
-  }
-
-  function safeScopedQueryAll(root, selector) {
-    if (!root || !selector) {
-      return [];
-    }
-    try {
-      return Array.prototype.slice.call(root.querySelectorAll(selector));
-    } catch (error) {
-      return [];
-    }
-  }
-
-  function safeDocumentQueryAll(selector) {
-    return safeScopedQueryAll(document, selector);
-  }
-
-  function isDisabledInteraction(target) {
-    return target.hasAttribute("disabled") || target.getAttribute("aria-disabled") === "true";
-  }
-
-  function isNativeInteractive(target) {
-    return target instanceof HTMLButtonElement ||
-      target instanceof HTMLAnchorElement ||
-      target instanceof HTMLInputElement ||
-      target instanceof HTMLSelectElement ||
-      target instanceof HTMLTextAreaElement;
-  }
-
-  function setOptionalText(target, value) {
-    if (target) {
-      target.textContent = value;
-    }
-  }
-
+  const overlaySelector = ".adlaire-modal, .adlaire-dialog, .adlaire-drawer, .adlaire-bottom-sheet";
+  const openOverlaySelector = ".adlaire-modal.is-open, .adlaire-dialog.is-open, .adlaire-drawer.is-open, .adlaire-bottom-sheet.is-open";
   function syncOverlayRootState() {
-    var openOverlays = safeDocumentQueryAll(openOverlaySelector);
-    var open = openOverlays.length > 0;
+    const openOverlays = safeDocumentQueryAll(openOverlaySelector);
+    const open = openOverlays.length > 0;
     document.documentElement.classList.toggle("adlaire-overlay-open", open);
     document.documentElement.toggleAttribute("data-adlaire-overlay-inert", open);
     if (open) {
       document.documentElement.setAttribute("data-adlaire-overlay-depth", String(openOverlays.length));
-      if (document.body) {
-        document.body.setAttribute("data-adlaire-inert-background", "true");
-      }
+      document.body?.setAttribute("data-adlaire-inert-background", "true");
     } else {
       document.documentElement.removeAttribute("data-adlaire-overlay-depth");
-      if (document.body) {
-        document.body.removeAttribute("data-adlaire-inert-background");
-      }
+      document.body?.removeAttribute("data-adlaire-inert-background");
     }
   }
-
-  function writeClipboardText(text) {
-    var clipboard = navigator.clipboard;
-    if (!clipboard || !clipboard.writeText) {
-      return false;
-    }
-    try {
-      void clipboard.writeText(text).catch(function () {
-        return undefined;
-      });
-      return true;
-    } catch (error) {
-      return false;
-    }
-  }
-
   function getTarget(trigger) {
-    var selector = trigger.getAttribute("data-adlaire-target") || trigger.getAttribute("href");
-    if (!selector || selector.charAt(0) !== "#") {
-      return null;
-    }
+    const selector = trigger.getAttribute("data-adlaire-target") ?? trigger.getAttribute("href");
+    if (!selector || !selector.startsWith("#")) return null;
     return document.getElementById(selector.slice(1));
   }
-
   function queryReferencedTarget(trigger, attribute) {
-    var selector = trigger.getAttribute(attribute) || trigger.getAttribute("data-adlaire-target") || trigger.getAttribute("aria-controls");
-    if (!selector) {
-      return null;
-    }
-    if (selector.charAt(0) === "#") {
+    const selector = trigger.getAttribute(attribute) ?? trigger.getAttribute("data-adlaire-target") ?? trigger.getAttribute("aria-controls");
+    if (!selector) return null;
+    if (selector.startsWith("#")) {
       return document.getElementById(selector.slice(1));
     }
-    var byId = document.getElementById(selector);
-    if (byId) {
-      return byId;
-    }
+    const byId = document.getElementById(selector);
+    if (byId) return byId;
     return safeDocumentQuery(selector);
   }
-
   function setExpanded(trigger, target, expanded) {
     setBooleanAttribute(trigger, "aria-expanded", expanded);
     if (trigger.hasAttribute("aria-pressed")) {
       setBooleanAttribute(trigger, "aria-pressed", expanded);
     }
     trigger.classList.toggle("is-selected", expanded);
-    if (target) {
-      setOpenState(target, expanded);
-      setBooleanAttribute(target, "aria-hidden", !expanded);
-      if (target.matches(overlaySelector)) {
-        syncOverlayRootState();
-      }
+    if (!target) return;
+    surfaces = surfaces.filter((item)=>item !== target && item.isConnected && !item.hidden);
+    if (expanded && trigger instanceof HTMLElement) {
+      openers.set(target, trigger);
+      surfaces.push(target);
     }
+    setOpenState(target, expanded);
+    setBooleanAttribute(target, "aria-hidden", !expanded);
+    if (target.matches(overlaySelector)) syncOverlayRootState();
   }
-
   function markDismissReason(target, reason) {
-    if (target) {
-      target.setAttribute("data-adlaire-dismiss-reason", reason);
-    }
+    if (target) target.setAttribute("data-adlaire-dismiss-reason", reason);
   }
-
   function triggersForTarget(target) {
-    if (!target || !target.id) {
-      return [];
-    }
-
-    return safeDocumentQueryAll("[data-adlaire-toggle][data-adlaire-target]").filter(function (trigger) {
-      return trigger.getAttribute("data-adlaire-target") === "#" + target.id;
-    }).concat(safeDocumentQueryAll("[data-adlaire-toggle][href]").filter(function (trigger) {
-      return trigger.getAttribute("href") === "#" + target.id;
-    }));
+    if (!target?.id) return [];
+    const targetSelector = `#${target.id}`;
+    const dataTriggers = safeDocumentQueryAll("[data-adlaire-toggle][data-adlaire-target]").filter((trigger)=>trigger.getAttribute("data-adlaire-target") === targetSelector);
+    const hrefTriggers = safeDocumentQueryAll("[data-adlaire-toggle][href]").filter((trigger)=>trigger.getAttribute("href") === targetSelector);
+    return dataTriggers.concat(hrefTriggers);
   }
-
   function getFocusable(target) {
-    return safeScopedQueryAll(target, "button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])").filter(function (item) {
-      return !item.hidden && !isDisabledInteraction(item) && item.getAttribute("aria-hidden") !== "true";
-    });
+    return safeScopedQueryAll(target, "button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])").filter((item)=>!item.hidden && !isDisabledInteraction(item) && item.tabIndex >= 0 && !item.closest('[aria-hidden="true"]') && item.getClientRects().length > 0 && getComputedStyle(item).visibility !== "hidden");
   }
-
   function focusFirst(target) {
-    var focusable = getFocusable(target)[0];
-    if (focusable) {
-      focusable.focus();
+    const first = getFocusable(target)[0];
+    if (!first && !target.hasAttribute("tabindex")) {
+      target.setAttribute("tabindex", "-1");
     }
+    (first ?? target).focus();
   }
-
   function closeSiblings(trigger, target) {
-    var group = trigger.getAttribute("data-adlaire-group");
-    if (!group) {
-      return;
-    }
-
-    safeDocumentQueryAll("[data-adlaire-toggle][data-adlaire-group]").forEach(function (item) {
-      if (item.getAttribute("data-adlaire-group") !== group) {
-        return;
-      }
-      if (item === trigger) {
-        return;
-      }
+    const group = trigger.getAttribute("data-adlaire-group");
+    if (!group) return;
+    safeDocumentQueryAll("[data-adlaire-toggle][data-adlaire-group]").forEach((item)=>{
+      if (item.getAttribute("data-adlaire-group") !== group || item === trigger) return;
       setExpanded(item, getTarget(item), false);
     });
-
-    if (target && target.getAttribute("role") === "tabpanel") {
-      safeDocumentQueryAll('[role="tabpanel"][data-adlaire-group]').forEach(function (panel) {
-        if (panel.getAttribute("data-adlaire-group") !== group) {
-          return;
-        }
-        if (panel !== target) {
-          panel.hidden = true;
-          panel.classList.remove("is-open");
-          panel.setAttribute("aria-hidden", "true");
-        }
+    if (target?.getAttribute("role") === "tabpanel") {
+      safeDocumentQueryAll('[role="tabpanel"][data-adlaire-group]').forEach((panel)=>{
+        if (panel.getAttribute("data-adlaire-group") !== group || panel === target) return;
+        panel.hidden = true;
+        panel.classList.remove("is-open");
+        panel.setAttribute("aria-hidden", "true");
       });
     }
   }
-
-  var overlayClickBindings = [
+  const overlayClickBindings = [
     componentSelectorBinding("[data-adlaire-dismiss]", dismissSurface),
     componentSelectorBinding("[data-adlaire-carousel-action], [data-adlaire-carousel-index]:not([data-adlaire-carousel])", moveCarouselFromTrigger, true),
     componentBinding("data-adlaire-toggle", toggleTargetSurface, true)
   ];
-
-  document.addEventListener("click", function (event) {
-    handleFirstComponentClick(event, eventSourceElement(event), overlayClickBindings);
+  document.addEventListener("click", (event)=>{
+    const source = eventSourceElement(event);
+    handleFirstComponentClick(event, source, overlayClickBindings);
   });
-
-  var componentKeyBindings = [
+  const componentKeyBindings = [
     componentKeyBinding("Tab", containActiveOverlayFocus),
     componentKeyBinding("Escape", closeOpenSurfaces),
     componentKeyBinding("Enter", activateKeyboardTrigger),
@@ -242,123 +197,60 @@
     componentKeyBinding("Home", moveTabWithKeyboard),
     componentKeyBinding("End", moveTabWithKeyboard)
   ];
-
-  document.addEventListener("keydown", function (event) {
+  document.addEventListener("keydown", (event)=>{
+    const source = eventSourceElement(event);
+    if (event.defaultPrevented || event.key === "Escape" && (source?.closest("[data-adlaire-combobox]")?.querySelector("[aria-expanded=true]") || source?.closest(".adlaire-wysiwyg")?.querySelector("[data-adlaire-wysiwyg-toggle][aria-expanded=true]"))) return;
     handleFirstComponentKey(event, componentKeyBindings);
   });
-
   function dismissSurface(dismiss) {
-    var dismissTarget = getTarget(dismiss) || dismiss.closest(".adlaire-modal, .adlaire-dialog, .adlaire-drawer, .adlaire-bottom-sheet, .adlaire-popover, .adlaire-dropdown-menu, .adlaire-toast");
+    const dismissTarget = getTarget(dismiss) ?? dismiss.closest(".adlaire-modal, .adlaire-dialog, .adlaire-drawer, .adlaire-bottom-sheet, .adlaire-popover, .adlaire-dropdown-menu, .adlaire-toast");
     if (dismissTarget) {
-      markDismissReason(dismissTarget, dismiss.getAttribute("data-adlaire-dismiss-reason") || "dismiss-control");
+      markDismissReason(dismissTarget, dismiss.getAttribute("data-adlaire-dismiss-reason") ?? "dismiss-control");
       setOpenState(dismissTarget, false);
       setBooleanAttribute(dismissTarget, "aria-hidden", true);
-      triggersForTarget(dismissTarget).forEach(function (item) {
-        setExpanded(item, dismissTarget, false);
-      });
+      triggersForTarget(dismissTarget).forEach((item)=>setExpanded(item, dismissTarget, false));
     }
     syncOverlayRootState();
-    if (lastFocus && typeof lastFocus.focus === "function") {
-      lastFocus.focus();
-    }
+    if (dismissTarget) restoreFocus(dismissTarget);
   }
-
   function moveCarouselFromTrigger(trigger) {
     moveCarousel(trigger);
   }
-
   function toggleTargetSurface(trigger) {
-    var target = getTarget(trigger);
-    if (!target) {
-      return;
-    }
-
-    var isExpanded = trigger.getAttribute("aria-expanded") === "true";
-    lastFocus = trigger;
+    const target = getTarget(trigger);
+    if (!target) return;
+    const isExpanded = trigger.getAttribute("aria-expanded") === "true";
     closeSiblings(trigger, target);
     setExpanded(trigger, target, !isExpanded);
-    if (!isExpanded && target.matches(overlaySelector)) {
-      focusFirst(target);
-    }
+    if (!isExpanded && target.matches(overlaySelector)) focusFirst(target);
   }
-
   function containActiveOverlayFocus(event) {
-    var activeOverlay = safeDocumentQuery(openOverlaySelector);
-    if (!activeOverlay) {
-      return false;
-    }
+    const activeOverlay = surfaces.findLast((item)=>item.isConnected && item.matches(openOverlaySelector)) ?? safeDocumentQuery(openOverlaySelector);
+    if (!activeOverlay) return false;
     containFocus(event, activeOverlay);
     return true;
   }
-
-  function moveTabWithKeyboard(event) {
-    var source = eventSourceElement(event);
-    var tab = source && source.closest("[data-adlaire-tab], [data-adlaire-workspace-tab]");
-    if (!(tab instanceof HTMLElement)) {
-      return false;
-    }
-
-    var attribute = tab.hasAttribute("data-adlaire-tab") ? "data-adlaire-tab" : "data-adlaire-workspace-tab";
-    var root = tab.closest(".adlaire-tabs, .adlaire-tab-workspace") || document;
-    var group = tab.getAttribute("data-adlaire-group");
-    var tabs = safeScopedQueryAll(root, hookSelector(attribute)).filter(function (item) {
-      return !item.hidden && !isDisabledInteraction(item) && (!group || item.getAttribute("data-adlaire-group") === group);
-    });
-    var currentIndex = tabs.indexOf(tab);
-    if (currentIndex < 0) {
-      return false;
-    }
-
-    var nextIndex = currentIndex;
-    if (event.key === "ArrowLeft") nextIndex = currentIndex <= 0 ? tabs.length - 1 : currentIndex - 1;
-    if (event.key === "ArrowRight") nextIndex = currentIndex >= tabs.length - 1 ? 0 : currentIndex + 1;
-    if (event.key === "Home") nextIndex = 0;
-    if (event.key === "End") nextIndex = tabs.length - 1;
-
-    var next = tabs[nextIndex];
-    event.preventDefault();
-    next.focus();
-    if (attribute === "data-adlaire-tab") {
-      selectGenericTab(next);
-    } else {
-      selectWorkspaceTab(next);
-    }
-    return true;
-  }
-
   function closeOpenSurfaces() {
-    safeDocumentQueryAll(openOverlaySelector + ", .adlaire-popover.is-open, .adlaire-dropdown-menu.is-open, .adlaire-context-menu.is-open, .adlaire-overflow-toolbar-menu.is-open").forEach(function (target) {
-      markDismissReason(target, "escape");
-      setOpenState(target, false);
-      setBooleanAttribute(target, "aria-hidden", true);
-      triggersForTarget(target).forEach(function (trigger) {
-        setExpanded(trigger, target, false);
-      });
-    });
-    safeDocumentQueryAll("[data-adlaire-context-menu], [data-adlaire-split-button-toggle], [data-adlaire-overflow-toggle]").forEach(function (trigger) {
-      setBooleanAttribute(trigger, "aria-expanded", false);
-      trigger.classList.remove("is-selected");
-    });
-    syncOverlayRootState();
-    if (lastFocus && typeof lastFocus.focus === "function") {
-      lastFocus.focus();
+    const open = safeDocumentQueryAll(`${openOverlaySelector}, .adlaire-popover.is-open, .adlaire-dropdown-menu.is-open, .adlaire-context-menu.is-open, .adlaire-overflow-toolbar-menu.is-open`);
+    const target = surfaces.findLast((item)=>open.includes(item)) ?? open.at(-1);
+    if (!target) return false;
+    markDismissReason(target, "escape");
+    setOpenState(target, false);
+    setBooleanAttribute(target, "aria-hidden", true);
+    triggersForTarget(target).forEach((trigger)=>setExpanded(trigger, target, false));
+    const opener = openers.get(target);
+    if (opener) {
+      setBooleanAttribute(opener, "aria-expanded", false);
+      opener.classList.remove("is-selected");
     }
+    syncOverlayRootState();
+    restoreFocus(target);
     return true;
   }
-
   function activateKeyboardTrigger(event) {
-    var source = eventSourceElement(event);
-    if (source && isNativeInteractive(source)) {
-      return false;
-    }
-    var declarativeSelectors = interactiveChoiceBindings.map(function (binding) {
-      return binding.selector;
-    }).concat(booleanStateBindings.map(function (binding) {
-      return binding.selector;
-    }), currentStepBindings.map(function (binding) {
-      return binding.selector;
-    }));
-    var selector = [
+    const source = eventSourceElement(event);
+    if (source && isNativeInteractive(source)) return false;
+    const trigger = source?.closest([
       "[data-adlaire-select]",
       "[data-adlaire-tab]",
       "[data-adlaire-workspace-tab]",
@@ -372,26 +264,53 @@
       "[data-adlaire-policy-exception-toggle]",
       "[data-adlaire-column-toggle]",
       "[data-adlaire-page-select]",
-      "[data-adlaire-saved-view-apply]"
-    ].concat(declarativeSelectors).join(", ");
-    var trigger = source && source.closest(selector);
-    if (!(trigger instanceof HTMLElement) || isDisabledInteraction(trigger) || isNativeInteractive(trigger)) {
-      return false;
-    }
+      "[data-adlaire-saved-view-apply]",
+      ...interactiveChoiceBindings.map((binding)=>binding.selector),
+      ...booleanStateBindings.map((binding)=>binding.selector),
+      ...currentStepBindings.map((binding)=>binding.selector)
+    ].join(", "));
+    if (!(trigger instanceof HTMLElement) || isDisabledInteraction(trigger) || isNativeInteractive(trigger)) return false;
     event.preventDefault();
     trigger.click();
     return true;
   }
-
+  function moveTabWithKeyboard(event) {
+    const source = eventSourceElement(event);
+    const tab = source?.closest("[data-adlaire-tab], [data-adlaire-workspace-tab]");
+    if (!(tab instanceof HTMLElement)) return false;
+    const attribute = tab.hasAttribute("data-adlaire-tab") ? "data-adlaire-tab" : "data-adlaire-workspace-tab";
+    const root = tab.closest(".adlaire-tabs, .adlaire-tab-workspace") ?? document;
+    const group = tab.getAttribute("data-adlaire-group");
+    const tabs = safeScopedQueryAll(root, hookSelector(attribute)).filter((item)=>!item.hidden && !isDisabledInteraction(item) && item.getAttribute("data-adlaire-group") === group && (item.closest(".adlaire-tabs, .adlaire-tab-workspace") ?? document) === root);
+    const currentIndex = tabs.indexOf(tab);
+    if (currentIndex < 0) return false;
+    let nextIndex = currentIndex;
+    if (event.key === "ArrowLeft") {
+      nextIndex = currentIndex <= 0 ? tabs.length - 1 : currentIndex - 1;
+    }
+    if (event.key === "ArrowRight") {
+      nextIndex = currentIndex >= tabs.length - 1 ? 0 : currentIndex + 1;
+    }
+    if (event.key === "Home") nextIndex = 0;
+    if (event.key === "End") nextIndex = tabs.length - 1;
+    const next = tabs[nextIndex];
+    event.preventDefault();
+    next.focus();
+    if (attribute === "data-adlaire-tab") {
+      selectGenericTab(next);
+    } else {
+      selectWorkspaceTab(next);
+    }
+    return true;
+  }
   function containFocus(event, target) {
-    var focusable = getFocusable(target);
+    const focusable = getFocusable(target);
     if (focusable.length === 0) {
       event.preventDefault();
       return;
     }
-
-    var first = focusable[0];
-    var last = focusable[focusable.length - 1];
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
     if (!target.contains(document.activeElement)) {
       event.preventDefault();
       first.focus();
@@ -403,46 +322,30 @@
       first.focus();
     }
   }
-
   function moveCarousel(control) {
-    var root = control.closest("[data-adlaire-carousel]");
-    if (!root) {
-      return;
-    }
-
-    var track = safeScopedQuery(root, ".adlaire-carousel-track");
-    var slides = safeScopedQueryAll(root, ".adlaire-carousel-slide");
-    if (!track || slides.length === 0) {
-      return;
-    }
-
-    var current = Number(root.getAttribute("data-adlaire-carousel-index") || "0");
-    var requested = control.getAttribute("data-adlaire-carousel-index");
-    var action = control.getAttribute("data-adlaire-carousel-action");
-    var next = requested !== null ? Number(requested) : current + (action === "previous" ? -1 : 1);
-    if (!Number.isFinite(next)) {
-      next = 0;
-    }
-
-    if (next < 0) {
-      next = slides.length - 1;
-    }
-    if (next >= slides.length) {
-      next = 0;
-    }
-
-    root.setAttribute("data-adlaire-carousel-index", String(next));
-    track.style.transform = "translateX(-" + (next * 100) + "%)";
-    slides.forEach(function (slide, index) {
-      var currentSlide = index === next;
+    const root = control?.closest("[data-adlaire-carousel]");
+    if (!root) return;
+    const track = safeScopedQuery(root, ".adlaire-carousel-track");
+    const slides = safeScopedQueryAll(root, ".adlaire-carousel-slide");
+    if (!track || slides.length === 0) return;
+    let current = Number(root.getAttribute("data-adlaire-carousel-index") || "0");
+    const requested = control?.getAttribute("data-adlaire-carousel-index");
+    const action = control?.getAttribute("data-adlaire-carousel-action");
+    let next = requested !== null && requested !== undefined ? Number(requested) : current + (action === "previous" ? -1 : 1);
+    if (!Number.isFinite(next)) next = 0;
+    if (next < 0) next = slides.length - 1;
+    if (next >= slides.length) next = 0;
+    current = next;
+    root.setAttribute("data-adlaire-carousel-index", String(current));
+    track.style.transform = `translateX(-${current * 100}%)`;
+    slides.forEach((slide, index)=>{
+      const currentSlide = index === current;
       slide.classList.toggle("is-current", currentSlide);
       setBooleanAttribute(slide, "aria-hidden", !currentSlide);
       slide.setAttribute("tabindex", currentSlide ? "0" : "-1");
     });
-    safeScopedQueryAll(root, "[data-adlaire-carousel-index]").filter(function (indicator) {
-      return !indicator.hasAttribute("data-adlaire-carousel");
-    }).forEach(function (indicator, index) {
-      var selected = index === next;
+    safeScopedQueryAll(root, "[data-adlaire-carousel-index]").filter((indicator)=>!indicator.hasAttribute("data-adlaire-carousel")).forEach((indicator, index)=>{
+      const selected = index === current;
       indicator.classList.toggle("is-selected", selected);
       if (!isNativeInteractive(indicator)) {
         indicator.setAttribute("tabindex", selected ? "0" : "-1");
@@ -454,68 +357,56 @@
       }
     });
   }
-
   function hookSelector(attribute) {
-    return "[" + attribute + "]";
+    return `[${attribute}]`;
   }
-
-  function componentSelectorBinding(selector, handle, preventDefault) {
+  function componentSelectorBinding(selector, handle, preventDefault = false) {
     return {
-      selector: selector,
-      preventDefault: Boolean(preventDefault),
-      handle: handle
+      selector,
+      preventDefault,
+      handle
     };
   }
-
-  function componentBinding(attribute, handle, preventDefault) {
+  function componentBinding(attribute, handle, preventDefault = false) {
     return componentSelectorBinding(hookSelector(attribute), handle, preventDefault);
   }
-
   function componentInputBinding(attribute, handle) {
     return {
       selector: hookSelector(attribute),
-      handle: handle
+      handle
     };
   }
-
   function componentKeyBinding(key, handle) {
     return {
-      key: key,
-      handle: handle
+      key,
+      handle
     };
   }
-
-  function choiceBinding(attribute, rootSelector, selectedAttribute, itemAttribute) {
-    var item = itemAttribute || attribute;
+  function choiceBinding(attribute, rootSelector, selectedAttribute, itemAttribute = attribute) {
     return {
       selector: hookSelector(attribute),
-      rootSelector: rootSelector,
-      itemSelector: hookSelector(item),
-      selectedAttribute: selectedAttribute
+      rootSelector,
+      itemSelector: hookSelector(itemAttribute),
+      selectedAttribute
     };
   }
-
   function booleanBinding(attribute, stateAttribute) {
     return {
       selector: hookSelector(attribute),
-      stateAttribute: stateAttribute
+      stateAttribute
     };
   }
-
-  function stepBinding(attribute, rootSelector, itemAttribute) {
-    var item = itemAttribute || attribute;
+  function stepBinding(attribute, rootSelector, itemAttribute = attribute) {
     return {
       selector: hookSelector(attribute),
-      rootSelector: rootSelector,
-      itemSelector: hookSelector(item)
+      rootSelector,
+      itemSelector: hookSelector(itemAttribute)
     };
   }
-
   function queryInteractionRoot(trigger, rootSelector) {
-    return trigger.closest(rootSelector) || trigger.parentElement;
+    return trigger.closest(rootSelector) ?? trigger.parentElement;
   }
-
-  var interactiveChoiceBindings = [
+  const interactiveChoiceBindings = [
     choiceBinding("data-adlaire-time-slot", ".adlaire-time-slot-grid", "aria-selected"),
     choiceBinding("data-adlaire-floor-select", ".adlaire-floor-selector", "aria-pressed"),
     choiceBinding("data-adlaire-option-select", "[data-adlaire-option-group]", "aria-selected"),
@@ -544,8 +435,7 @@
     choiceBinding("data-adlaire-environment-select", ".adlaire-api-explorer-panel", "aria-selected"),
     choiceBinding("data-adlaire-theme-select", ".adlaire-theme-workspace-panel", "aria-pressed")
   ];
-
-  var booleanStateBindings = [
+  const booleanStateBindings = [
     booleanBinding("data-adlaire-service-check", "aria-checked"),
     booleanBinding("data-adlaire-policy-acknowledgement", "aria-pressed"),
     booleanBinding("data-adlaire-attestation-toggle", "aria-pressed"),
@@ -571,87 +461,74 @@
     booleanBinding("data-adlaire-high-contrast-toggle", "aria-pressed"),
     booleanBinding("data-adlaire-token-override-toggle", "aria-checked")
   ];
-
-  var currentStepBindings = [
+  const currentStepBindings = [
     stepBinding("data-adlaire-pipeline-stage-select", ".adlaire-pipeline-stage-rail"),
     stepBinding("data-adlaire-milestone-select", ".adlaire-milestone-tracker")
   ];
-
-  function closestBoundTrigger(source, bindings, startIndex) {
-    if (!source) {
-      return null;
-    }
-    for (var index = startIndex || 0; index < bindings.length; index += 1) {
-      var binding = bindings[index];
-      var trigger = source.closest(binding.selector);
+  function closestBoundTrigger(source, bindings, startIndex = 0) {
+    if (!source) return null;
+    for(let index = startIndex; index < bindings.length; index += 1){
+      const binding = bindings[index];
+      const trigger = source.closest(binding.selector);
       if (trigger && !isDisabledInteraction(trigger)) {
-        return [trigger, binding, index];
+        return [
+          trigger,
+          binding,
+          index
+        ];
       }
     }
     return null;
   }
-
   function handleDeclarativeInteraction(event, source) {
-    var choice = closestBoundTrigger(source, interactiveChoiceBindings);
+    const choice = closestBoundTrigger(source, interactiveChoiceBindings);
     if (choice) {
+      const [trigger, binding] = choice;
       event.preventDefault();
-      selectInteractiveChoice(choice[0], choice[1].rootSelector, choice[1].itemSelector, choice[1].selectedAttribute);
+      selectInteractiveChoice(trigger, binding.rootSelector, binding.itemSelector, binding.selectedAttribute);
       return true;
     }
-
-    var toggle = closestBoundTrigger(source, booleanStateBindings);
+    const toggle = closestBoundTrigger(source, booleanStateBindings);
     if (toggle) {
+      const [trigger, binding] = toggle;
       event.preventDefault();
-      toggleBooleanState(toggle[0], toggle[1].stateAttribute);
+      toggleBooleanState(trigger, binding.stateAttribute);
       return true;
     }
-
-    var currentStep = closestBoundTrigger(source, currentStepBindings);
+    const currentStep = closestBoundTrigger(source, currentStepBindings);
     if (currentStep) {
+      const [trigger, binding] = currentStep;
       event.preventDefault();
-      selectCurrentStep(currentStep[0], currentStep[1].rootSelector, currentStep[1].itemSelector);
+      selectCurrentStep(trigger, binding.rootSelector, binding.itemSelector);
       return true;
     }
-
     return false;
   }
-
   function handleFirstComponentClick(event, source, bindings) {
-    var match = closestBoundTrigger(source, bindings);
-    if (!match) {
-      return false;
-    }
-    if (match[1].preventDefault) {
-      event.preventDefault();
-    }
-    match[1].handle(match[0], event);
+    const match = closestBoundTrigger(source, bindings);
+    if (!match) return false;
+    const [trigger, binding] = match;
+    if (binding.preventDefault) event.preventDefault();
+    binding.handle(trigger, event);
     return true;
   }
-
   function handleEveryComponentClick(event, source, bindings) {
-    var handled = false;
-    var match = closestBoundTrigger(source, bindings);
-    while (match) {
-      var trigger = match[0];
-      var binding = match[1];
-      var index = match[2];
-      if (binding.preventDefault) {
-        event.preventDefault();
-      }
+    let handled = false;
+    let match = closestBoundTrigger(source, bindings);
+    while(match){
+      const [trigger, binding, index] = match;
+      if (binding.preventDefault) event.preventDefault();
       binding.handle(trigger, event);
       handled = true;
       match = closestBoundTrigger(source, bindings, index + 1);
     }
     return handled;
   }
-
   function handleEveryComponentInput(source, bindings) {
-    var handled = false;
-    var match = closestBoundTrigger(source, bindings);
-    while (match) {
-      var trigger = match[0];
-      var binding = match[1];
-      var index = match[2];
+    let handled = false;
+    let match = closestBoundTrigger(source, bindings);
+    while(match){
+      const [trigger, binding, index] = match;
       if (trigger instanceof HTMLInputElement) {
         binding.handle(trigger);
         handled = true;
@@ -660,21 +537,14 @@
     }
     return handled;
   }
-
   function handleFirstComponentKey(event, bindings) {
-    for (var index = 0; index < bindings.length; index += 1) {
-      var binding = bindings[index];
-      if (event.key !== binding.key) {
-        continue;
-      }
-      if (binding.handle(event)) {
-        return true;
-      }
+    for (const binding of bindings){
+      if (event.key !== binding.key) continue;
+      if (binding.handle(event)) return true;
     }
     return false;
   }
-
-  var componentClickBindings = [
+  const componentClickBindings = [
     componentBinding("data-adlaire-copy", copyText),
     componentBinding("data-adlaire-remove", removeTarget),
     componentBinding("data-adlaire-toast-dismiss", dismissToast),
@@ -683,67 +553,42 @@
     componentBinding("data-adlaire-sidebar-toggle", toggleSidebar, true),
     componentBinding("data-adlaire-tree-toggle", toggleTree, true),
     componentBinding("data-adlaire-workspace-tab", selectWorkspaceTab, true),
-    componentBinding("data-adlaire-context-menu", function (trigger) { toggleDisclosureSurface(trigger, "data-adlaire-context-menu"); }, true),
-    componentBinding("data-adlaire-split-button-toggle", function (trigger) { toggleDisclosureSurface(trigger, "data-adlaire-split-button-toggle", ".adlaire-split-button", ".adlaire-context-menu, .adlaire-overflow-toolbar-menu"); }, true),
-    componentBinding("data-adlaire-overflow-toggle", function (trigger) { toggleDisclosureSurface(trigger, "data-adlaire-overflow-toggle", ".adlaire-overflow-toolbar", ".adlaire-overflow-toolbar-menu"); }, true),
+    componentBinding("data-adlaire-context-menu", (trigger)=>toggleDisclosureSurface(trigger, "data-adlaire-context-menu"), true),
+    componentBinding("data-adlaire-split-button-toggle", (trigger)=>toggleDisclosureSurface(trigger, "data-adlaire-split-button-toggle", ".adlaire-split-button", ".adlaire-context-menu, .adlaire-overflow-toolbar-menu"), true),
+    componentBinding("data-adlaire-overflow-toggle", (trigger)=>toggleDisclosureSurface(trigger, "data-adlaire-overflow-toggle", ".adlaire-overflow-toolbar", ".adlaire-overflow-toolbar-menu"), true),
     componentBinding("data-adlaire-dock-toggle", toggleDockPanel, true),
     componentBinding("data-adlaire-column-toggle", toggleColumnVisibility, true),
     componentBinding("data-adlaire-page-select", selectPaginationPage, true),
     componentBinding("data-adlaire-saved-view-apply", applySavedView, true)
   ];
-
-  var deferredComponentClickBindings = [
+  const deferredComponentClickBindings = [
     componentBinding("data-adlaire-folder-toggle", toggleFolderBranch, true),
-    componentBinding("data-adlaire-policy-exception-toggle", function (trigger) { toggleDisclosureSurface(trigger, "data-adlaire-policy-exception-toggle", ".adlaire-policy-exception-panel", ".adlaire-policy-exception-body"); }, true)
+    componentBinding("data-adlaire-policy-exception-toggle", (trigger)=>toggleDisclosureSurface(trigger, "data-adlaire-policy-exception-toggle", ".adlaire-policy-exception-panel", ".adlaire-policy-exception-body"), true)
   ];
-
-  document.addEventListener("click", function (event) {
-    var source = eventSourceElement(event);
+  document.addEventListener("click", (event)=>{
+    const source = eventSourceElement(event);
     handleEveryComponentClick(event, source, componentClickBindings);
-    if (handleDeclarativeInteraction(event, source)) {
-      return;
-    }
+    if (handleDeclarativeInteraction(event, source)) return;
     handleEveryComponentClick(event, source, deferredComponentClickBindings);
   });
-
   function copyText(copy) {
-    var copyTarget = getTarget(copy);
-    var text = copyTarget ? copyTarget.textContent : copy.getAttribute("data-adlaire-copy");
-    if (text && writeClipboardText(text)) {
-      copy.setAttribute("data-adlaire-copied", "true");
-      copy.classList.add("is-selected");
-      window.setTimeout(function () {
-        copy.removeAttribute("data-adlaire-copied");
-        copy.classList.remove("is-selected");
-      }, 2000);
-    }
+    const copyTarget = getTarget(copy);
+    const text = copyTarget?.textContent ?? copy.getAttribute("data-adlaire-copy");
+    if (text) void writeClipboardText(copy, text);
   }
-
   function removeTarget(remove) {
-    var removable = getTarget(remove) || remove.closest(".adlaire-toast, .adlaire-snackbar, .adlaire-upload-item, .adlaire-attachment-item");
-    var nextFocus = removable && (removable.nextElementSibling || removable.previousElementSibling) || remove.closest("[data-adlaire-selection-root], [data-adlaire-list]");
-    if (removable) {
-      removable.remove();
-    }
-    if (nextFocus instanceof HTMLElement) {
-      nextFocus.focus();
-    }
+    const removable = getTarget(remove) ?? remove.closest(".adlaire-toast, .adlaire-snackbar, .adlaire-upload-item, .adlaire-attachment-item");
+    const nextFocus = removable?.nextElementSibling ?? removable?.previousElementSibling ?? remove.closest("[data-adlaire-selection-root], [data-adlaire-list]");
+    removable?.remove();
+    if (nextFocus instanceof HTMLElement) nextFocus.focus();
   }
-
   function dismissToast(toastDismiss) {
-    var toast = toastDismiss.closest(".adlaire-toast");
-    if (toast) {
-      toast.remove();
-    }
+    toastDismiss.closest(".adlaire-toast")?.remove();
   }
-
   function selectListItem(select) {
-    var list = select.closest("[data-adlaire-select-list]");
-    if (!list) {
-      return;
-    }
-    safeScopedQueryAll(list, "[data-adlaire-select]").forEach(function (item) {
-      var selected = item === select;
+    const list = select.closest("[data-adlaire-select-list]");
+    safeScopedQueryAll(list, "[data-adlaire-select]").forEach((item)=>{
+      const selected = item === select;
       setBooleanAttribute(item, "aria-selected", selected);
       item.classList.toggle("is-selected", selected);
       if (!isNativeInteractive(item)) {
@@ -751,41 +596,31 @@
       }
     });
   }
-
   function selectGenericTab(trigger) {
-    var root = trigger.closest(".adlaire-tabs") || document;
-    var group = trigger.getAttribute("data-adlaire-group");
-    var tabs = safeScopedQueryAll(root, "[data-adlaire-tab]").filter(function (tab) {
-      return !group || tab.getAttribute("data-adlaire-group") === group;
-    });
-
-    tabs.forEach(function (tab) {
-      var selected = tab === trigger;
+    const root = trigger.closest(".adlaire-tabs") ?? document;
+    const group = trigger.getAttribute("data-adlaire-group");
+    const tabs = safeScopedQueryAll(root, "[data-adlaire-tab]").filter((tab)=>tab.getAttribute("data-adlaire-group") === group && (tab.closest(".adlaire-tabs") ?? document) === root);
+    tabs.forEach((tab)=>{
+      const selected = tab === trigger;
       setBooleanAttribute(tab, "aria-selected", selected);
       tab.setAttribute("tabindex", selected ? "0" : "-1");
-      var panel = queryReferencedTarget(tab, "data-adlaire-tab");
+      const panel = queryReferencedTarget(tab, "data-adlaire-tab");
       if (panel) {
         setOpenState(panel, selected);
         setBooleanAttribute(panel, "aria-hidden", !selected);
       }
     });
   }
-
   function toggleSidebar(trigger) {
-    var shell = sidebarShellForTrigger(trigger);
-    if (!shell) {
-      return;
-    }
-
+    const shell = sidebarShellForTrigger(trigger);
+    if (!shell) return;
     setSidebarState(trigger, shell, !shell.classList.contains("adlaire-sidebar-collapsed"));
   }
-
   function sidebarShellForTrigger(trigger) {
-    var selector = trigger.getAttribute("data-adlaire-sidebar-toggle") || trigger.getAttribute("data-adlaire-target");
-    var controlled = trigger.getAttribute("aria-controls");
-    return querySidebarShell(selector) || (controlled ? document.getElementById(controlled) : trigger.closest(".adlaire-app-shell"));
+    const selector = trigger.getAttribute("data-adlaire-sidebar-toggle") || trigger.getAttribute("data-adlaire-target");
+    const controlled = trigger.getAttribute("aria-controls");
+    return querySidebarShell(selector) ?? (controlled ? document.getElementById(controlled) : trigger.closest(".adlaire-app-shell"));
   }
-
   function setSidebarState(trigger, shell, collapsed) {
     shell.classList.toggle("adlaire-sidebar-collapsed", collapsed);
     if (shell.id && !trigger.getAttribute("aria-controls")) {
@@ -794,83 +629,56 @@
     setBooleanAttribute(trigger, "aria-expanded", !collapsed);
     setBooleanAttribute(trigger, "aria-pressed", collapsed);
   }
-
   function querySidebarShell(selector) {
     return safeDocumentQuery(selector);
   }
-
   function toggleTree(trigger) {
     setTreeBranchState(trigger, trigger.getAttribute("aria-expanded") !== "true");
   }
-
   function setTreeBranchState(trigger, expanded) {
-    var selector = trigger.getAttribute("data-adlaire-tree-toggle") || trigger.getAttribute("aria-controls");
-    var branch = queryTreeBranch(selector, trigger);
-    if (!branch) {
-      return;
-    }
-
+    const selector = trigger.getAttribute("data-adlaire-tree-toggle") ?? trigger.getAttribute("aria-controls");
+    const branch = queryTreeBranch(selector, trigger);
+    if (!branch) return;
     setBooleanAttribute(trigger, "aria-expanded", expanded);
     setOpenState(branch, expanded);
   }
-
   function queryTreeBranch(selector, trigger) {
     if (selector) {
-      var normalized = selector.charAt(0) === "#" ? selector.slice(1) : selector;
-      var byId = document.getElementById(normalized);
-      if (byId) {
-        return byId;
-      }
+      const normalized = selector.startsWith("#") ? selector.slice(1) : selector;
+      const byId = document.getElementById(normalized);
+      if (byId) return byId;
       return safeDocumentQuery(selector);
     }
     return safeScopedQuery(trigger.closest(".adlaire-tree-item"), ".adlaire-tree-branch");
   }
-
   function selectWorkspaceTab(trigger) {
-    var root = trigger.closest(".adlaire-tab-workspace") || document;
-    var group = trigger.getAttribute("data-adlaire-group");
-    var tabs = safeScopedQueryAll(root, "[data-adlaire-workspace-tab]").filter(function (tab) {
-      return !group || tab.getAttribute("data-adlaire-group") === group;
-    });
-
-    tabs.forEach(function (tab) {
-      var selected = tab === trigger;
+    const root = trigger.closest(".adlaire-tab-workspace") ?? document;
+    const group = trigger.getAttribute("data-adlaire-group");
+    const tabs = safeScopedQueryAll(root, "[data-adlaire-workspace-tab]").filter((tab)=>tab.getAttribute("data-adlaire-group") === group && (tab.closest(".adlaire-tab-workspace") ?? document) === root);
+    tabs.forEach((tab)=>{
+      const selected = tab === trigger;
       setBooleanAttribute(tab, "aria-selected", selected);
       tab.setAttribute("tabindex", selected ? "0" : "-1");
-      var panel = queryReferencedTarget(tab, "data-adlaire-workspace-tab");
-      if (panel) {
-        setOpenState(panel, selected);
-        setBooleanAttribute(panel, "aria-hidden", !selected);
-      }
+      const panel = queryReferencedTarget(tab, "data-adlaire-workspace-tab");
+      if (!panel) return;
+      setOpenState(panel, selected);
+      setBooleanAttribute(panel, "aria-hidden", !selected);
     });
   }
-
   function toggleDisclosureSurface(trigger, attribute, rootSelector, fallbackSelector) {
     setDisclosureSurfaceState(trigger, attribute, trigger.getAttribute("aria-expanded") !== "true", rootSelector, fallbackSelector);
   }
-
   function setDisclosureSurfaceState(trigger, attribute, expanded, rootSelector, fallbackSelector) {
-    var root = rootSelector ? trigger.closest(rootSelector) : null;
-    var target = queryReferencedTarget(trigger, attribute) || safeScopedQuery(root, fallbackSelector);
-    if (!target) {
-      return;
-    }
-
-    setBooleanAttribute(trigger, "aria-expanded", expanded);
-    trigger.classList.toggle("is-selected", expanded);
-    setOpenState(target, expanded);
-    setBooleanAttribute(target, "aria-hidden", !expanded);
+    const root = rootSelector ? trigger.closest(rootSelector) : null;
+    const target = queryReferencedTarget(trigger, attribute) ?? safeScopedQuery(root, fallbackSelector);
+    if (!target) return;
+    setExpanded(trigger, target, expanded);
   }
-
   function toggleDockPanel(trigger) {
-    var panel = queryReferencedTarget(trigger, "data-adlaire-dock-toggle") || trigger.closest(".adlaire-dock-panel");
-    if (!panel) {
-      return;
-    }
-
+    const panel = queryReferencedTarget(trigger, "data-adlaire-dock-toggle") ?? trigger.closest(".adlaire-dock-panel");
+    if (!panel) return;
     setDockPanelState(trigger, panel, !panel.classList.contains("is-collapsed"));
   }
-
   function setDockPanelState(trigger, panel, collapsed) {
     panel.classList.toggle("is-collapsed", collapsed);
     panel.setAttribute("aria-hidden", booleanState(collapsed));
@@ -878,15 +686,11 @@
     setBooleanAttribute(trigger, "aria-pressed", collapsed);
     trigger.classList.toggle("is-selected", !collapsed);
   }
-
   function selectInteractiveChoice(trigger, rootSelector, itemSelector, selectedAttribute) {
-    var root = queryInteractionRoot(trigger, rootSelector);
-    if (!root) {
-      return;
-    }
-
-    safeScopedQueryAll(root, itemSelector).forEach(function (item) {
-      var selected = item === trigger;
+    const root = queryInteractionRoot(trigger, rootSelector);
+    if (!root) return;
+    safeScopedQueryAll(root, itemSelector).forEach((item)=>{
+      const selected = item === trigger;
       setBooleanAttribute(item, selectedAttribute, selected);
       if (!isNativeInteractive(item)) {
         item.setAttribute("tabindex", selected ? "0" : "-1");
@@ -895,15 +699,11 @@
     });
     syncSelectionCounter(root);
   }
-
   function selectCurrentStep(trigger, rootSelector, itemSelector) {
-    var root = queryInteractionRoot(trigger, rootSelector);
-    if (!root) {
-      return;
-    }
-
-    safeScopedQueryAll(root, itemSelector).forEach(function (item) {
-      var selected = item === trigger;
+    const root = queryInteractionRoot(trigger, rootSelector);
+    if (!root) return;
+    safeScopedQueryAll(root, itemSelector).forEach((item)=>{
+      const selected = item === trigger;
       if (selected) {
         item.setAttribute("aria-current", "step");
       } else {
@@ -915,46 +715,35 @@
       item.classList.toggle("is-selected", selected);
     });
   }
-
   function toggleBooleanState(trigger, stateAttribute) {
     setBooleanState(trigger, stateAttribute, trigger.getAttribute(stateAttribute) !== "true");
   }
-
   function setBooleanState(trigger, stateAttribute, active) {
     setBooleanAttribute(trigger, stateAttribute, active);
-    if (stateAttribute !== "aria-pressed" && trigger.hasAttribute("aria-pressed")) {
-      setBooleanAttribute(trigger, "aria-pressed", active);
-    }
+    if (stateAttribute !== "aria-pressed" && trigger.hasAttribute("aria-pressed")) setBooleanAttribute(trigger, "aria-pressed", active);
     trigger.classList.toggle("is-selected", active);
-    syncSelectionCounter(trigger.closest("[data-adlaire-selection-root]") || trigger.parentElement);
+    syncSelectionCounter(trigger.closest("[data-adlaire-selection-root]") ?? trigger.parentElement);
   }
-
   function toggleColumnVisibility(trigger) {
     setColumnVisibility(trigger, trigger.getAttribute("aria-checked") !== "true");
   }
-
   function setColumnVisibility(trigger, visible) {
-    var column = trigger.getAttribute("data-adlaire-column-toggle");
-    var root = safeDocumentQuery(trigger.getAttribute("data-adlaire-column-root")) || trigger.closest("[data-adlaire-column-manager]") || document;
-    if (!column) {
-      return;
-    }
+    const column = trigger.getAttribute("data-adlaire-column-toggle");
+    const root = safeDocumentQuery(trigger.getAttribute("data-adlaire-column-root")) ?? trigger.closest("[data-adlaire-column-manager]") ?? document;
+    if (!column) return;
     setBooleanAttribute(trigger, "aria-checked", visible);
     trigger.classList.toggle("is-selected", visible);
-    safeScopedQueryAll(root, "[data-adlaire-column=\"" + column + "\"]").forEach(function (cell) {
+    safeScopedQueryAll(root, `[data-adlaire-column="${column}"]`).forEach((cell)=>{
       cell.hidden = !visible;
     });
-    setOptionalText(safeDocumentQuery(trigger.getAttribute("data-adlaire-column-status")), column + " column " + (visible ? "shown" : "hidden"));
+    setOptionalText(safeDocumentQuery(trigger.getAttribute("data-adlaire-column-status")), `${column} column ${visible ? "shown" : "hidden"}`);
   }
-
   function selectPaginationPage(trigger) {
-    var root = trigger.closest("[data-adlaire-pagination]");
-    if (!root) {
-      return;
-    }
-    var page = trigger.getAttribute("data-adlaire-page-select") || (trigger.textContent ? trigger.textContent.trim() : "");
-    safeScopedQueryAll(root, "[data-adlaire-page-select]").forEach(function (item) {
-      var selected = item === trigger;
+    const root = trigger.closest("[data-adlaire-pagination]");
+    if (!root) return;
+    const page = trigger.getAttribute("data-adlaire-page-select") ?? trigger.textContent?.trim() ?? "";
+    safeScopedQueryAll(root, "[data-adlaire-page-select]").forEach((item)=>{
+      const selected = item === trigger;
       if (selected) {
         item.setAttribute("aria-current", "page");
       } else {
@@ -966,15 +755,14 @@
       item.classList.toggle("is-selected", selected);
       item.classList.toggle("adlaire-page-link-current", selected);
     });
-    setOptionalText(safeDocumentQuery(root.getAttribute("data-adlaire-pagination-status")), page ? "Page " + page + " selected" : "Page selected");
+    setOptionalText(safeDocumentQuery(root.getAttribute("data-adlaire-pagination-status")), page ? `Page ${page} selected` : "Page selected");
   }
-
   function applySavedView(trigger) {
-    var root = trigger.closest("[data-adlaire-saved-view-root]") || trigger.closest(".adlaire-view-preset-switcher, .adlaire-saved-view-bar") || trigger.parentElement;
-    var view = trigger.getAttribute("data-adlaire-saved-view-apply") || trigger.getAttribute("data-adlaire-saved-view-select") || (trigger.textContent ? trigger.textContent.trim() : "");
+    const root = trigger.closest("[data-adlaire-saved-view-root]") ?? trigger.closest(".adlaire-view-preset-switcher, .adlaire-saved-view-bar") ?? trigger.parentElement;
+    const view = trigger.getAttribute("data-adlaire-saved-view-apply") ?? trigger.getAttribute("data-adlaire-saved-view-select") ?? trigger.textContent?.trim() ?? "";
     if (root) {
-      safeScopedQueryAll(root, "[data-adlaire-saved-view-apply], [data-adlaire-saved-view-select]").forEach(function (item) {
-        var selected = item === trigger;
+      safeScopedQueryAll(root, "[data-adlaire-saved-view-apply], [data-adlaire-saved-view-select]").forEach((item)=>{
+        const selected = item === trigger;
         setBooleanAttribute(item, "aria-pressed", selected);
         if (selected) {
           item.setAttribute("aria-current", "true");
@@ -985,14 +773,11 @@
         item.classList.toggle("is-selected", selected);
       });
     }
-    setOptionalText(safeDocumentQuery(trigger.getAttribute("data-adlaire-saved-view-status")), view ? view + " view applied" : "View applied");
+    setOptionalText(safeDocumentQuery(trigger.getAttribute("data-adlaire-saved-view-status")), view ? `${view} view applied` : "View applied");
   }
-
   function syncSelectionCounter(root) {
-    if (!root) {
-      return;
-    }
-    var selected = new Set(safeScopedQueryAll(root, [
+    if (!root) return;
+    const selected = new Set(safeScopedQueryAll(root, [
       "[data-adlaire-selection-item][aria-selected='true']",
       "[data-adlaire-selection-item][aria-checked='true']",
       "[data-adlaire-selection-item].is-selected",
@@ -1003,109 +788,86 @@
       "[data-adlaire-bulk-selection-toggle][aria-checked='true']",
       "[data-adlaire-bulk-selection-toggle].is-selected"
     ].join(", "))).size;
-    safeScopedQueryAll(root, "[data-adlaire-selection-counter]").forEach(function (counter) {
+    safeScopedQueryAll(root, "[data-adlaire-selection-counter]").forEach((counter)=>{
       counter.textContent = String(selected);
     });
-    safeScopedQueryAll(root, "[data-adlaire-bulk-action-tray]").forEach(function (tray) {
+    safeScopedQueryAll(root, "[data-adlaire-bulk-action-tray]").forEach((tray)=>{
       setOpenState(tray, selected > 0);
       tray.setAttribute("data-adlaire-selected-count", String(selected));
     });
   }
-
   function tabGroupHasSelected(tab, attribute) {
-    var root = tab.closest(".adlaire-tabs, .adlaire-tab-workspace") || tab.parentElement || document;
-    var group = tab.getAttribute("data-adlaire-group");
-    return safeScopedQueryAll(root, hookSelector(attribute)).some(function (item) {
-      return item.getAttribute("aria-selected") === "true" && (!group || item.getAttribute("data-adlaire-group") === group);
-    });
+    const root = tab.closest(".adlaire-tabs, .adlaire-tab-workspace") ?? document;
+    const group = tab.getAttribute("data-adlaire-group");
+    return safeScopedQueryAll(root, hookSelector(attribute)).some((item)=>item.getAttribute("aria-selected") === "true" && item.getAttribute("data-adlaire-group") === group && (item.closest(".adlaire-tabs, .adlaire-tab-workspace") ?? document) === root);
   }
-
   function initializeTabState(attribute) {
-    safeDocumentQueryAll(hookSelector(attribute)).forEach(function (tab) {
-      var selected = tab.getAttribute("aria-selected") === "true";
+    safeDocumentQueryAll(hookSelector(attribute)).forEach((tab)=>{
+      const selected = tab.getAttribute("aria-selected") === "true";
       tab.setAttribute("tabindex", selected ? "0" : "-1");
-      var panel = queryReferencedTarget(tab, attribute);
+      const panel = queryReferencedTarget(tab, attribute);
       if (panel && (selected || tabGroupHasSelected(tab, attribute))) {
         setOpenState(panel, selected);
         setBooleanAttribute(panel, "aria-hidden", !selected);
       }
     });
   }
-
   function initializeListState() {
-    safeDocumentQueryAll("[data-adlaire-select-list]").forEach(function (list) {
-      var selected = safeScopedQuery(list, "[data-adlaire-select][aria-selected='true'], [data-adlaire-select].is-selected");
-      if (selected) {
-        selectListItem(selected);
-      }
+    safeDocumentQueryAll("[data-adlaire-select-list]").forEach((list)=>{
+      const selected = safeScopedQuery(list, "[data-adlaire-select][aria-selected='true'], [data-adlaire-select].is-selected");
+      if (selected) selectListItem(selected);
     });
   }
-
   function initializeShellState() {
-    safeDocumentQueryAll("[data-adlaire-sidebar-toggle]").forEach(function (trigger) {
-      var shell = sidebarShellForTrigger(trigger);
-      if (!shell) {
-        return;
-      }
-      var collapsed = trigger.getAttribute("aria-pressed") === "true" || trigger.getAttribute("aria-expanded") === "false" || shell.classList.contains("adlaire-sidebar-collapsed");
+    safeDocumentQueryAll("[data-adlaire-sidebar-toggle]").forEach((trigger)=>{
+      const shell = sidebarShellForTrigger(trigger);
+      if (!shell) return;
+      const collapsed = trigger.getAttribute("aria-pressed") === "true" || trigger.getAttribute("aria-expanded") === "false" || shell.classList.contains("adlaire-sidebar-collapsed");
       setSidebarState(trigger, shell, collapsed);
     });
-    safeDocumentQueryAll("[data-adlaire-dock-toggle]").forEach(function (trigger) {
-      var panel = queryReferencedTarget(trigger, "data-adlaire-dock-toggle") || trigger.closest(".adlaire-dock-panel");
-      if (!panel) {
-        return;
-      }
-      var collapsed = trigger.getAttribute("aria-pressed") === "true" || trigger.getAttribute("aria-expanded") === "false" || panel.classList.contains("is-collapsed");
+    safeDocumentQueryAll("[data-adlaire-dock-toggle]").forEach((trigger)=>{
+      const panel = queryReferencedTarget(trigger, "data-adlaire-dock-toggle") ?? trigger.closest(".adlaire-dock-panel");
+      if (!panel) return;
+      const collapsed = trigger.getAttribute("aria-pressed") === "true" || trigger.getAttribute("aria-expanded") === "false" || panel.classList.contains("is-collapsed");
       setDockPanelState(trigger, panel, collapsed);
     });
   }
-
   function initializeToggleSurfaceState() {
-    safeDocumentQueryAll("[data-adlaire-toggle][aria-expanded]").forEach(function (trigger) {
+    safeDocumentQueryAll("[data-adlaire-toggle][aria-expanded]").forEach((trigger)=>{
       setExpanded(trigger, getTarget(trigger), trigger.getAttribute("aria-expanded") === "true");
     });
-    safeDocumentQueryAll("[data-adlaire-tree-toggle][aria-expanded]").forEach(function (trigger) {
+    safeDocumentQueryAll("[data-adlaire-tree-toggle][aria-expanded]").forEach((trigger)=>{
       setTreeBranchState(trigger, trigger.getAttribute("aria-expanded") === "true");
     });
-    safeDocumentQueryAll("[data-adlaire-folder-toggle][aria-expanded]").forEach(function (trigger) {
+    safeDocumentQueryAll("[data-adlaire-folder-toggle][aria-expanded]").forEach((trigger)=>{
       setFolderBranchState(trigger, trigger.getAttribute("aria-expanded") === "true");
     });
-    safeDocumentQueryAll("[data-adlaire-context-menu][aria-expanded]").forEach(function (trigger) {
+    safeDocumentQueryAll("[data-adlaire-context-menu][aria-expanded]").forEach((trigger)=>{
       setDisclosureSurfaceState(trigger, "data-adlaire-context-menu", trigger.getAttribute("aria-expanded") === "true");
     });
-    safeDocumentQueryAll("[data-adlaire-split-button-toggle][aria-expanded]").forEach(function (trigger) {
+    safeDocumentQueryAll("[data-adlaire-split-button-toggle][aria-expanded]").forEach((trigger)=>{
       setDisclosureSurfaceState(trigger, "data-adlaire-split-button-toggle", trigger.getAttribute("aria-expanded") === "true", ".adlaire-split-button", ".adlaire-context-menu, .adlaire-overflow-toolbar-menu");
     });
-    safeDocumentQueryAll("[data-adlaire-overflow-toggle][aria-expanded]").forEach(function (trigger) {
+    safeDocumentQueryAll("[data-adlaire-overflow-toggle][aria-expanded]").forEach((trigger)=>{
       setDisclosureSurfaceState(trigger, "data-adlaire-overflow-toggle", trigger.getAttribute("aria-expanded") === "true", ".adlaire-overflow-toolbar", ".adlaire-overflow-toolbar-menu");
     });
-    safeDocumentQueryAll("[data-adlaire-policy-exception-toggle][aria-expanded]").forEach(function (trigger) {
+    safeDocumentQueryAll("[data-adlaire-policy-exception-toggle][aria-expanded]").forEach((trigger)=>{
       setDisclosureSurfaceState(trigger, "data-adlaire-policy-exception-toggle", trigger.getAttribute("aria-expanded") === "true", ".adlaire-policy-exception-panel", ".adlaire-policy-exception-body");
     });
   }
-
   function initializeDeclarativeState() {
-    interactiveChoiceBindings.forEach(function (binding) {
-      safeDocumentQueryAll(binding.itemSelector).filter(function (item) {
-        return item.getAttribute(binding.selectedAttribute) === "true" || item.classList.contains("is-selected");
-      }).forEach(function (item) {
-        selectInteractiveChoice(item, binding.rootSelector, binding.itemSelector, binding.selectedAttribute);
-      });
+    interactiveChoiceBindings.forEach((binding)=>{
+      safeDocumentQueryAll(binding.itemSelector).filter((item)=>item.getAttribute(binding.selectedAttribute) === "true" || item.classList.contains("is-selected")).forEach((item)=>selectInteractiveChoice(item, binding.rootSelector, binding.itemSelector, binding.selectedAttribute));
     });
-    booleanStateBindings.forEach(function (binding) {
-      safeDocumentQueryAll(binding.selector).forEach(function (item) {
+    booleanStateBindings.forEach((binding)=>{
+      safeDocumentQueryAll(binding.selector).forEach((item)=>{
         setBooleanState(item, binding.stateAttribute, item.getAttribute(binding.stateAttribute) === "true" || item.classList.contains("is-selected"));
       });
     });
-    currentStepBindings.forEach(function (binding) {
-      safeDocumentQueryAll(binding.itemSelector).filter(function (item) {
-        return item.getAttribute("aria-current") === "step" || item.classList.contains("is-selected");
-      }).forEach(function (item) {
-        selectCurrentStep(item, binding.rootSelector, binding.itemSelector);
-      });
+    currentStepBindings.forEach((binding)=>{
+      safeDocumentQueryAll(binding.itemSelector).filter((item)=>item.getAttribute("aria-current") === "step" || item.classList.contains("is-selected")).forEach((item)=>selectCurrentStep(item, binding.rootSelector, binding.itemSelector));
     });
   }
-
   function initializeSelectedComponentState() {
     initializeShellState();
     initializeListState();
@@ -1113,143 +875,99 @@
     initializeDeclarativeState();
     initializeTabState("data-adlaire-tab");
     initializeTabState("data-adlaire-workspace-tab");
-    safeDocumentQueryAll("[data-adlaire-pagination]").forEach(function (root) {
-      var current = safeScopedQuery(root, "[data-adlaire-page-select][aria-current='page'], [data-adlaire-page-select][aria-current='true'], .adlaire-page-link-current");
-      if (current) {
-        selectPaginationPage(current);
-      }
+    safeDocumentQueryAll("[data-adlaire-pagination]").forEach((root)=>{
+      const current = safeScopedQuery(root, "[data-adlaire-page-select][aria-current='page'], [data-adlaire-page-select][aria-current='true'], .adlaire-page-link-current");
+      if (current) selectPaginationPage(current);
     });
-    safeDocumentQueryAll("[data-adlaire-saved-view-root], .adlaire-view-preset-switcher, .adlaire-saved-view-bar").forEach(function (root) {
-      var selected = safeScopedQuery(root, "[data-adlaire-saved-view-apply][aria-pressed='true'], [data-adlaire-saved-view-select][aria-pressed='true'], .is-selected");
-      if (selected) {
-        applySavedView(selected);
-      }
+    safeDocumentQueryAll("[data-adlaire-saved-view-root], .adlaire-view-preset-switcher, .adlaire-saved-view-bar").forEach((root)=>{
+      const selected = safeScopedQuery(root, "[data-adlaire-saved-view-apply][aria-pressed='true'], [data-adlaire-saved-view-select][aria-pressed='true'], .is-selected");
+      if (selected) applySavedView(selected);
     });
     safeDocumentQueryAll("[data-adlaire-carousel]").forEach(moveCarousel);
-    safeDocumentQueryAll("[data-adlaire-column-toggle][aria-checked]").forEach(function (trigger) {
+    safeDocumentQueryAll("[data-adlaire-column-toggle][aria-checked]").forEach((trigger)=>{
       setColumnVisibility(trigger, trigger.getAttribute("aria-checked") === "true");
     });
-    safeDocumentQueryAll("[data-adlaire-filter-input], [data-adlaire-search-input]").forEach(function (input) {
-      if (input instanceof HTMLInputElement) {
-        applyTextFilter(input);
-      }
+    safeDocumentQueryAll("[data-adlaire-filter-input], [data-adlaire-search-input]").forEach((input)=>{
+      if (input instanceof HTMLInputElement) applyTextFilter(input);
     });
-    safeDocumentQueryAll("[data-adlaire-preview-compare]").forEach(function (input) {
-      if (input instanceof HTMLInputElement) {
-        updatePreviewCompare(input);
-      }
+    safeDocumentQueryAll("[data-adlaire-preview-compare]").forEach((input)=>{
+      if (input instanceof HTMLInputElement) updatePreviewCompare(input);
     });
     safeDocumentQueryAll("[data-adlaire-selection-root]").forEach(syncSelectionCounter);
     syncOverlayRootState();
   }
-
   function toggleFolderBranch(trigger) {
     setFolderBranchState(trigger, trigger.getAttribute("aria-expanded") !== "true");
   }
-
   function setFolderBranchState(trigger, expanded) {
-    var branch = queryReferencedTarget(trigger, "data-adlaire-folder-toggle") || safeScopedQuery(trigger.closest(".adlaire-folder-item"), ".adlaire-folder-branch");
-    if (!branch) {
-      return;
-    }
-
+    const branch = queryReferencedTarget(trigger, "data-adlaire-folder-toggle") ?? safeScopedQuery(trigger.closest(".adlaire-folder-item"), ".adlaire-folder-branch");
+    if (!branch) return;
     setBooleanAttribute(trigger, "aria-expanded", expanded);
     setOpenState(branch, expanded);
   }
-
-  var componentInputBindings = [
+  const componentInputBindings = [
     componentInputBinding("data-adlaire-filter-input", applyTextFilter),
     componentInputBinding("data-adlaire-search-input", applyTextFilter),
     componentInputBinding("data-adlaire-preview-compare", updatePreviewCompare)
   ];
-
-  document.addEventListener("input", function (event) {
+  document.addEventListener("input", (event)=>{
     handleEveryComponentInput(eventSourceElement(event), componentInputBindings);
   });
-
   initializeSelectedComponentState();
-
   function applyTextFilter(input) {
-    var root = safeDocumentQuery(input.getAttribute("data-adlaire-filter-root") || input.getAttribute("data-adlaire-search-root"));
-    var itemSelector = input.getAttribute("data-adlaire-filter-item") || input.getAttribute("data-adlaire-search-item");
-    if (!root || !itemSelector) {
-      return;
-    }
-
-    var query = input.value.trim().toLowerCase();
-    var visibleCount = 0;
-    safeScopedQueryAll(root, itemSelector).forEach(function (item) {
-      var matched = item.textContent.toLowerCase().indexOf(query) !== -1;
+    const selector = input.getAttribute("data-adlaire-filter-root") ?? input.getAttribute("data-adlaire-search-root");
+    const root = safeDocumentQuery(selector);
+    const itemSelector = input.getAttribute("data-adlaire-filter-item") ?? input.getAttribute("data-adlaire-search-item");
+    if (!root || !itemSelector) return;
+    const query = input.value.trim().toLowerCase();
+    let visibleCount = 0;
+    safeScopedQueryAll(root, itemSelector).forEach((item)=>{
+      const matched = (item.textContent ?? "").toLowerCase().includes(query);
       item.hidden = !matched;
-      if (matched) {
-        visibleCount += 1;
-      }
+      if (matched) visibleCount += 1;
     });
-
-    var count = safeScopedQuery(root, "[data-adlaire-filter-count], [data-adlaire-search-count]");
-    var empty = safeScopedQuery(root, "[data-adlaire-filter-empty], [data-adlaire-search-empty]");
-    if (count) {
-      count.textContent = String(visibleCount);
-    }
-    if (empty) {
-      setOpenState(empty, visibleCount === 0);
-    }
+    const count = safeScopedQuery(root, "[data-adlaire-filter-count], [data-adlaire-search-count]");
+    const empty = safeScopedQuery(root, "[data-adlaire-filter-empty], [data-adlaire-search-empty]");
+    if (count) count.textContent = String(visibleCount);
+    if (empty) setOpenState(empty, visibleCount === 0);
   }
-
   function updatePreviewCompare(input) {
-    var compare = queryReferencedTarget(input, "data-adlaire-preview-compare") || input.closest(".adlaire-preview-compare");
-    if (!compare) {
-      return;
-    }
-
-    var value = Number(input.value);
-    if (!Number.isFinite(value)) {
-      return;
-    }
-    compare.style.setProperty("--adlaire-preview-compare-position", Math.max(0, Math.min(100, value)) + "%");
+    const compare = queryReferencedTarget(input, "data-adlaire-preview-compare") ?? input.closest(".adlaire-preview-compare");
+    if (!compare) return;
+    const value = Number(input.value);
+    if (!Number.isFinite(value)) return;
+    compare.style.setProperty("--adlaire-preview-compare-position", `${Math.max(0, Math.min(100, value))}%`);
   }
-
   function numberAttribute(target, attribute, fallback) {
-    var raw = target.getAttribute(attribute);
-    if (raw === null) {
-      return fallback;
-    }
-    var value = Number(raw);
+    const raw = target.getAttribute(attribute);
+    if (raw === null) return fallback;
+    const value = Number(raw);
     return Number.isFinite(value) ? value : fallback;
   }
-
   function clamp(value, min, max) {
     return Math.min(max, Math.max(min, value));
   }
-
   function panelSize(root, handle, min, max) {
-    var raw = root.getAttribute("data-adlaire-panel-size");
-    if (raw === null) {
-      raw = handle.getAttribute("aria-valuenow");
-    }
-    if (raw === null) {
-      return clamp(320, min, max);
-    }
-    var value = Number(raw);
+    const raw = root.getAttribute("data-adlaire-panel-size") ?? handle.getAttribute("aria-valuenow");
+    if (raw === null) return clamp(320, min, max);
+    const value = Number(raw);
     return Number.isFinite(value) ? clamp(value, min, max) : clamp(320, min, max);
   }
-
   function applyResizablePanelSize(root, handle, size) {
-    var min = numberAttribute(root, "data-adlaire-panel-min", 180);
-    var max = numberAttribute(root, "data-adlaire-panel-max", 520);
-    var next = Math.round(clamp(size, min, max));
+    const min = numberAttribute(root, "data-adlaire-panel-min", 180);
+    const max = numberAttribute(root, "data-adlaire-panel-max", 520);
+    const next = Math.round(clamp(size, min, max));
     root.setAttribute("data-adlaire-panel-size", String(next));
-    root.style.gridTemplateColumns = "minmax(" + min + "px, " + next + "px) 8px minmax(0, 1fr)";
+    root.style.gridTemplateColumns = `minmax(${min}px, ${next}px) 8px minmax(0, 1fr)`;
     handle.setAttribute("aria-valuemin", String(min));
     handle.setAttribute("aria-valuemax", String(max));
     handle.setAttribute("aria-valuenow", String(next));
   }
-
   function resizePanelWithKeyboard(root, handle, event) {
-    var min = numberAttribute(root, "data-adlaire-panel-min", 180);
-    var max = numberAttribute(root, "data-adlaire-panel-max", 520);
-    var step = numberAttribute(root, "data-adlaire-panel-step", 24);
-    var next = panelSize(root, handle, min, max);
+    const min = numberAttribute(root, "data-adlaire-panel-min", 180);
+    const max = numberAttribute(root, "data-adlaire-panel-max", 520);
+    const step = numberAttribute(root, "data-adlaire-panel-step", 24);
+    let next = panelSize(root, handle, min, max);
     if (event.key === "ArrowLeft") {
       next -= step;
     } else if (event.key === "ArrowRight") {
@@ -1264,71 +982,61 @@
     event.preventDefault();
     applyResizablePanelSize(root, handle, next);
   }
-
   function startResizablePanelDrag(root, handle, event) {
-    if (event.button !== 0) {
-      return;
-    }
-    var rect = root.getBoundingClientRect();
-    var move = function (moveEvent) {
+    if (event.button !== 0 || !event.isPrimary || isDisabledInteraction(handle)) return;
+    const rect = root.getBoundingClientRect();
+    const move = (moveEvent)=>{
+      if (moveEvent.pointerId !== event.pointerId) return;
       applyResizablePanelSize(root, handle, moveEvent.clientX - rect.left);
     };
-    var stop = function (stopEvent) {
+    const stop = (stopEvent)=>{
+      if (stopEvent.pointerId !== event.pointerId) return;
       document.removeEventListener("pointermove", move);
+      document.removeEventListener("pointerup", stop);
+      document.removeEventListener("pointercancel", stop);
+      handle.removeEventListener("lostpointercapture", stop);
       try {
         handle.releasePointerCapture(stopEvent.pointerId);
-      } catch (error) {
+      } catch  {
         return;
       }
     };
     event.preventDefault();
     try {
       handle.setPointerCapture(event.pointerId);
-    } catch (error) {
+    } catch  {
       return;
     }
     document.addEventListener("pointermove", move);
-    document.addEventListener("pointerup", stop, { once: true });
-    document.addEventListener("pointercancel", stop, { once: true });
+    document.addEventListener("pointerup", stop);
+    document.addEventListener("pointercancel", stop);
+    handle.addEventListener("lostpointercapture", stop);
   }
-
-  safeDocumentQueryAll("[data-adlaire-resizable-panel]").forEach(function (root) {
-    var handle = safeScopedQuery(root, "[data-adlaire-resize-handle], .adlaire-resize-handle");
-    if (!handle) {
-      return;
-    }
-    if (!handle.hasAttribute("tabindex")) {
-      handle.setAttribute("tabindex", "0");
-    }
-    if (!handle.hasAttribute("role")) {
-      handle.setAttribute("role", "separator");
-    }
+  safeDocumentQueryAll("[data-adlaire-resizable-panel]").forEach((root)=>{
+    const handle = safeScopedQuery(root, "[data-adlaire-resize-handle], .adlaire-resize-handle");
+    if (!handle) return;
+    if (!handle.hasAttribute("tabindex")) handle.setAttribute("tabindex", "0");
+    if (!handle.hasAttribute("role")) handle.setAttribute("role", "separator");
     handle.setAttribute("aria-orientation", "vertical");
     applyResizablePanelSize(root, handle, panelSize(root, handle, numberAttribute(root, "data-adlaire-panel-min", 180), numberAttribute(root, "data-adlaire-panel-max", 520)));
-    handle.addEventListener("keydown", function (event) {
-      resizePanelWithKeyboard(root, handle, event);
+    handle.addEventListener("keydown", (event)=>{
+      if (!isDisabledInteraction(handle)) {
+        resizePanelWithKeyboard(root, handle, event);
+      }
     });
-    handle.addEventListener("pointerdown", function (event) {
-      startResizablePanelDrag(root, handle, event);
-    });
+    handle.addEventListener("pointerdown", (event)=>startResizablePanelDrag(root, handle, event));
   });
-
-  safeDocumentQueryAll("[data-adlaire-split-pane]").forEach(function (root) {
-    var handle = safeScopedQuery(root, ".adlaire-pane-resize-handle");
-    var panes = safeScopedQueryAll(root, ".adlaire-pane");
-    if (!handle || panes.length < 2) {
-      return;
-    }
-    if (!handle.hasAttribute("tabindex")) {
-      handle.setAttribute("tabindex", "0");
-    }
-    if (!handle.hasAttribute("role")) {
-      handle.setAttribute("role", "separator");
-    }
+  safeDocumentQueryAll("[data-adlaire-split-pane]").forEach((root)=>{
+    const handle = safeScopedQuery(root, ".adlaire-pane-resize-handle");
+    const panes = safeScopedQueryAll(root, ".adlaire-pane");
+    if (!handle || panes.length < 2) return;
+    if (!handle.hasAttribute("tabindex")) handle.setAttribute("tabindex", "0");
+    if (!handle.hasAttribute("role")) handle.setAttribute("role", "separator");
     handle.setAttribute("aria-orientation", "vertical");
     applySplitPaneRatio(root, handle, numberAttribute(root, "data-adlaire-pane-ratio", 50));
-    handle.addEventListener("keydown", function (event) {
-      var current = Number(root.getAttribute("data-adlaire-pane-ratio") || "50");
+    handle.addEventListener("keydown", (event)=>{
+      if (isDisabledInteraction(handle)) return;
+      let current = Number(root.getAttribute("data-adlaire-pane-ratio") || "50");
       if (event.key === "ArrowLeft") {
         current = Math.max(20, current - 5);
       } else if (event.key === "ArrowRight") {
@@ -1344,14 +1052,14 @@
       applySplitPaneRatio(root, handle, current);
     });
   });
-
   function applySplitPaneRatio(root, handle, ratio) {
-    var current = Math.round(clamp(ratio, 20, 80));
+    const current = Math.round(clamp(ratio, 20, 80));
     root.setAttribute("data-adlaire-pane-ratio", String(current));
-    root.style.gridTemplateColumns = current + "% 8px 1fr";
+    root.style.gridTemplateColumns = `${current}% 8px 1fr`;
     handle.setAttribute("aria-valuemin", "20");
     handle.setAttribute("aria-valuemax", "80");
     handle.setAttribute("aria-valuenow", String(current));
-    handle.setAttribute("aria-valuetext", current + "%");
+    handle.setAttribute("aria-valuetext", `${current}%`);
   }
-}());
+})();
+})();

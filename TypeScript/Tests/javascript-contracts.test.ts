@@ -37,29 +37,20 @@ Deno.test("generated JavaScript compiler manifest mirrors integrity targets", ()
   );
 });
 
-Deno.test("generated JavaScript targets match JSON contract manifest", async () => {
-  const contract = JSON.parse(
+Deno.test("each runtime output is inventoried and has a unique entry", async () => {
+  const inventory = JSON.parse(
     await Deno.readTextFile("Tools/check/adlaire-design-contracts.json"),
-  );
-  const pairs = contract.generatedJavaScriptPairs as Array<{
-    label: string;
-    source: string;
-    generated: string;
-    header: string;
-    bytes: number;
-    sha256: string;
-    parityTerms: readonly string[];
-  }>;
-
+  ).repositoryInventory;
+  const targets = GENERATED_JAVASCRIPT_TARGETS.map((pair) => pair.generated);
   assertEquals(
-    pairs.map((pair) => pair.generated),
-    GENERATED_JAVASCRIPT_TARGETS.map((target) => target.generated),
-    "JSON generated JavaScript outputs must match TypeScript manifest",
+    [...targets].sort(),
+    [...inventory.generatedJavaScript].sort(),
+    "runtime output coverage",
   );
   assertEquals(
-    pairs,
-    GENERATED_JAVASCRIPT_TARGETS,
-    "JSON generated JavaScript pair metadata must match TypeScript manifest",
+    new Set(GENERATED_JAVASCRIPT_TARGETS.map((pair) => pair.source)).size,
+    targets.length,
+    "one source per entry",
   );
 });
 

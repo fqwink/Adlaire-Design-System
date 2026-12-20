@@ -96,6 +96,7 @@ export interface PublishContext {
 }
 
 export interface SaveState {
+  requestId?: number;
   dirty: boolean;
   saving: boolean;
   lastRequestedAt?: string;
@@ -103,6 +104,7 @@ export interface SaveState {
 }
 
 export interface PublishState {
+  requestId?: number;
   publishing: boolean;
   lastRequestedAt?: string;
   lastCompletedAt?: string;
@@ -265,10 +267,10 @@ export interface EditorController {
   redo(): EditorCommandResult;
   save(context?: SaveContext): SaveRequest;
   completeSave(state?: Partial<SaveState>): SaveState;
-  failSave(error: string): SaveState;
+  failSave(error: string, requestId?: number): SaveState;
   requestPublish(context?: PublishContext): PublishRequest;
   completePublish(state?: Partial<PublishState>): PublishState;
-  failPublish(error: string): PublishState;
+  failPublish(error: string, requestId?: number): PublishState;
   subscribe(listener: EditorEventListener): Unsubscribe;
   destroy(): void;
 }

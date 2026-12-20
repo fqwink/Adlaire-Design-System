@@ -109,6 +109,9 @@ export const TOKEN_FILES: readonly TokenFile[] = [
     category: "motion",
     css: `/* Adlaire-Design motion tokens */
 :root {
+  --adlaire-motion-duration-interaction: 150ms;
+  --adlaire-motion-duration-button: 200ms;
+  --adlaire-motion-duration-effect: 300ms;
   --adlaire-motion-duration-fast: 120ms;
   --adlaire-motion-duration-base: 180ms;
   --adlaire-motion-duration-slow: 260ms;
@@ -120,6 +123,9 @@ export const TOKEN_FILES: readonly TokenFile[] = [
 
 @media (prefers-reduced-motion: reduce) {
   :root {
+    --adlaire-motion-duration-interaction: 1ms;
+    --adlaire-motion-duration-button: 1ms;
+    --adlaire-motion-duration-effect: 1ms;
     --adlaire-motion-duration-fast: 1ms;
     --adlaire-motion-duration-base: 1ms;
     --adlaire-motion-duration-slow: 1ms;
@@ -269,10 +275,10 @@ export const TOKEN_FILES: readonly TokenFile[] = [
   --adlaire-overlay-white-90: rgba(255, 255, 255, 0.9);
   --adlaire-overlay-black-48: rgba(0, 0, 0, 0.48);
   --adlaire-upload-progress: 0%;
-  --adlaire-transition-fast: 0.15s ease-in-out;
-  --adlaire-transition-button: 0.2s ease-in-out;
-  --adlaire-transition-base: 0.3s ease;
-  --adlaire-animation-fade-in: fadeIn 0.3s ease-in;
+  --adlaire-transition-fast: var(--adlaire-motion-duration-interaction, 0.15s) ease-in-out;
+  --adlaire-transition-button: var(--adlaire-motion-duration-button, 0.2s) ease-in-out;
+  --adlaire-transition-base: var(--adlaire-motion-duration-effect, 0.3s) ease;
+  --adlaire-animation-fade-in: fadeIn var(--adlaire-motion-duration-effect, 0.3s) ease-in;
   --adlaire-z-timeline-marker: 1;
   --adlaire-z-sticky: 100;
   --adlaire-z-page-top: 1000;

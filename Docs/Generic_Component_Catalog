@@ -980,3 +980,7 @@ This catalog expects the following class families to remain implemented:
 | Change unit | Specification, catalog, implementation, and check updates are reviewed together. |
 
 Samples can demonstrate these components, but Samples are not the source of truth.
+
+## 入力・一覧の操作
+
+コンボボックスは矢印キーで候補を移動し Enter で確定する。数値入力はブラウザの step、min、max に従う。一覧の並べ替えは tbody ごとに行い、同順位では元の順序を保つ。コピー操作は非同期で完了し、古い応答が新しい操作の表示を上書きしないようにする。

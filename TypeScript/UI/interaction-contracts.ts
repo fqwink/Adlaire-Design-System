@@ -3,7 +3,12 @@ export type UIInteractionSurface =
   | "forms"
   | "content"
   | "wysiwyg";
-export type UIInteractionEvent = "click" | "input" | "change" | "keydown";
+export type UIInteractionEvent =
+  | "click"
+  | "input"
+  | "change"
+  | "keydown"
+  | "pointerdown";
 export type UIInteractionSamplePolicy = "required" | "optional";
 export type UIInteractionFallbackPolicy =
   | "strict-target"
@@ -190,7 +195,7 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
   {
     surface: "components",
     hook: "data-adlaire-resizable-panel",
-    event: "click",
+    event: "pointerdown",
     source: componentSource,
     generated: componentGenerated,
     sampleRequired: true,
@@ -199,7 +204,7 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
   {
     surface: "components",
     hook: "data-adlaire-resize-handle",
-    event: "click",
+    event: "pointerdown",
     source: componentSource,
     generated: componentGenerated,
     sampleRequired: true,

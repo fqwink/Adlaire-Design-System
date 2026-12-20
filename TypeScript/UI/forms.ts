@@ -1,60 +1,22 @@
 /// <reference lib="dom" />
+import {
+  booleanState,
+  eventSourceElement,
+  isDisabledInteraction,
+  isNativeInteractive,
+  safeDocumentQuery,
+  safeScopedQuery,
+  safeScopedQueryAll,
+  setBooleanAttribute,
+  setOpenState,
+  setOptionalText,
+} from "./dom.ts";
 /* Adlaire-Design form interactions */
 (() => {
   "use strict";
 
-  function targetElement(target: EventTarget | null): Element | null {
-    return target instanceof Element ? target : null;
-  }
-
-  function eventSourceElement(event: Event): Element | null {
-    const fallbackTarget = event.target;
-    const path = typeof event.composedPath === "function"
-      ? event.composedPath()
-      : [];
-    for (const target of path) {
-      const element = targetElement(target);
-      if (element) return element;
-    }
-    return targetElement(fallbackTarget);
-  }
-
   function normalize(value: unknown): string {
     return String(value ?? "").trim().toLowerCase();
-  }
-
-  function booleanState(active: boolean): "true" | "false" {
-    return active ? "true" : "false";
-  }
-
-  function setBooleanAttribute(
-    target: Element,
-    attribute: string,
-    active: boolean,
-  ): void {
-    target.setAttribute(attribute, booleanState(active));
-  }
-
-  function setOpenState(target: HTMLElement, open: boolean): void {
-    target.hidden = !open;
-    target.classList.toggle("is-open", open);
-  }
-
-  function isDisabledInteraction(target: Element): boolean {
-    return target.hasAttribute("disabled") ||
-      target.getAttribute("aria-disabled") === "true";
-  }
-
-  function isNativeInteractive(target: Element): boolean {
-    return target instanceof HTMLButtonElement ||
-      target instanceof HTMLAnchorElement ||
-      target instanceof HTMLInputElement ||
-      target instanceof HTMLSelectElement ||
-      target instanceof HTMLTextAreaElement;
-  }
-
-  function setOptionalText(target: HTMLElement | null, value: string): void {
-    if (target) target.textContent = value;
   }
 
   function syncStatusTarget(target: HTMLElement | null): void {
@@ -69,43 +31,9 @@
     value: string | number | null | undefined,
     fallback: number,
   ): number {
+    if (value == null || String(value).trim() === "") return fallback;
     const parsed = Number(value);
     return Number.isFinite(parsed) ? parsed : fallback;
-  }
-
-  function safeDocumentQuery(
-    selector: string | null | undefined,
-  ): HTMLElement | null {
-    if (!selector) return null;
-    try {
-      return document.querySelector<HTMLElement>(selector);
-    } catch {
-      return null;
-    }
-  }
-
-  function safeScopedQuery<T extends Element = HTMLElement>(
-    root: ParentNode | null | undefined,
-    selector: string | null | undefined,
-  ): T | null {
-    if (!root || !selector) return null;
-    try {
-      return root.querySelector(selector) as T | null;
-    } catch {
-      return null;
-    }
-  }
-
-  function safeScopedQueryAll<T extends Element = HTMLElement>(
-    root: ParentNode | null | undefined,
-    selector: string | null | undefined,
-  ): T[] {
-    if (!root || !selector) return [];
-    try {
-      return Array.from(root.querySelectorAll(selector)) as T[];
-    } catch {
-      return [];
-    }
   }
 
   interface FormInteractionBinding {
@@ -274,13 +202,30 @@
   });
 
   document.addEventListener("keydown", (event) => {
-    if (closeFormPopup(event)) return;
+    if (closeFormPopup(event) || navigateCombobox(event)) return;
     if (moveFormCompositeSelection(event)) return;
     activateFormKeyboardTrigger(event);
   });
 
-  document.addEventListener("reset", () => {
-    window.setTimeout(initializeFormState, 0);
+  const initialTokens = new WeakMap<Element, Node[]>();
+  document.addEventListener("reset", (event) => {
+    const form = event.target;
+    window.setTimeout(() => {
+      if (!event.defaultPrevented && form instanceof HTMLFormElement) {
+        safeScopedQueryAll(form, ".adlaire-token-list").forEach((list) => {
+          const initial = initialTokens.get(list);
+          if (initial) list.replaceChildren(...initial);
+        });
+        safeScopedQueryAll(
+          form,
+          "[data-adlaire-field-touched], [data-adlaire-field-dirty]",
+        ).forEach((wrapper) => {
+          wrapper.removeAttribute("data-adlaire-field-touched");
+          wrapper.removeAttribute("data-adlaire-field-dirty");
+        });
+        initializeFormState(form);
+      }
+    }, 0);
   });
 
   function closeFormPopup(event: KeyboardEvent): boolean {
@@ -612,7 +557,49 @@
       "Field";
   }
 
+  let optionSequence = 0;
+  const choosing = new WeakSet<HTMLInputElement>();
+  function navigateCombobox(event: KeyboardEvent): boolean {
+    const input = eventSourceElement(event);
+    if (
+      event.isComposing || !(input instanceof HTMLInputElement) ||
+      !input.hasAttribute("data-adlaire-combobox-input") ||
+      isDisabledInteraction(input) || input.readOnly ||
+      input.disabled
+    ) return false;
+    const root = input.closest("[data-adlaire-combobox]");
+    if (!root) return false;
+    const expanded = input.getAttribute("aria-expanded") === "true";
+    if (event.key === "Enter" && expanded) {
+      const option = formRovingItems(root, "[data-adlaire-combobox-option]")
+        .find((item) =>
+          item.id === input.getAttribute("aria-activedescendant")
+        );
+      if (!option) return false;
+      event.preventDefault();
+      selectComboboxOption(option);
+      return true;
+    }
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return false;
+    if (!expanded) syncComboboxState(input, true);
+    const items = formRovingItems(root, "[data-adlaire-combobox-option]");
+    if (!items.length) return false;
+    const current = items.findIndex((item) =>
+      item.id === input.getAttribute("aria-activedescendant")
+    );
+    const index = expanded && current >= 0
+      ? rovingIndex(event, current, items.length)
+      : event.key === "ArrowDown"
+      ? 0
+      : items.length - 1;
+    event.preventDefault();
+    syncComboboxActiveDescendant(root, items[index]);
+    items[index].scrollIntoView({ block: "nearest" });
+    return true;
+  }
+
   function applyCombobox(input: HTMLInputElement): void {
+    if (choosing.has(input)) return;
     syncComboboxState(input, true);
   }
 
@@ -631,13 +618,22 @@
     let visibleCount = 0;
     safeScopedQueryAll(root, "[data-adlaire-combobox-option]").forEach(
       (option) => {
+        if (!option.id) {
+          let id: string;
+          do {
+            id = "adlaire-option-" + (++optionSequence);
+          } while (document.getElementById(id));
+          option.id = id;
+        }
+        option.setAttribute("tabindex", "-1");
         const visible = !query || normalize(option.textContent).includes(query);
         option.hidden = !visible;
         if (visible) visibleCount += 1;
       },
     );
     syncComboboxOptionState(root, input.value);
-    const expanded = visibleCount > 0 && (allowEmptyQuery || query !== "");
+    const expanded = !input.disabled && !input.readOnly && visibleCount > 0 &&
+      (allowEmptyQuery || query !== "");
     list.hidden = !expanded;
     setBooleanAttribute(input, "aria-expanded", expanded);
     if (!expanded) {
@@ -660,7 +656,6 @@
         option.classList.toggle("is-selected", selected);
       },
     );
-    syncRovingTabIndex(root, "[data-adlaire-combobox-option]");
   }
 
   function syncComboboxActiveDescendant(
@@ -672,11 +667,10 @@
       "[data-adlaire-combobox-input]",
     );
     if (!input) return;
+    const items = formRovingItems(root, "[data-adlaire-combobox-option]");
     const active = activeOption ??
-      safeScopedQuery(
-        root,
-        "[data-adlaire-combobox-option][aria-selected='true']:not([hidden]), [data-adlaire-combobox-option].is-selected:not([hidden])",
-      ) ?? formRovingItems(root, "[data-adlaire-combobox-option]")[0];
+      items.find((item) => item.getAttribute("aria-selected") === "true") ??
+      items[0];
     if (active?.id) {
       input.setAttribute("aria-activedescendant", active.id);
     } else {
@@ -694,16 +688,27 @@
       root,
       "[role='listbox'], .adlaire-combobox-listbox",
     );
-    if (!root || !input) return;
+    if (
+      !root || !input || input.disabled || input.readOnly ||
+      isDisabledInteraction(option)
+    ) return;
 
     const value = option.getAttribute("data-adlaire-combobox-option") ??
       option.textContent?.trim() ?? "";
+    const changed = input.value !== value;
     input.value = value;
     setBooleanAttribute(input, "aria-expanded", false);
     input.removeAttribute("aria-activedescendant");
     syncComboboxOptionState(root, value);
     if (list) list.hidden = true;
-    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.focus();
+    if (!changed) return;
+    choosing.add(input);
+    try {
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    } finally {
+      choosing.delete(input);
+    }
     input.dispatchEvent(new Event("change", { bubbles: true }));
   }
 
@@ -876,13 +881,22 @@
     const max = input.max === ""
       ? Number.POSITIVE_INFINITY
       : finiteNumber(input.max, Number.POSITIVE_INFINITY);
-    const parsedStep = finiteNumber(input.step, 1);
-    const step = parsedStep > 0 ? parsedStep : 1;
-    const direction = trigger.getAttribute("data-adlaire-stepper-action");
-    const current = finiteNumber(input.value, Number.isFinite(min) ? min : 0);
-    const delta = direction === "decrement" ? -step : step;
-    const next = Math.min(max, Math.max(min, current + delta));
-    input.value = String(Number.isFinite(next) ? next : current);
+    if (min > max) return;
+    const previous = input.value;
+    const decrement =
+      trigger.getAttribute("data-adlaire-stepper-action") === "decrement";
+    if (input.step === "any") {
+      const current = input.valueAsNumber;
+      input.valueAsNumber = Math.min(
+        max,
+        Math.max(
+          min,
+          (Number.isFinite(current) ? current : 0) + (decrement ? -1 : 1),
+        ),
+      );
+    } else if (decrement) input.stepDown();
+    else input.stepUp();
+    if (previous === input.value) return;
     syncStepperOutput(input, root);
     input.dispatchEvent(new Event("input", { bubbles: true }));
     input.dispatchEvent(new Event("change", { bubbles: true }));
@@ -952,6 +966,8 @@
     const root = trigger.closest(
       "[data-adlaire-token-input], .adlaire-token-input",
     );
+    const field = safeScopedQuery<HTMLInputElement>(root, "input");
+    if (!root || field?.disabled || field?.readOnly) return;
     const removable = trigger.matches(".adlaire-token")
       ? trigger
       : trigger.closest(".adlaire-token") ?? trigger;
@@ -965,7 +981,8 @@
   function updateTokenCount(root: Element | null): void {
     if (!root) return;
     const count = new Set(
-      safeScopedQueryAll(root, "[data-adlaire-token-remove], .adlaire-token"),
+      safeScopedQueryAll(root, "[data-adlaire-token-remove], .adlaire-token")
+        .map((el) => el.closest(".adlaire-token") ?? el),
     ).size;
     root.setAttribute("data-adlaire-token-count-value", String(count));
     setOptionalText(
@@ -1040,8 +1057,13 @@
     input.dispatchEvent(new Event("change", { bubbles: true }));
   }
 
-  function initializeFormState(): void {
-    safeScopedQueryAll(document, "[data-adlaire-filter]").forEach((root) => {
+  function initializeFormState(scope: ParentNode = document): void {
+    safeScopedQueryAll(scope, ".adlaire-token-list").forEach((list) => {
+      if (!initialTokens.has(list)) {
+        initialTokens.set(list, Array.from(list.childNodes));
+      }
+    });
+    safeScopedQueryAll(scope, "[data-adlaire-filter]").forEach((root) => {
       const selected = safeScopedQuery(
         root,
         "[data-adlaire-filter-chip][aria-pressed='true'], [data-adlaire-filter-chip].is-selected",
@@ -1050,15 +1072,15 @@
       applyFilter(root);
     });
     safeScopedQueryAll<HTMLInputElement>(
-      document,
+      scope,
       "[data-adlaire-combobox-input]",
     ).forEach((input) => {
       syncComboboxState(input, false);
     });
-    safeScopedQueryAll(document, "[data-adlaire-multi-select]").forEach(
+    safeScopedQueryAll(scope, "[data-adlaire-multi-select]").forEach(
       syncMultiSelectState,
     );
-    safeScopedQueryAll(document, "[data-adlaire-segmented-control]").forEach(
+    safeScopedQueryAll(scope, "[data-adlaire-segmented-control]").forEach(
       (root) => {
         const selected = safeScopedQuery(
           root,
@@ -1067,7 +1089,7 @@
         if (selected) selectSegmentedOption(selected);
       },
     );
-    safeScopedQueryAll(document, "[data-adlaire-radio-card-group]").forEach(
+    safeScopedQueryAll(scope, "[data-adlaire-radio-card-group]").forEach(
       (root) => {
         const selected = safeScopedQuery(
           root,
@@ -1076,7 +1098,7 @@
         if (selected) selectRadioCard(selected);
       },
     );
-    safeScopedQueryAll(document, "[data-adlaire-switch-group]").forEach(
+    safeScopedQueryAll(scope, "[data-adlaire-switch-group]").forEach(
       (root) => {
         safeScopedQueryAll(root, "[data-adlaire-switch-item]").forEach(
           (item) => {
@@ -1091,7 +1113,7 @@
         updateSwitchGroupOutput(root);
       },
     );
-    safeScopedQueryAll(document, "[data-adlaire-date-picker]").forEach(
+    safeScopedQueryAll(scope, "[data-adlaire-date-picker]").forEach(
       (root) => {
         const selected = safeScopedQuery(
           root,
@@ -1100,16 +1122,16 @@
         if (selected) syncDatePreset(selected, false);
       },
     );
-    safeScopedQueryAll<HTMLInputElement>(document, "[data-adlaire-file-input]")
+    safeScopedQueryAll<HTMLInputElement>(scope, "[data-adlaire-file-input]")
       .forEach(updateFileInput);
     safeScopedQueryAll<HTMLInputElement>(
-      document,
+      scope,
       "[data-adlaire-toggle-input]",
     ).forEach(syncToggleInput);
-    safeScopedQueryAll<HTMLInputElement>(document, "[data-adlaire-range-input]")
+    safeScopedQueryAll<HTMLInputElement>(scope, "[data-adlaire-range-input]")
       .forEach(syncRangeInput);
     safeScopedQueryAll<HTMLInputElement>(
-      document,
+      scope,
       "[data-adlaire-stepper] input[type='number'], .adlaire-stepper-control input[type='number'], .adlaire-stepper input[type='number']",
     ).forEach((input) => {
       syncStepperOutput(
@@ -1120,17 +1142,17 @@
       );
     });
     safeScopedQueryAll(
-      document,
+      scope,
       "[data-adlaire-token-input], .adlaire-token-input",
     ).forEach(updateTokenCount);
     safeScopedQueryAll<
       HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
-    >(document, "[data-adlaire-character-count]").forEach((field) => {
+    >(scope, "[data-adlaire-character-count]").forEach((field) => {
       syncCharacterCount(field, false);
     });
     safeScopedQueryAll<
       HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
-    >(document, "[data-adlaire-validate]").forEach((field) => {
+    >(scope, "[data-adlaire-validate]").forEach((field) => {
       syncValidationState(field, false);
     });
   }

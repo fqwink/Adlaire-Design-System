@@ -76,6 +76,11 @@ export class HeadlessEditorController implements EditorController {
   #document: EditorDocument;
   #selection: EditorSelection | null = null;
   #readOnly: boolean;
+  #sequence = 0;
+  #revision = 0;
+  #savingRevision = 0;
+  #overlappingSave = false;
+  #overlappingPublish = false;
   #saveState: SaveState = { dirty: false, saving: false };
   #publishState: PublishState = { publishing: false };
 
@@ -104,9 +109,12 @@ export class HeadlessEditorController implements EditorController {
       this.#registry,
     );
     this.#selection = normalizeSelection(this.#document, this.#selection);
+    this.#overlappingSave ||= this.#saveState.saving;
+    this.#overlappingPublish ||= this.#publishState.publishing;
     this.#saveState = { dirty: false, saving: false };
     this.#publishState = { publishing: false };
     this.#history.clear();
+    this.#revision++;
     this.#events.emit({
       type: "document:changed",
       document: this.getDocument(),
@@ -132,7 +140,7 @@ export class HeadlessEditorController implements EditorController {
     if (!validation.ok) return this.#fail(validation.error);
     const dispatchCommand = validation.command;
     if (dispatchCommand.type === "set-selection") {
-      return this.#setSelection(commandSelection(dispatchCommand), true);
+      return this.#setSelection(commandSelection(dispatchCommand));
     }
     if (dispatchCommand.type === "save") {
       return this.#requestSave(commandContext<SaveContext>(dispatchCommand));
@@ -169,8 +177,8 @@ export class HeadlessEditorController implements EditorController {
     }
 
     const before = {
-      document: this.getDocument(),
-      selection: this.getSelection(),
+      document: this.#document,
+      selection: this.#selection,
     };
     let nextDocument = this.#document;
     let nextSelection = this.#selection;
@@ -230,12 +238,12 @@ export class HeadlessEditorController implements EditorController {
     this.#selection = nextSelection;
     if (hasDocumentChange) {
       this.#saveState = { ...this.#saveState, dirty: true };
+      this.#history.push({
+        before,
+        after: { document: this.#document, selection: this.#selection },
+        commands,
+      });
     }
-    this.#history.push({
-      before,
-      after: { document: this.getDocument(), selection: this.getSelection() },
-      commands,
-    });
     this.#emitChanged(hasDocumentChange);
     return {
       document: this.getDocument(),
@@ -253,7 +261,7 @@ export class HeadlessEditorController implements EditorController {
   }
 
   setSelection(selection: EditorSelection | null): void {
-    this.#setSelection(selection, false);
+    this.#setSelection(selection);
   }
 
   getSaveState(): SaveState {
@@ -297,8 +305,8 @@ export class HeadlessEditorController implements EditorController {
       return this.#error("command.readOnly", "History is read-only.");
     }
     const snapshot = this.#history.undo({
-      document: this.getDocument(),
-      selection: this.getSelection(),
+      document: this.#document,
+      selection: this.#selection,
     });
     if (!snapshot) {
       return {
@@ -323,8 +331,8 @@ export class HeadlessEditorController implements EditorController {
       return this.#error("command.readOnly", "History is read-only.");
     }
     const snapshot = this.#history.redo({
-      document: this.getDocument(),
-      selection: this.getSelection(),
+      document: this.#document,
+      selection: this.#selection,
     });
     if (!snapshot) {
       return {
@@ -345,15 +353,19 @@ export class HeadlessEditorController implements EditorController {
   }
 
   save(context: SaveContext = { reason: "manual" }): SaveRequest {
+    const revision = this.#revision;
     const document = sanitizeDocument(this.#document, this.#registry);
     const validation = validateDocument(document, this.#registry);
     for (const error of validation.errors) this.#emitError(error);
+    this.#overlappingSave ||= this.#saveState.saving;
+    this.#savingRevision = revision;
     const request: SaveRequest = {
       document,
       context,
       state: {
         ...this.#saveState,
         saving: true,
+        requestId: ++this.#sequence,
         lastRequestedAt: new Date().toISOString(),
       },
     };
@@ -365,6 +377,13 @@ export class HeadlessEditorController implements EditorController {
   }
 
   completeSave(state: Partial<SaveState> = {}): SaveState {
+    if (
+      !this.#saveState.saving ||
+      (state.requestId === undefined
+        ? this.#overlappingSave
+        : state.requestId !== this.#saveState.requestId)
+    ) return this.getSaveState();
+    this.#overlappingSave = false;
     const normalizedState = normalizeCompletionError(state, "Save failed.");
     const failed =
       Object.prototype.hasOwnProperty.call(normalizedState, "error") &&
@@ -372,7 +391,7 @@ export class HeadlessEditorController implements EditorController {
     this.#saveState = {
       ...this.#saveState,
       ...normalizedState,
-      dirty: failed,
+      dirty: failed || this.#savingRevision !== this.#revision,
       saving: false,
     };
     if (
@@ -387,7 +406,14 @@ export class HeadlessEditorController implements EditorController {
     return this.getSaveState();
   }
 
-  failSave(error: string): SaveState {
+  failSave(error: string, requestId?: number): SaveState {
+    if (
+      !this.#saveState.saving ||
+      (requestId === undefined
+        ? this.#overlappingSave
+        : requestId !== this.#saveState.requestId)
+    ) return this.getSaveState();
+    this.#overlappingSave = false;
     this.#saveState = {
       ...this.#saveState,
       dirty: true,
@@ -406,9 +432,11 @@ export class HeadlessEditorController implements EditorController {
     const document = sanitizeDocument(this.#document, this.#registry);
     const validation = validateDocument(document, this.#registry);
     for (const error of validation.errors) this.#emitError(error);
+    this.#overlappingPublish ||= this.#publishState.publishing;
     this.#publishState = {
       ...this.#publishState,
       publishing: true,
+      requestId: ++this.#sequence,
       lastRequestedAt: new Date().toISOString(),
     };
     delete this.#publishState.error;
@@ -423,6 +451,13 @@ export class HeadlessEditorController implements EditorController {
   }
 
   completePublish(state: Partial<PublishState> = {}): PublishState {
+    if (
+      !this.#publishState.publishing ||
+      (state.requestId === undefined
+        ? this.#overlappingPublish
+        : state.requestId !== this.#publishState.requestId)
+    ) return this.getPublishState();
+    this.#overlappingPublish = false;
     const normalizedState = normalizeCompletionError(state, "Publish failed.");
     this.#publishState = {
       ...this.#publishState,
@@ -455,7 +490,14 @@ export class HeadlessEditorController implements EditorController {
     return this.getPublishState();
   }
 
-  failPublish(error: string): PublishState {
+  failPublish(error: string, requestId?: number): PublishState {
+    if (
+      !this.#publishState.publishing ||
+      (requestId === undefined
+        ? this.#overlappingPublish
+        : requestId !== this.#publishState.requestId)
+    ) return this.getPublishState();
+    this.#overlappingPublish = false;
     this.#publishState = {
       ...this.#publishState,
       publishing: false,
@@ -488,8 +530,8 @@ export class HeadlessEditorController implements EditorController {
     pushHistory: boolean,
   ): EditorCommandResult {
     const before = {
-      document: this.getDocument(),
-      selection: this.getSelection(),
+      document: this.#document,
+      selection: this.#selection,
     };
     const result = applyCommand(this.#document, command, this.#registry);
     if (!result.changed || result.errors.length > 0) {
@@ -510,7 +552,7 @@ export class HeadlessEditorController implements EditorController {
     if (pushHistory) {
       this.#history.push({
         before,
-        after: { document: this.getDocument(), selection: this.getSelection() },
+        after: { document: this.#document, selection: this.#selection },
         commands: [command],
       });
     }
@@ -524,7 +566,6 @@ export class HeadlessEditorController implements EditorController {
 
   #setSelection(
     selection: EditorSelection | null,
-    pushHistory: boolean,
   ): EditorCommandResult {
     const normalized = normalizeSelection(this.#document, selection);
     if (selection !== null && normalized === null) {
@@ -540,18 +581,7 @@ export class HeadlessEditorController implements EditorController {
         changed: false,
       };
     }
-    const before = {
-      document: this.getDocument(),
-      selection: this.getSelection(),
-    };
     this.#selection = normalized;
-    if (pushHistory) {
-      this.#history.push({
-        before,
-        after: { document: this.getDocument(), selection: this.getSelection() },
-        commands: [{ type: "set-selection", payload: { selection } }],
-      });
-    }
     this.#emitChanged(false);
     return {
       document: this.getDocument(),
@@ -580,6 +610,7 @@ export class HeadlessEditorController implements EditorController {
 
   #emitChanged(documentChanged: boolean): void {
     if (documentChanged) {
+      this.#revision++;
       this.#events.emit({
         type: "document:changed",
         document: this.getDocument(),
@@ -589,12 +620,14 @@ export class HeadlessEditorController implements EditorController {
       type: "selection:changed",
       selection: this.getSelection(),
     });
-    this.#events.emit({
-      type: "history:changed",
-      canUndo: this.#history.canUndo,
-      canRedo: this.#history.canRedo,
-    });
-    this.#emitValidation();
+    if (documentChanged) {
+      this.#events.emit({
+        type: "history:changed",
+        canUndo: this.#history.canUndo,
+        canRedo: this.#history.canRedo,
+      });
+    }
+    if (documentChanged) this.#emitValidation();
   }
 
   #emitValidation(): void {
@@ -663,6 +696,18 @@ function validateDispatchCommand(
       error: editorError(
         "command.batch.unsupported",
         "Save and publish commands cannot be batched.",
+      ),
+    };
+  }
+  if (
+    value.type === "set-selection" && commandSelection(value) === null &&
+    !commandSelectionIsExplicitNull(value)
+  ) {
+    return {
+      ok: false,
+      error: editorError(
+        "selection.invalid",
+        "Selection must be supplied explicitly.",
       ),
     };
   }

@@ -13,14 +13,17 @@
     ],
     "typeCheckTargets": [
       "TypeScript/CSS/index.ts",
+      "TypeScript/JavaScript/generate.ts",
       "TypeScript/JavaScript/index.ts",
       "TypeScript/UI/components.ts",
       "TypeScript/UI/component-contracts.ts",
       "TypeScript/UI/interaction-contracts.ts",
+      "TypeScript/UI/dom.ts",
       "TypeScript/UI/forms.ts",
       "TypeScript/UI/content.ts",
       "TypeScript/EditorUI/wysiwyg.ts",
-      "TypeScript/Editor/index.ts"
+      "TypeScript/Editor/index.ts",
+      "TypeScript/Tests/browser.ts"
     ],
     "testTargets": [
       "TypeScript/Tests/component-contracts.test.ts",
@@ -30,19 +33,20 @@
     ]
   },
   "javaScriptSourceHashes": {
-    "TypeScript/Editor/commands.ts": "54518aba024b014667d68e0ce56c11ee664de7e3c3dd124cc4eecf0bcee0dde7",
-    "TypeScript/Editor/core.ts": "c919c51162c94917a46a9c7235db73307951473e777e839bc06d8a8715025d11",
-    "TypeScript/Editor/document.ts": "9c4e3dde71c4ca5d87b67f2c784847c12ed6b60a426e2d08de7c6b63a72367d8",
+    "TypeScript/Editor/commands.ts": "36ba7f74b2b83bd72354465d1f1475ff8eaa8c34a5873ffc7af2ba14f5480f98",
+    "TypeScript/Editor/core.ts": "809b8fb7faccd868b47d3982a3087d3515e1121da057edf010850beabaf8e862",
+    "TypeScript/Editor/document.ts": "24f22c2f82ba57d051c2238e17499ade271486ec434cd46164320aa033f5eda2",
     "TypeScript/Editor/events.ts": "74043734dac3dbe3303ba7de50d76da3a314a9aa0909a2b309262b1bf9043613",
-    "TypeScript/Editor/history.ts": "80e150a3a3ef509849dc8655cdcaf6672e75eda656d7cacd90ddaedfe2bca395",
+    "TypeScript/Editor/history.ts": "ec65228c3e647268d74df69801b290848be9d5b0b721dc0fe41788464e3fc817",
     "TypeScript/Editor/index.ts": "b647cea5c97ada5e9c14684d49fff95607991db4f71e533a881ea15302354d9e",
-    "TypeScript/Editor/selection.ts": "1eb19de2abffa94d87878ff9fbb24fd82f54d3070d7e5f665b48bab075efa719",
-    "TypeScript/Editor/types.ts": "3f8864cbf9b198ba70d2f751c0afcf1bb227f23b6bf92830a0b29194635628bc",
+    "TypeScript/Editor/selection.ts": "7a3a97c103f88aede415a1729d4341906b3719df8e39e743f2fa3397f0225e2b",
+    "TypeScript/Editor/types.ts": "f925cdb93f111b2e423912b724d020d7ccf31099bfd06698cdcbbe5589847068",
     "TypeScript/Editor/validation.ts": "3c3cf940923c3f26502eab62ee466b985fbeea305564222699ba123aa35c7e96",
-    "TypeScript/EditorUI/wysiwyg.ts": "393ba259279142c1fa2d898c0c3f6d3e5330520577e145d33c13b38799a9a133",
-    "TypeScript/UI/components.ts": "6f4ee77475531c3f206ab3b9ff22a1aa7df1e6b2cf9f8b278531fb062a65ff13",
-    "TypeScript/UI/content.ts": "c93bc60b93a251c3318e1eeb4c61bfeba6a559ad82ea9a917a4378c532a38cce",
-    "TypeScript/UI/forms.ts": "3148014043817a6b22d8f6539a093d1dbb5f026ef3b991bb37adbb743cc1dba9"
+    "TypeScript/EditorUI/wysiwyg.ts": "0ce91bf1a62bebaf421278c42a88a69fb07baa4dc1dbbc728d78bf0b5a900d24",
+    "TypeScript/UI/components.ts": "0adc7950fc92acaa0f40fb37ce85bf70c686d4b1194e6ae9a092e3e4d3a473d2",
+    "TypeScript/UI/content.ts": "c157fa5a96a5c0ed8895f4bd83c90c7ec8bda6687a6c90a1562b052b5e00494e",
+    "TypeScript/UI/dom.ts": "24dda4670b2286bf9ef83f702b73bba9c8be935ea2310d4cdee08886e5693099",
+    "TypeScript/UI/forms.ts": "eeb69b1a853fd6fddb3839d81c0f37edd06cf6a6a3abc0763e7bc91da47e50b8"
   },
   "generatedJavaScriptPairs": [
     {
@@ -50,8 +54,8 @@
       "source": "TypeScript/UI/components.ts",
       "generated": "UI/components.js",
       "header": "/* Adlaire-Design component interactions */",
-      "bytes": 52834,
-      "sha256": "31fbb1cc9bf92b37810681e2e69584d2bbcd817269ca07c712949d6dacd0a268",
+      "bytes": 52329,
+      "sha256": "96980f537124e51d84a72873d8f9c151d6199b610f8119a3069772a48cd64920",
       "parityTerms": [
         "data-adlaire-toggle",
         "data-adlaire-dismiss",
@@ -69,8 +73,8 @@
       "source": "TypeScript/UI/forms.ts",
       "generated": "UI/forms.js",
       "header": "/* Adlaire-Design form interactions */",
-      "bytes": 34519,
-      "sha256": "94fc7bb67f61856285cbe6ab6dbe415f85d8638e695f3468dad2884ff79e9ac7",
+      "bytes": 36995,
+      "sha256": "3ca8a8356d7d633d8ae6079eea460bcf8a5e6f5d40a169d13b054b71a7fadde4",
       "parityTerms": [
         "data-adlaire-filter-input",
         "data-adlaire-combobox-input",
@@ -88,8 +92,8 @@
       "source": "TypeScript/UI/content.ts",
       "generated": "UI/content.js",
       "header": "/* Adlaire-Design content interactions */",
-      "bytes": 13864,
-      "sha256": "4e3039f30f9c1fbed737250e991b405d86bccc2ac8dc71a0f29e3d7820785721",
+      "bytes": 13872,
+      "sha256": "9576073b3e5f9fa7911a8c273f2442ce8ddb90a0249a0b60278bf15316f0ffe6",
       "parityTerms": [
         "data-adlaire-sort",
         "data-adlaire-code-copy",
@@ -105,8 +109,8 @@
       "source": "TypeScript/EditorUI/wysiwyg.ts",
       "generated": "EditorUI/wysiwyg.js",
       "header": "/* Adlaire-Design WYSIWYG editor interactions */",
-      "bytes": 14706,
-      "sha256": "499e4d58d8ab067f1b930862342225789ca497ea57bdaa5378234fb61f13b0a3",
+      "bytes": 15581,
+      "sha256": "fed246c259b523aad5eb8312cafaba01b57006a6ebe4fb4cf40d9b1bbf2d4518",
       "parityTerms": [
         "data-adlaire-wysiwyg-mode",
         "data-adlaire-wysiwyg-toggle",
@@ -123,8 +127,8 @@
       "source": "TypeScript/Editor/index.ts",
       "generated": "EditorUI/editor.js",
       "header": "/* Adlaire-Design editor core */",
-      "bytes": 52768,
-      "sha256": "551118afa8405aded6496132a0bc234907d7a782e33bb1b6d94f7001ff29de70",
+      "bytes": 59629,
+      "sha256": "4bbdd2c8d858e736a06fee6a4ee4b3923cc668af8a8ee34fcad010ae1a5e2166",
       "parityTerms": [
         "AdlaireEditor",
         "HeadlessEditorController",
@@ -348,9 +352,9 @@
         "setReadOnly(readOnly: boolean): void",
         "checkpoint(label: string): HistoryCheckpoint",
         "completeSave(state?: Partial<SaveState>): SaveState",
-        "failSave(error: string): SaveState",
+        "failSave(error: string, requestId?: number): SaveState",
         "completePublish(state?: Partial<PublishState>): PublishState",
-        "failPublish(error: string): PublishState"
+        "failPublish(error: string, requestId?: number): PublishState"
       ]
     },
     {
@@ -376,6 +380,111 @@
     "brandSupportFiles": [
       ".gitkeep",
       "README.md"
+    ],
+    "sharedIconFiles": [
+      [
+        "adlaire-icon-action-bulk-archive.svg",
+        "adlaire-icon-content-archive.svg"
+      ],
+      [
+        "adlaire-icon-action-diagnostic-run.svg",
+        "adlaire-icon-content-diagnostic-run.svg"
+      ],
+      [
+        "adlaire-icon-action-form-cancel.svg",
+        "adlaire-icon-status-ci-failed.svg"
+      ],
+      [
+        "adlaire-icon-action-pause.svg",
+        "adlaire-icon-media-pause.svg"
+      ],
+      [
+        "adlaire-icon-action-remove-circle.svg",
+        "adlaire-icon-status-check-neutral.svg",
+        "adlaire-icon-status-inactive.svg"
+      ],
+      [
+        "adlaire-icon-action-review-request.svg",
+        "adlaire-icon-content-review-request.svg"
+      ],
+      [
+        "adlaire-icon-action-review-submit.svg",
+        "adlaire-icon-editor-comment-resolve.svg",
+        "adlaire-icon-status-review-approved.svg"
+      ],
+      [
+        "adlaire-icon-action-run.svg",
+        "adlaire-icon-media-play.svg"
+      ],
+      [
+        "adlaire-icon-action-schedule.svg",
+        "adlaire-icon-editor-publish-schedule.svg"
+      ],
+      [
+        "adlaire-icon-action-step-complete.svg",
+        "adlaire-icon-status-step-complete.svg"
+      ],
+      [
+        "adlaire-icon-action-workflow-approve.svg",
+        "adlaire-icon-content-approval-flow.svg"
+      ],
+      [
+        "adlaire-icon-content-article.svg",
+        "adlaire-icon-media-transcript.svg",
+        "adlaire-icon-navigation-runbooks.svg"
+      ],
+      [
+        "adlaire-icon-content-data-model.svg",
+        "adlaire-icon-content-database.svg"
+      ],
+      [
+        "adlaire-icon-content-deployment-manifest.svg",
+        "adlaire-icon-navigation-audit-log.svg"
+      ],
+      [
+        "adlaire-icon-content-responsive-preview.svg",
+        "adlaire-icon-navigation-responsive-lab.svg"
+      ],
+      [
+        "adlaire-icon-content-team-directory.svg",
+        "adlaire-icon-navigation-teams.svg"
+      ],
+      [
+        "adlaire-icon-editor-github-project-field.svg",
+        "adlaire-icon-form-github-project-field.svg"
+      ],
+      [
+        "adlaire-icon-editor-image-block.svg",
+        "adlaire-icon-media-image-placeholder.svg"
+      ],
+      [
+        "adlaire-icon-form-address-autofill.svg",
+        "adlaire-icon-form-environment-select.svg"
+      ],
+      [
+        "adlaire-icon-form-region-select.svg",
+        "adlaire-icon-status-scope-global.svg"
+      ],
+      [
+        "adlaire-icon-form-time.svg",
+        "adlaire-icon-status-check-pending.svg"
+      ],
+      [
+        "adlaire-icon-media-search-empty.svg",
+        "adlaire-icon-status-search-empty.svg"
+      ],
+      [
+        "adlaire-icon-status-approved.svg",
+        "adlaire-icon-status-online.svg"
+      ],
+      [
+        "adlaire-icon-status-deployment-success.svg",
+        "adlaire-icon-status-shield-check.svg"
+      ],
+      [
+        "adlaire-icon-status-permission-granted.svg",
+        "adlaire-icon-status-slo-met.svg"
+      ]
     ]
   },
   "documentationGovernance": {
@@ -477,7 +586,10 @@
     ],
     "tooling": [
       "Tools/check/check-adlaire-design.sh",
-      "Tools/check/adlaire-design-contracts.json"
+      "Tools/check/adlaire-design-contracts.json",
+      "Tools/check/check-assets.sh",
+      "Tools/check/check-browser.sh",
+      "Tools/check/generate.sh"
     ],
     "generatedCss": [
       "Tokens/colors.css",
@@ -730,6 +842,7 @@
         "TypeScript/CSS/tokens.ts"
       ],
       "javascript": [
+        "TypeScript/JavaScript/generate.ts",
         "TypeScript/JavaScript/index.ts",
         "TypeScript/JavaScript/manifest.ts"
       ],
@@ -737,6 +850,7 @@
         "TypeScript/UI/component-contracts.ts",
         "TypeScript/UI/components.ts",
         "TypeScript/UI/content.ts",
+        "TypeScript/UI/dom.ts",
         "TypeScript/UI/forms.ts",
         "TypeScript/UI/interaction-contracts.ts"
       ],
@@ -756,6 +870,7 @@
       ],
       "tests": [
         "TypeScript/Tests/assertions.ts",
+        "TypeScript/Tests/browser.ts",
         "TypeScript/Tests/component-contracts.test.ts",
         "TypeScript/Tests/css-contracts.test.ts",
         "TypeScript/Tests/editor-runtime.test.ts",
@@ -811,7 +926,10 @@
       "UI/forms.js",
       "UI/content.js",
       "EditorUI/wysiwyg.js",
-      "EditorUI/editor.js"
+      "EditorUI/editor.js",
+      "Tools/check/check-assets.sh",
+      "Tools/check/check-browser.sh",
+      "Tools/check/generate.sh"
     ],
     "requiredDirectories": [
       "Docs",

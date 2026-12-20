@@ -15,6 +15,19 @@ html {
   -moz-osx-font-smoothing: grayscale;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+@media (forced-colors: active) {
+  :focus-visible:focus {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}
+
 body {
   margin: 0;
   padding: 0;

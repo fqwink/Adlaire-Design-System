@@ -256,7 +256,7 @@ export function findBlock(
   document: EditorDocument,
   blockId: string,
 ): EditorBlock | null {
-  return flattenBlocks(document).find((block) => block.id === blockId) ?? null;
+  return findBlockLocation(document.blocks, blockId)?.block ?? null;
 }
 
 export function hasBlockId(document: EditorDocument, blockId: string): boolean {

@@ -115,3 +115,13 @@ Generic UI、Advanced Input and Design-System UI、Admin UI、WYSIWYG Editor UI�
 `Samples/sample-current.png` は Visual Baseline の参照スクリーンショットです。参照スクリーンショットの変更は、原因となるソースまたは契約変更と同じレビュー単位で扱います。
 
 検査済みの Visual Baseline hash、byte size、Visual Baseline dimensions、Visual Baseline capture procedure は `Tools/check/adlaire-design-contracts.json` に保持します。
+
+## 正本を変更したとき
+
+リポジトリ直下で以下を実行します。最初のコマンドは CSS、JavaScript、検査用 JSON のハッシュを更新します。差分を確認してください。Deno の実行には固定版イメージを使うローカル Docker が必要です。ブラウザ検査の環境と対象は [サンプルの説明](../Samples/README.md) に記載しています。
+
+```sh
+sh Tools/check/generate.sh
+sh Tools/check/check-adlaire-design.sh
+sh Tools/check/check-browser.sh
+```

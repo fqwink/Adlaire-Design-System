@@ -1,96 +1,27 @@
 /// <reference lib="dom" />
+import {
+  booleanState,
+  eventSourceElement,
+  isDisabledInteraction,
+  isNativeInteractive,
+  safeDocumentQuery,
+  safeScopedQuery,
+  safeScopedQueryAll,
+  setBooleanAttribute,
+  setOpenState,
+} from "../UI/dom.ts";
 /* Adlaire-Design WYSIWYG editor interactions */
 (() => {
   "use strict";
-
-  function targetElement(target: EventTarget | null): Element | null {
-    return target instanceof Element ? target : null;
-  }
-
-  function eventSourceElement(event: Event): Element | null {
-    const fallbackTarget = event.target;
-    const path = typeof event.composedPath === "function"
-      ? event.composedPath()
-      : [];
-    for (const target of path) {
-      const element = targetElement(target);
-      if (element) return element;
-    }
-    return targetElement(fallbackTarget);
-  }
-
-  function booleanState(active: boolean): "true" | "false" {
-    return active ? "true" : "false";
-  }
-
-  function setBooleanAttribute(
-    target: Element,
-    attribute: string,
-    active: boolean,
-  ): void {
-    target.setAttribute(attribute, booleanState(active));
-  }
-
-  function setOpenState(target: HTMLElement, open: boolean): void {
-    target.hidden = !open;
-    target.classList.toggle("is-open", open);
-  }
-
-  function isDisabledInteraction(target: Element): boolean {
-    return target.hasAttribute("disabled") ||
-      target.getAttribute("aria-disabled") === "true";
-  }
 
   function isWysiwygDisabled(target: Element): boolean {
     const root = editorRoot(target);
     return Boolean(
       root &&
         (isDisabledInteraction(root) ||
+          root.getAttribute("aria-readonly") === "true" ||
           root.getAttribute("aria-busy") === "true"),
     );
-  }
-
-  function isNativeInteractive(target: Element): boolean {
-    return target instanceof HTMLButtonElement ||
-      target instanceof HTMLAnchorElement ||
-      target instanceof HTMLInputElement ||
-      target instanceof HTMLSelectElement ||
-      target instanceof HTMLTextAreaElement;
-  }
-
-  function safeDocumentQuery(
-    selector: string | null | undefined,
-  ): HTMLElement | null {
-    if (!selector) return null;
-    try {
-      return document.querySelector<HTMLElement>(selector);
-    } catch {
-      return null;
-    }
-  }
-
-  function safeScopedQuery(
-    root: ParentNode | null | undefined,
-    selector: string | null | undefined,
-  ): HTMLElement | null {
-    if (!root || !selector) return null;
-    try {
-      return root.querySelector<HTMLElement>(selector);
-    } catch {
-      return null;
-    }
-  }
-
-  function safeScopedQueryAll(
-    root: ParentNode | null | undefined,
-    selector: string | null | undefined,
-  ): HTMLElement[] {
-    if (!root || !selector) return [];
-    try {
-      return Array.from(root.querySelectorAll<HTMLElement>(selector));
-    } catch {
-      return [];
-    }
   }
 
   interface WysiwygClickBinding {
@@ -190,6 +121,8 @@
 
   document.addEventListener("keydown", (event) => {
     if (closeWysiwygSurface(event)) return;
+    const source = eventSourceElement(event);
+    if (source && isWysiwygDisabled(source)) return;
     if (moveCompositeSelection(event)) return;
     moveWysiwygControlSelection(event);
   });
@@ -227,28 +160,35 @@
     const source = eventSourceElement(event);
     const root = source ? editorRoot(source) : null;
     if (!root) return false;
-    let closed = false;
-    safeScopedQueryAll(
+    const toggles = safeScopedQueryAll(
       root,
       "[data-adlaire-wysiwyg-toggle][aria-expanded='true']",
-    ).forEach((toggle) => {
-      const panel = targetFor(toggle);
-      if (!panel) return;
-      setPanelState(toggle, panel, false);
-      closed = true;
-    });
-    safeScopedQueryAll(
+    ).filter((toggle) => editorRoot(toggle) === root && targetFor(toggle));
+    const active = toggles.findLast((toggle) =>
+      toggle === source || targetFor(toggle)?.contains(source)
+    );
+    const panels = safeScopedQueryAll(
       root,
       ".adlaire-wysiwyg-slash-menu, .adlaire-wysiwyg-suggestion-card, .adlaire-wysiwyg-assist-panel",
-    ).forEach((panel) => {
-      if (panel.hidden) return;
-      setOpenState(panel, false);
-      setBooleanAttribute(panel, "aria-hidden", true);
-      closed = true;
-    });
-    if (!closed) return false;
+    ).filter((panel) => editorRoot(panel) === root && !panel.hidden);
+    const focusedPanel = panels.findLast((panel) => panel.contains(source));
+    const toggle = active ?? (!focusedPanel ? toggles.at(-1) : undefined);
+    const panel = toggle ? targetFor(toggle) : focusedPanel ?? panels.at(-1);
+    if (!panel) return false;
     event.preventDefault();
-    if (source instanceof HTMLElement) source.focus();
+    if (toggle) {
+      setPanelState(toggle, panel, false);
+      toggle.focus();
+    } else {
+      setOpenState(panel as HTMLElement, false);
+      setBooleanAttribute(panel, "aria-hidden", true);
+      if (focusedPanel) {
+        safeScopedQuery(
+          root,
+          "[data-adlaire-wysiwyg-toggle]:not([disabled]), [contenteditable=true]",
+        )?.focus();
+      }
+    }
     return true;
   }
 
