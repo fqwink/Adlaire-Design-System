@@ -44,6 +44,8 @@ The runtime keeps invalid commands from mutating document state. Duplicate block
 | Type boundary | `types.ts` owns shared runtime types and does not import implementation modules. |
 | Output boundary | `EditorUI/editor.js` is generated runtime output and is checked for the public browser global. |
 
+読み取り専用時は `undo()` と `redo()` を履歴の取り出し前に拒否し、`changed: false` と `command.readOnly` を返す。文書・選択範囲・保存状態・履歴を保持し、読み取り専用を解除すると同じ履歴を使える。正本と `EditorUI/editor.js` の両方でこの動作を検査する。
+
 ## Runtime Responsibility Checkpoints
 
 | Module | Checkpoint |

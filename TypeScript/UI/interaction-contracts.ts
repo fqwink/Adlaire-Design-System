@@ -29,6 +29,7 @@ export interface UIInteractionContract {
   readonly generated: string;
   readonly sampleRequired: boolean;
   readonly stateAttribute?: string;
+  readonly delegatedClickHook?: string;
 }
 
 export interface UIInteractionAuditRecord {
@@ -973,6 +974,7 @@ export const UI_INTERACTION_CONTRACTS: readonly UIInteractionContract[] = [
   {
     surface: "content",
     hook: "sortTable",
+    delegatedClickHook: "data-adlaire-sort",
     event: "keydown",
     source: contentSource,
     generated: contentGenerated,

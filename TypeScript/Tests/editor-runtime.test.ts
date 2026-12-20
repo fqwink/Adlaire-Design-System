@@ -1,18 +1,6 @@
 import { createBlock, createEditor, isSafeHref } from "../Editor/index.ts";
 
-function assert(condition: unknown, message: string): asserts condition {
-  if (!condition) throw new Error(message);
-}
-
-function assertEquals<T>(actual: T, expected: T, message: string): void {
-  if (JSON.stringify(actual) !== JSON.stringify(expected)) {
-    throw new Error(
-      `${message}: expected ${JSON.stringify(expected)}, got ${
-        JSON.stringify(actual)
-      }`,
-    );
-  }
-}
+import { assert, assertEquals, withGlobals } from "./assertions.ts";
 
 Deno.test("headless editor starts with a valid document", () => {
   const editor = createEditor();
@@ -204,4 +192,57 @@ Deno.test("editor href safety rejects script protocols", () => {
   assert(isSafeHref("https://example.com"), "https links must be allowed");
   assert(isSafeHref("mailto:team@example.com"), "mailto links must be allowed");
   assert(!isSafeHref("javascript:alert(1)"), "script URLs must be rejected");
+});
+
+function checkLockedHistory(factory: typeof createEditor) {
+  const editor = factory();
+  const command = {
+    type: "insert-block",
+    payload: { block: createBlock("paragraph", {}, "locked-history") },
+  } as const;
+  assert(editor.dispatch(command).changed, "seed history");
+  for (const action of ["undo", "redo"] as const) {
+    editor.setReadOnly(true);
+    const before = [
+      editor.getDocument(),
+      editor.getSelection(),
+      editor.getSaveState(),
+    ];
+    for (const result of [editor[action](), editor.dispatchBatch([command])]) {
+      assert(!result.changed, "locked operation changed history");
+      assertEquals(
+        result.errors?.[0]?.code,
+        "command.readOnly",
+        "locked operation error",
+      );
+    }
+    assertEquals(
+      [editor.getDocument(), editor.getSelection(), editor.getSaveState()],
+      before,
+      "locked state must be preserved",
+    );
+    editor.setReadOnly(false);
+    assert(
+      editor[action]().changed,
+      action + " must remain available after unlock",
+    );
+    assertEquals(
+      editor.getDocument().blocks.map((block) => block.id),
+      action === "undo" ? [] : ["locked-history"],
+      "restored history",
+    );
+  }
+}
+
+Deno.test("read-only locks undo, redo and batch without consuming history", () =>
+  checkLockedHistory(createEditor));
+
+Deno.test("distributed editor preserves locked history", async () => {
+  const browser = {} as {
+    AdlaireEditor: { createEditor: typeof createEditor };
+  };
+  await withGlobals({ window: browser }, async () => {
+    await import("../../EditorUI/editor.js");
+    checkLockedHistory(browser.AdlaireEditor.createEditor);
+  });
 });

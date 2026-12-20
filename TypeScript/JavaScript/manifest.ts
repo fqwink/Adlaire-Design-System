@@ -92,9 +92,9 @@ export const GENERATED_JAVASCRIPT_TARGETS:
       source: "TypeScript/Editor/index.ts",
       generated: "EditorUI/editor.js",
       header: "/* Adlaire-Design editor core */",
-      bytes: 52596,
+      bytes: 52768,
       sha256:
-        "4764721f79afbc627e198330d1ff9990e1c8f097d185f98a3ef610beaf635d15",
+        "551118afa8405aded6496132a0bc234907d7a782e33bb1b6d94f7001ff29de70",
       parityTerms: [
         "AdlaireEditor",
         "HeadlessEditorController",

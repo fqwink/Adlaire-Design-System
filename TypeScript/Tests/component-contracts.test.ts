@@ -18,27 +18,7 @@ import {
   uiInteractionStateAttributes,
 } from "../UI/interaction-contracts.ts";
 
-function assert(condition: unknown, message: string): asserts condition {
-  if (!condition) throw new Error(message);
-}
-
-function assertEquals<T>(actual: T, expected: T, message: string): void {
-  if (JSON.stringify(actual) !== JSON.stringify(expected)) {
-    throw new Error(
-      `${message}: expected ${JSON.stringify(expected)}, got ${
-        JSON.stringify(actual)
-      }`,
-    );
-  }
-}
-
-function duplicateValues(values: readonly string[]): readonly string[] {
-  const counts = new Map<string, number>();
-  for (const value of values) counts.set(value, (counts.get(value) ?? 0) + 1);
-  return Array.from(counts.entries()).filter(([, count]) => count > 1).map((
-    [value],
-  ) => value);
-}
+import { assert, assertEquals, withGlobals } from "./assertions.ts";
 
 Deno.test("component contract metadata keeps ids, classes, and coverage stable", () => {
   const ids = componentContractIds();
@@ -51,8 +31,8 @@ Deno.test("component contract metadata keeps ids, classes, and coverage stable",
     "component contract count must stay at or above the manifest minimum",
   );
   assertEquals(
-    duplicateValues(ids),
-    [],
+    ids,
+    Array.from(new Set(ids)),
     "component contract ids must be unique",
   );
   assertEquals(gaps, [], "component contracts must keep required coverage");
@@ -78,14 +58,18 @@ Deno.test("component contract metadata keeps ids, classes, and coverage stable",
 });
 
 Deno.test("interaction contract metadata keeps hooks and generated targets stable", () => {
-  const hooks = uiInteractionHooks();
+  const hooks = UI_INTERACTION_CONTRACTS.map((contract) => contract.hook);
   const auditRecords = uiInteractionAuditRecords();
 
   assert(
     UI_INTERACTION_CONTRACTS.length >= 103,
     "interaction contract count must stay at or above the manifest minimum",
   );
-  assertEquals(duplicateValues(hooks), [], "interaction hooks must be unique");
+  assertEquals(
+    hooks,
+    Array.from(new Set(hooks)),
+    "interaction hooks must be unique",
+  );
   assertEquals(
     auditRecords.length,
     UI_INTERACTION_CONTRACTS.length,
@@ -125,4 +109,77 @@ Deno.test("behavior-owning component contracts reference checked interaction hoo
     [],
     "component hooks must be represented by interaction contracts",
   );
+});
+
+Deno.test("content keyboard activation delegates once and respects disabled and native controls", async () => {
+  const keyboard = UI_INTERACTION_CONTRACTS.find((c) =>
+    c.surface === "content" && c.event === "keydown"
+  );
+  assert(
+    keyboard?.delegatedClickHook,
+    "keyboard must delegate to a click contract",
+  );
+  const click = UI_INTERACTION_CONTRACTS.find((c) =>
+    c.surface === keyboard.surface && c.event === "click" &&
+    c.hook === keyboard.delegatedClickHook
+  );
+  assert(
+    click && click.hook === "data-adlaire-sort",
+    "missing sort click contract",
+  );
+  let clicks = 0;
+  let prevented = 0;
+  class Trigger {
+    constructor(readonly disabled = false) {}
+    closest(selector: string) {
+      return selector.includes("[data-adlaire-sort]") ? this : null;
+    }
+    hasAttribute(name: string) {
+      return name === "disabled" && this.disabled;
+    }
+    getAttribute() {
+      return null;
+    }
+    click() {
+      clicks++;
+    }
+  }
+  class Native extends Trigger {}
+  type KeyEvent = { target: Trigger; key: string; preventDefault: () => void };
+  let listener: ((event: KeyEvent) => void) | undefined;
+  const document = {
+    querySelectorAll: () => [],
+    addEventListener(name: string, handler: (event: KeyEvent) => void) {
+      if (name === "keydown") listener = handler;
+    },
+  };
+  await withGlobals({
+    document,
+    Element: Trigger,
+    HTMLElement: Trigger,
+    HTMLButtonElement: Native,
+    HTMLAnchorElement: Native,
+    HTMLInputElement: Native,
+    HTMLSelectElement: Native,
+    HTMLTextAreaElement: Native,
+  }, async () => {
+    await import("../../UI/content.js");
+    assert(listener, "missing content keydown handler");
+    for (
+      const [target, key, expected] of [
+        [new Trigger(), "Enter", 1],
+        [new Trigger(), " ", 2],
+        [new Trigger(), "Escape", 2],
+        [new Trigger(true), "Enter", 2],
+        [new Native(), " ", 2],
+      ] as const
+    ) {
+      listener({ target, key, preventDefault: () => prevented++ });
+      assertEquals(
+        [clicks, prevented],
+        [expected, expected],
+        "keyboard activation " + key,
+      );
+    }
+  });
 });

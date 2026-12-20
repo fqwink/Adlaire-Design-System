@@ -92,7 +92,7 @@ The Documentation structure contract keeps `README.md` as the compact language g
 | Public UI CSS | `UI/adlaire.css`, `UI/base.css`, `UI/grid.css`, `UI/layout.css`, `UI/components.css`, `UI/site.css`, `UI/forms.css`, `UI/content.css`, `UI/utilities.css`, `UI/compat-agws.css` |
 | Editor UI CSS | `EditorUI/wysiwyg.css` |
 | Generated JavaScript | `UI/components.js`, `UI/forms.js`, `UI/content.js`, `EditorUI/wysiwyg.js`, `EditorUI/editor.js` |
-| Deno tests | `TypeScript/Tests/component-contracts.test.ts`, `TypeScript/Tests/css-contracts.test.ts`, `TypeScript/Tests/editor-runtime.test.ts` |
+| Deno tests | `TypeScript/Tests/component-contracts.test.ts`, `TypeScript/Tests/css-contracts.test.ts`, `TypeScript/Tests/editor-runtime.test.ts`, `TypeScript/Tests/javascript-contracts.test.ts` |
 | Sample support | `Samples/design/index.html`, `Samples/design/sample.css`, `Samples/design/sample.js`, `Samples/sample-current.png` |
 
 ## Generated JavaScript Pair Contract
@@ -107,7 +107,7 @@ The Documentation structure contract keeps `README.md` as the compact language g
 
 The Generated JavaScript pair contract keeps each Deno TypeScript source, generated JavaScript file, generated file header, and documentation row synchronized. Detailed definitions remain in `Docs/Master_Spec`; this index records the checked pair locations.
 
-The Generated JavaScript integrity contract is implemented by `TypeScript/JavaScript/manifest.ts` and `TypeScript/JavaScript/index.ts`. The Deno-backed generated JavaScript integrity check runs `check-generated-js` and verifies generated file headers, byte sizes, SHA-256 hashes, source pairs, and parity terms against `Tools/check/adlaire-design-contracts.json`.
+The Generated JavaScript integrity contract は `TypeScript/JavaScript/manifest.ts` と `TypeScript/JavaScript/index.ts` で管理する。`check-generated-js` は TypeScript 側の定義に従い、生成物の先頭行・バイト数・SHA-256 と、正本と生成物の双方に必要な語句を確認する。`Tools/check/adlaire-design-contracts.json` との定義の一致は単体テストで、正本のハッシュは検査シェルで確認する。
 
 ## Assets and Samples
 

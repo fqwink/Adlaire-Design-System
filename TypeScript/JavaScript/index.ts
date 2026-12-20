@@ -17,7 +17,7 @@ export interface GeneratedJavaScriptCompilerManifest {
 export interface GeneratedJavaScriptIntegrityFailure {
   readonly path: string;
   readonly label: string;
-  readonly reason: "header" | "bytes" | "sha256";
+  readonly reason: "header" | "bytes" | "sha256" | "parityTerm";
   readonly expected: string | number;
   readonly actual: string | number;
 }
@@ -48,17 +48,35 @@ async function sha256Hex(bytes: Uint8Array): Promise<string> {
     .join("");
 }
 
-function firstLine(bytes: Uint8Array): string {
-  return decoder.decode(bytes).split("\n")[0] ?? "";
-}
-
 export async function verifyGeneratedJavaScriptTarget(
   target: GeneratedJavaScriptTarget,
   readFile: (path: string) => Promise<Uint8Array>,
 ): Promise<readonly GeneratedJavaScriptIntegrityFailure[]> {
-  const bytes = await readFile(target.generated);
+  const [source, bytes] = await Promise.all([
+    readFile(target.source),
+    readFile(target.generated),
+  ]);
   const failures: GeneratedJavaScriptIntegrityFailure[] = [];
-  const header = firstLine(bytes);
+  const generated = decoder.decode(bytes);
+  const header = generated.split("\n", 1)[0] ?? "";
+  for (
+    const [path, text] of [[target.source, decoder.decode(source)], [
+      target.generated,
+      generated,
+    ]] as const
+  ) {
+    for (const term of target.parityTerms) {
+      if (!text.includes(term)) {
+        failures.push({
+          path,
+          label: target.label,
+          reason: "parityTerm",
+          expected: term,
+          actual: "missing",
+        });
+      }
+    }
+  }
   const sha256 = await sha256Hex(bytes);
 
   if (header !== target.header) {

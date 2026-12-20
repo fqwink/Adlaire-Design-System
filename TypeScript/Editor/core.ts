@@ -293,6 +293,9 @@ export class HeadlessEditorController implements EditorController {
   }
 
   undo(): EditorCommandResult {
+    if (this.#readOnly) {
+      return this.#error("command.readOnly", "History is read-only.");
+    }
     const snapshot = this.#history.undo({
       document: this.getDocument(),
       selection: this.getSelection(),
@@ -316,6 +319,9 @@ export class HeadlessEditorController implements EditorController {
   }
 
   redo(): EditorCommandResult {
+    if (this.#readOnly) {
+      return this.#error("command.readOnly", "History is read-only.");
+    }
     const snapshot = this.#history.redo({
       document: this.getDocument(),
       selection: this.getSelection(),
