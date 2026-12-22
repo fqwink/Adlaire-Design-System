@@ -74,7 +74,12 @@ export const FORMS_COMPOSITE_SELECTS_CSS = `.adlaire-combobox,
 .adlaire-date-preset[aria-pressed="true"] {
   background-color: var(--adlaire-surface-soft);
   color: var(--adlaire-surface-accent-strong);
-  outline: 0;
+}
+
+:is(.adlaire-combobox-option, .adlaire-multi-select-option, .adlaire-segmented-option,
+    .adlaire-radio-card, .adlaire-switch-item, .adlaire-date-preset):focus-visible {
+  outline: 2px solid var(--adlaire-semantic-focus-color);
+  outline-offset: -2px;
 }
 
 .adlaire-combobox-option[hidden],

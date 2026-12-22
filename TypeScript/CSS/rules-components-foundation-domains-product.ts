@@ -106,13 +106,27 @@ export const COMPONENTS_FOUNDATION_DOMAINS_PRODUCT_CSS = `.adlaire-product-card,
 
 .adlaire-role-matrix-row,
 .adlaire-analytics-metric {
-  display: grid;
-  grid-template-columns: minmax(140px, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
   gap: 12px;
   align-items: center;
   padding: 12px;
   border-bottom: 1px solid var(--adlaire-surface-border);
   color: var(--adlaire-surface-text-muted);
+}
+
+:is(.adlaire-role-matrix-row,
+    .adlaire-analytics-metric) > * {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+:is(.adlaire-role-matrix-row,
+    .adlaire-analytics-metric) > :first-child {
+  flex: 1 1 8.75rem;
 }
 
 .adlaire-role-matrix-row:last-child,

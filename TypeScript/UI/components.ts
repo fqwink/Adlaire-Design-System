@@ -1,9 +1,13 @@
 /// <reference lib="dom" />
 import {
   booleanState,
+  closestBoundTrigger,
   eventSourceElement,
+  isAvailableItem,
   isDisabledInteraction,
   isNativeInteractive,
+  isRenderedItem,
+  logicalSpan,
   safeDocumentQuery,
   safeDocumentQueryAll,
   safeScopedQuery,
@@ -84,26 +88,37 @@ import {
     }
   }
 
-  // Observe structural changes only. Updating inert and z-index cannot retrigger this.
-  new MutationObserver(() => {
-    if (!layers.size) return;
-    const removed = [...layers.keys()].filter((panel) => !panel.isConnected);
+  // Handle externally hidden panels like removed ones, without observing our inert/z-index writes.
+  new MutationObserver((records) => {
+    if (
+      !layers.size || !records.some((record) =>
+        record.type === "childList" ||
+        (record.target instanceof HTMLElement && layers.has(record.target))
+      )
+    ) return;
+    const removed = [...layers.keys()].filter((panel) =>
+      !panel.isConnected || panel.hidden
+    );
     const top = [...layers.keys()].at(-1);
     syncOverlayRootState();
     for (const panel of removed.reverse()) {
+      setOpenState(panel, false);
+      setBooleanAttribute(panel, "aria-hidden", true);
       const triggers = new Set(triggersForTarget(panel));
       const opener = openers.get(panel);
       if (opener) triggers.add(opener);
-      for (const trigger of triggers) {
-        setBooleanAttribute(trigger, "aria-expanded", false);
-        trigger.classList.remove("is-selected");
-      }
-      if (top && !top.isConnected) restoreFocus(panel);
+      for (const trigger of triggers) syncOpener(trigger, false);
+      surfaces = surfaces.filter((item) => item !== panel);
+      if (top && removed.includes(top)) restoreFocus(panel);
       else openers.delete(panel);
     }
     const modal = activeModal();
     if (modal && !modal.contains(document.activeElement)) focusFirst(modal);
-  }).observe(document, { childList: true, subtree: true });
+  }).observe(document, {
+    childList: true,
+    subtree: true,
+    attributeFilter: ["hidden"],
+  });
 
   function getTarget(trigger: Element): HTMLElement | null {
     const selector = trigger.getAttribute("data-adlaire-target") ??
@@ -128,23 +143,23 @@ import {
     return safeDocumentQuery(selector);
   }
 
-  function setExpanded(
-    trigger: Element,
-    target: HTMLElement | null,
-    expanded: boolean,
-  ): void {
+  function syncOpener(trigger: Element, expanded: boolean) {
     setBooleanAttribute(trigger, "aria-expanded", expanded);
     if (trigger.hasAttribute("aria-pressed")) {
       setBooleanAttribute(trigger, "aria-pressed", expanded);
     }
     trigger.classList.toggle("is-selected", expanded);
+  }
+
+  function setExpanded(
+    trigger: Element,
+    target: HTMLElement | null,
+    expanded: boolean,
+  ): void {
+    syncOpener(trigger, expanded);
     if (!target) return;
     for (const other of triggersForTarget(target)) {
-      setBooleanAttribute(other, "aria-expanded", expanded);
-      if (other.hasAttribute("aria-pressed")) {
-        setBooleanAttribute(other, "aria-pressed", expanded);
-      }
-      other.classList.toggle("is-selected", expanded);
+      if (other !== trigger) syncOpener(other, expanded);
     }
     surfaces = surfaces.filter((item) =>
       item !== target && item.isConnected && !item.hidden
@@ -181,12 +196,7 @@ import {
       target,
       "button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])",
     )
-      .filter((item) =>
-        !item.hidden && !isDisabledInteraction(item) && item.tabIndex >= 0 &&
-        !item.closest('[aria-hidden="true"]') &&
-        item.getClientRects().length > 0 &&
-        getComputedStyle(item).visibility !== "hidden"
-      );
+      .filter((item) => item.tabIndex >= 0 && isAvailableItem(item));
   }
 
   function focusFirst(target: HTMLElement): void {
@@ -277,7 +287,7 @@ import {
           "[aria-expanded=true]",
         ) ||
           source?.closest(".adlaire-wysiwyg")?.querySelector(
-            "[data-adlaire-wysiwyg-toggle][aria-expanded=true], .adlaire-wysiwyg-slash-menu:not([hidden]), .adlaire-wysiwyg-suggestion-card:not([hidden]), .adlaire-wysiwyg-assist-panel:not([hidden]), .adlaire-wysiwyg-mobile-sheet:not([hidden])",
+            "[data-adlaire-wysiwyg-toggle][aria-expanded=true], [data-adlaire-disclosure-state=open], .adlaire-wysiwyg-slash-menu:not([hidden]), .adlaire-wysiwyg-suggestion-card:not([hidden]), .adlaire-wysiwyg-assist-panel:not([hidden]), .adlaire-wysiwyg-mobile-sheet:not([hidden])",
           )))
     ) return;
     if (
@@ -285,13 +295,25 @@ import {
       ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End"]
         .includes(event.key)
     ) {
-      const list = source.closest(
-        "[data-adlaire-select-list], [data-adlaire-saved-view-root], .adlaire-view-preset-switcher, .adlaire-saved-view-bar",
-      );
+      // Leave editor and form options to their own keyboard handlers.
+      const listbox = source.matches("[role=option]") &&
+        source.closest("[role=listbox]") &&
+        (source.matches(
+          "[data-adlaire-select], [data-adlaire-record-row-toggle]",
+        ) ||
+          interactiveChoiceBindings.some(({ selector }) =>
+            source.matches(selector)
+          ));
+      const owner = listbox
+        ? "[role=listbox]"
+        : "[data-adlaire-select-list], [data-adlaire-saved-view-root], .adlaire-view-preset-switcher, .adlaire-saved-view-bar";
+      const list = source.closest(owner);
       const items = safeScopedQueryAll(
         list,
-        "[data-adlaire-select], [data-adlaire-saved-view-apply], [data-adlaire-saved-view-select]",
-      ).filter((item) => !isDisabledInteraction(item));
+        listbox
+          ? "[role=option]"
+          : "[data-adlaire-select], [data-adlaire-saved-view-apply], [data-adlaire-saved-view-select]",
+      ).filter((item) => item.closest(owner) === list && isAvailableItem(item));
       const index = items.indexOf(source);
       if (index >= 0) {
         event.preventDefault();
@@ -304,7 +326,11 @@ import {
               (["ArrowUp", "ArrowLeft"].includes(event.key) ? -1 : 1)) %
               items.length
         ];
-        next.click();
+        if (list?.getAttribute("aria-multiselectable") === "true") {
+          for (const item of items) item.tabIndex = item === next ? 0 : -1;
+        } else {
+          next.click();
+        }
         next.focus();
         return;
       }
@@ -427,10 +453,7 @@ import {
     const group = tab.getAttribute("data-adlaire-group");
     const tabs = safeScopedQueryAll(root, hookSelector(attribute))
       .filter((item) =>
-        !item.hidden && !isDisabledInteraction(item) &&
-        item.getClientRects().length > 0 &&
-        getComputedStyle(item).visibility === "visible" &&
-        !item.closest('[aria-hidden="true"]') &&
+        isAvailableItem(item) &&
         item.getAttribute("data-adlaire-group") === group &&
         (item.closest(
             ".adlaire-tabs, .adlaire-tab-workspace, [role=tablist]",
@@ -640,6 +663,10 @@ import {
     trigger: Element,
     rootSelector: string,
   ): Element | null {
+    if (trigger.matches("[role=option]")) {
+      const list = trigger.closest("[role=listbox]");
+      if (list) return list;
+    }
     return trigger.closest(rootSelector) ?? trigger.parentElement;
   }
 
@@ -816,22 +843,6 @@ import {
     stepBinding("data-adlaire-milestone-select", ".adlaire-milestone-tracker"),
   ] as const;
 
-  function closestBoundTrigger<T extends { readonly selector: string }>(
-    source: Element | null,
-    bindings: readonly T[],
-    startIndex = 0,
-  ): [Element, T, number] | null {
-    if (!source) return null;
-    for (let index = startIndex; index < bindings.length; index += 1) {
-      const binding = bindings[index];
-      const trigger = source.closest(binding.selector);
-      if (trigger && !isDisabledInteraction(trigger)) {
-        return [trigger, binding, index];
-      }
-    }
-    return null;
-  }
-
   function handleDeclarativeInteraction(
     event: MouseEvent,
     source: Element | null,
@@ -858,7 +869,7 @@ import {
     if (toggle) {
       const [trigger, binding] = toggle;
       event.preventDefault();
-      toggleBooleanState(trigger, binding.stateAttribute);
+      toggleBooleanState(trigger, toggleAttribute(trigger, binding));
       return true;
     }
 
@@ -1039,10 +1050,11 @@ import {
   function selectListItem(select: Element): void {
     const list = select.closest("[data-adlaire-select-list]");
     safeScopedQueryAll(list, "[data-adlaire-select]").forEach((item) => {
+      if (item.closest("[data-adlaire-select-list]") !== list) return;
       const selected = item === select;
       setBooleanAttribute(item, "aria-selected", selected);
       item.classList.toggle("is-selected", selected);
-      if (!isNativeInteractive(item)) {
+      if (item.matches("[role=option]") || !isNativeInteractive(item)) {
         item.setAttribute("tabindex", selected ? "0" : "-1");
       }
     });
@@ -1246,9 +1258,10 @@ import {
     if (!root) return;
 
     safeScopedQueryAll(root, itemSelector).forEach((item) => {
+      if (queryInteractionRoot(item, rootSelector) !== root) return;
       const selected = item === trigger;
       setBooleanAttribute(item, selectedAttribute, selected);
-      if (!isNativeInteractive(item)) {
+      if (item.matches("[role=option]") || !isNativeInteractive(item)) {
         item.setAttribute("tabindex", selected ? "0" : "-1");
       }
       item.classList.toggle("is-selected", selected);
@@ -1278,6 +1291,17 @@ import {
     });
   }
 
+  // Table checkboxes and record list options share the row toggle hook.
+  function toggleAttribute(
+    item: Element,
+    binding: BooleanStateBinding,
+  ): string {
+    return binding.stateAttribute === "aria-selected" &&
+        item.matches("[role=checkbox]")
+      ? "aria-checked"
+      : binding.stateAttribute;
+  }
+
   function toggleBooleanState(trigger: Element, stateAttribute: string): void {
     setBooleanState(
       trigger,
@@ -1296,6 +1320,17 @@ import {
       stateAttribute !== "aria-pressed" && trigger.hasAttribute("aria-pressed")
     ) setBooleanAttribute(trigger, "aria-pressed", active);
     trigger.classList.toggle("is-selected", active);
+    const list = trigger.closest('[role=listbox][aria-multiselectable="true"]');
+    if (
+      list && trigger.matches("[role=option]") &&
+      trigger === document.activeElement
+    ) {
+      for (const option of safeScopedQueryAll(list, "[role=option]")) {
+        if (option.closest("[role=listbox]") === list) {
+          option.tabIndex = option === trigger ? 0 : -1;
+        }
+      }
+    }
     const row = trigger.closest("tr");
     if (
       row &&
@@ -1318,13 +1353,16 @@ import {
     );
   }
 
-  const initialSpans = new WeakMap<HTMLTableCellElement, number>();
+  function columnRoot(trigger: Element) {
+    const selector = trigger.getAttribute("data-adlaire-column-root");
+    if (selector) return safeDocumentQuery(selector);
+    return trigger.closest("[data-adlaire-column-manager]") ??
+      trigger.closest("table") ?? document;
+  }
   function setColumnVisibility(trigger: Element, visible: boolean): void {
     const column = trigger.getAttribute("data-adlaire-column-toggle");
-    const root =
-      safeDocumentQuery(trigger.getAttribute("data-adlaire-column-root")) ??
-        trigger.closest("[data-adlaire-column-manager]") ?? document;
-    if (!column) return;
+    const root = columnRoot(trigger);
+    if (!column || !root) return;
     const cells = safeScopedQueryAll(root, "[data-adlaire-column]").filter(
       (cell) => cell.getAttribute("data-adlaire-column") === column,
     );
@@ -1339,8 +1377,25 @@ import {
           ))
       ) return;
     }
-    setBooleanAttribute(trigger, "aria-checked", visible);
-    trigger.classList.toggle("is-selected", visible);
+    if (!cells.length) return;
+    for (
+      const control of safeDocumentQueryAll("[data-adlaire-column-toggle]")
+    ) {
+      if (
+        control.getAttribute("data-adlaire-column-toggle") !== column
+      ) continue;
+      const owner = columnRoot(control);
+      if (
+        owner !== root &&
+        (!owner || !cells.some((cell) => owner.contains(cell)))
+      ) continue;
+      setBooleanAttribute(control, "aria-checked", visible);
+      control.classList.toggle("is-selected", visible);
+      setOptionalText(
+        safeDocumentQuery(control.getAttribute("data-adlaire-column-status")),
+        column + " column " + (visible ? "shown" : "hidden"),
+      );
+    }
     cells.forEach(
       (cell) => {
         cell.hidden = !visible;
@@ -1357,8 +1412,7 @@ import {
           if (row === headers) continue;
           let offset = 0;
           for (const entry of Array.from(row.cells)) {
-            const span = initialSpans.get(entry) ?? entry.colSpan;
-            initialSpans.set(entry, span);
+            const span = logicalSpan(entry);
             const range = columns.slice(
               offset,
               offset + span,
@@ -1366,16 +1420,12 @@ import {
             if (range.some((h) => h.hasAttribute("data-adlaire-column"))) {
               const count = range.filter((h) => !h.hidden).length;
               entry.hidden = !count;
-              if (span > 1) entry.colSpan = Math.max(count, 1);
+              if (span > 1) logicalSpan(entry, Math.max(count, 1));
             }
             offset += span;
           }
         }
       },
-    );
-    setOptionalText(
-      safeDocumentQuery(trigger.getAttribute("data-adlaire-column-status")),
-      `${column} column ${visible ? "shown" : "hidden"}`,
     );
   }
 
@@ -1450,7 +1500,9 @@ import {
 
   function syncSelectionCounter(root: Element | null): void {
     if (!root) return;
-    const selected = new Set(safeScopedQueryAll(
+    const belongsToRoot = (element: Element) =>
+      (element.closest("[data-adlaire-selection-root]") ?? root) === root;
+    const selected = safeScopedQueryAll(
       root,
       [
         "[data-adlaire-selection-item][aria-selected='true']",
@@ -1463,13 +1515,17 @@ import {
         "[data-adlaire-bulk-selection-toggle][aria-checked='true']",
         "[data-adlaire-bulk-selection-toggle].is-selected",
       ].join(", "),
-    )).size;
-    safeScopedQueryAll(root, "[data-adlaire-selection-counter]").forEach(
+    ).filter(belongsToRoot).length;
+    safeScopedQueryAll(root, "[data-adlaire-selection-counter]").filter(
+      belongsToRoot,
+    ).forEach(
       (counter) => {
         counter.textContent = String(selected);
       },
     );
-    safeScopedQueryAll(root, "[data-adlaire-bulk-action-tray]").forEach(
+    safeScopedQueryAll(root, "[data-adlaire-bulk-action-tray]").filter(
+      belongsToRoot,
+    ).forEach(
       (tray) => {
         setOpenState(tray, selected > 0);
         tray.setAttribute("data-adlaire-selected-count", String(selected));
@@ -1477,26 +1533,50 @@ import {
     );
   }
 
+  // Retain panel ownership across removal or retargeting of a tab.
+  const tabPanels = new Map<string, Set<HTMLElement>>();
+  const tabListSelector =
+    ".adlaire-tabs, .adlaire-tab-workspace, [role=tablist]";
+  let focusedTab:
+    | { tab: HTMLElement; root: ParentNode; group: string | null }
+    | undefined;
+  document.addEventListener("focusin", (event) => {
+    const tab = eventSourceElement(event);
+    focusedTab = tab instanceof HTMLElement &&
+        tab.matches("[data-adlaire-tab],[data-adlaire-workspace-tab]")
+      ? {
+        tab,
+        root: tab.closest(tabListSelector) ?? document,
+        group: tab.getAttribute("data-adlaire-group"),
+      }
+      : undefined;
+  });
   function initializeTabState(attribute: string) {
+    const currentPanels = new Set<HTMLElement>();
     const seen = new Set<Element>();
     for (const tab of safeDocumentQueryAll(hookSelector(attribute))) {
       if (seen.has(tab)) continue;
-      const selector = ".adlaire-tabs, .adlaire-tab-workspace, [role=tablist]";
-      const root = tab.closest(selector) ?? document;
+      const root = tab.closest(tabListSelector) ?? document;
       const items = safeScopedQueryAll(root, hookSelector(attribute)).filter(
         (t) =>
-          (t.closest(selector) ?? document) === root &&
+          (t.closest(tabListSelector) ?? document) === root &&
           t.getAttribute("data-adlaire-group") ===
             tab.getAttribute("data-adlaire-group"),
       );
-      const available = items.filter((t) =>
-        !t.matches(":disabled,[disabled],[hidden],[aria-disabled=true]") &&
-        getComputedStyle(t).display !== "none" &&
-        getComputedStyle(t).visibility === "visible"
+      // A temporary modal background lock must not change tab selection.
+      const available = items.filter((item) =>
+        !item.matches(":disabled,[disabled]") &&
+        !item.closest("[aria-disabled=true]") && isRenderedItem(item)
       );
       const active = available.find((t) =>
         t.getAttribute("aria-selected") === "true"
       ) ?? available[0];
+      const restore = focusedTab && focusedTab.tab.hasAttribute(attribute) &&
+        focusedTab.root === root &&
+        focusedTab.group === tab.getAttribute("data-adlaire-group") &&
+        !available.includes(focusedTab.tab) &&
+        (document.activeElement === focusedTab.tab ||
+          document.activeElement === document.body);
       for (const item of items) {
         seen.add(item);
         const selected = item === active;
@@ -1504,19 +1584,36 @@ import {
         setBooleanAttribute(item, "aria-selected", selected);
         const panel = queryReferencedTarget(item, attribute);
         if (panel) {
+          currentPanels.add(panel);
           setOpenState(panel, selected);
           setBooleanAttribute(panel, "aria-hidden", !selected);
         }
+      }
+      if (restore) {
+        focusedTab = undefined;
+        active?.focus();
+      }
+    }
+    const previous = tabPanels.get(attribute);
+    tabPanels.set(attribute, currentPanels);
+    if (previous) {
+      for (const panel of previous) {
+        if (
+          !panel.isConnected ||
+          [...tabPanels.values()].some((panels) => panels.has(panel))
+        ) continue;
+        setOpenState(panel, false);
+        setBooleanAttribute(panel, "aria-hidden", true);
       }
     }
   }
 
   function initializeListState(): void {
     safeDocumentQueryAll("[data-adlaire-select-list]").forEach((list) => {
-      const selected = safeScopedQuery(
+      const selected = safeScopedQueryAll(
         list,
         "[data-adlaire-select][aria-selected='true'], [data-adlaire-select].is-selected",
-      );
+      ).find((item) => item.closest("[data-adlaire-select-list]") === list);
       if (selected) selectListItem(selected);
     });
   }
@@ -1628,10 +1725,11 @@ import {
     });
     booleanStateBindings.forEach((binding) => {
       safeDocumentQueryAll(binding.selector).forEach((item) => {
+        const attribute = toggleAttribute(item, binding);
         setBooleanState(
           item,
-          binding.stateAttribute,
-          item.getAttribute(binding.stateAttribute) === "true" ||
+          attribute,
+          item.getAttribute(attribute) === "true" ||
             item.classList.contains("is-selected"),
         );
       });
@@ -1737,7 +1835,8 @@ import {
         records.some((record) =>
           record.type === "attributes"
             ? record.target instanceof Element &&
-              record.target.matches(selector)
+              (record.target.matches(selector) ||
+                record.target.querySelector(selector) !== null)
             : [
               ...Array.from(record.addedNodes),
               ...Array.from(record.removedNodes),
@@ -1754,7 +1853,16 @@ import {
     childList: true,
     subtree: true,
     attributes: true,
-    attributeFilter: ["hidden", "aria-disabled", "disabled", "style"],
+    attributeFilter: [
+      "hidden",
+      "aria-disabled",
+      "disabled",
+      "style",
+      "class",
+      "data-adlaire-tab",
+      "data-adlaire-workspace-tab",
+      "aria-controls",
+    ],
   });
   matchMedia("(max-width: 768px)").addEventListener(
     "change",

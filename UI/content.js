@@ -20,11 +20,46 @@ function setBooleanAttribute(target, attribute, active) {
   target.setAttribute(attribute, booleanState(active));
 }
 function setOpenState(target, open) {
-  target.hidden = !open;
+  if (target.hidden !== !open) target.hidden = !open;
   target.classList.toggle("is-open", open);
 }
 function isDisabledInteraction(target) {
   return !!target.closest("[inert], [aria-disabled=true], [hidden]") || target.hasAttribute("disabled") || target.matches?.(":disabled") || target.getAttribute("aria-disabled") === "true";
+}
+function closestBoundTrigger(source, bindings, startIndex = 0) {
+  if (!source) return null;
+  for(let index = startIndex; index < bindings.length; index += 1){
+    const binding = bindings[index];
+    const trigger = source.closest(binding.selector);
+    if (trigger && !isDisabledInteraction(trigger)) {
+      return [
+        trigger,
+        binding,
+        index
+      ];
+    }
+  }
+  return null;
+}
+// Layout boxes account for display:none on any ancestor.
+function isAvailableItem(item) {
+  return !isDisabledInteraction(item) && isRenderedItem(item);
+}
+function isRenderedItem(item) {
+  return !item.closest('[hidden],[aria-hidden="true"]') && item.getClientRects().length > 0 && getComputedStyle(item).visibility === "visible";
+}
+// The column manager and sorter are separate classic scripts. Keep the
+// uncollapsed span on the cell only while its displayed span differs.
+const spanKey = Symbol.for("adlaire.table.logicalSpan");
+function logicalSpan(cell, visible) {
+  const entry = cell;
+  const original = entry[spanKey] ?? cell.colSpan;
+  if (visible !== undefined) {
+    if (visible === original) delete entry[spanKey];
+    else entry[spanKey] = original;
+    cell.colSpan = visible;
+  }
+  return original;
 }
 function isNativeInteractive(target) {
   return target instanceof HTMLButtonElement || target instanceof HTMLAnchorElement || target instanceof HTMLInputElement || target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement;
@@ -57,7 +92,7 @@ function safeDocumentQueryAll(selector) {
   return safeScopedQueryAll(document, selector);
 }
 function setOptionalText(target, value) {
-  if (target) target.textContent = value;
+  if (target && target.textContent !== value) target.textContent = value;
 }
 const writeClipboardText = (()=>{
   const copyRequests = new WeakMap();
@@ -102,25 +137,10 @@ const writeClipboardText = (()=>{
       handle
     };
   }
-  function closestBoundTrigger(source, bindings, startIndex = 0) {
-    if (!source) return null;
-    for(let index = startIndex; index < bindings.length; index += 1){
-      const binding = bindings[index];
-      const trigger = source.closest(binding.selector);
-      if (trigger && !isDisabledInteraction(trigger)) {
-        return [
-          trigger,
-          binding,
-          index
-        ];
-      }
-    }
-    return null;
-  }
   function cellText(row, index) {
     let column = 0;
     for (const cell of Array.from(row.cells)){
-      column += cell.colSpan;
+      column += logicalSpan(cell);
       if (column > index) return cell.textContent?.trim() ?? "";
     }
     return "";
@@ -222,7 +242,7 @@ const writeClipboardText = (()=>{
     ].includes(event.key)) {
       const code = origin.hasAttribute("data-adlaire-code-line");
       const group = origin.closest(code ? ".adlaire-git-code-view" : "[data-adlaire-toc], .adlaire-toc, .legal-toc");
-      const items = safeScopedQueryAll(group, code ? "[data-adlaire-code-line]" : "[data-adlaire-toc-link], .legal-toc-link").filter((el)=>!isDisabledInteraction(el));
+      const items = safeScopedQueryAll(group, code ? "[data-adlaire-code-line]" : "[data-adlaire-toc-link], .legal-toc-link").filter(isAvailableItem);
       const index = items.indexOf(origin);
       if (index >= 0) {
         event.preventDefault();
@@ -230,7 +250,8 @@ const writeClipboardText = (()=>{
         if (code) {
           selectCodeLine(next);
         } else {
-          selectTocLink(next);
+          // Arrow navigation only moves focus. The hash determines the current location.
+          for (const item of items)item.tabIndex = item === next ? 0 : -1;
           next.focus();
         }
         return;
@@ -354,25 +375,43 @@ const writeClipboardText = (()=>{
       line.focus();
     }
   }
+  const tocSelector = "[data-adlaire-toc], .adlaire-toc, .legal-toc";
+  const tocItemSelector = "[data-adlaire-toc-link], .legal-toc-link";
+  function tocLinks(root) {
+    return safeScopedQueryAll(root, tocItemSelector).filter((item)=>(item.closest(tocSelector) ?? document) === root);
+  }
+  function showTocSelection(items, current, location1) {
+    const stop = current ?? items.find(isAvailableItem);
+    for (const item of items){
+      if (item === current) {
+        item.setAttribute("aria-current", location1 ? "location" : "true");
+      } else item.removeAttribute("aria-current");
+      item.tabIndex = item === stop ? 0 : -1;
+      item.classList.toggle("is-selected", item === current);
+    }
+  }
   function selectTocLink(link) {
-    const root = link.closest("[data-adlaire-toc], .adlaire-toc, .legal-toc") ?? document;
-    safeScopedQueryAll(root, "[data-adlaire-toc-link], .legal-toc-link").forEach((item)=>{
-      if (item === link) {
-        item.setAttribute("aria-current", "true");
-      } else {
-        item.removeAttribute("aria-current");
-      }
-      if (item instanceof HTMLElement) {
-        item.setAttribute("tabindex", item === link ? "0" : "-1");
-      }
-      item.classList.toggle("is-selected", item === link);
-    });
+    const items = tocLinks(link.closest(tocSelector) ?? document);
+    showTocSelection(items, link, link.matches('a[href^="#"]'));
+  }
+  function syncTocLocation() {
+    for (const root of safeDocumentQueryAll(tocSelector)){
+      const items = tocLinks(root);
+      const links = items.filter((item)=>item.matches('a[href^="#"]'));
+      if (!links.length) continue;
+      const current = links.find((link)=>location.hash && link.getAttribute("href") === location.hash);
+      showTocSelection(items, current, true);
+    }
   }
   function initializeTocState() {
-    safeDocumentQueryAll("[data-adlaire-toc], .adlaire-toc, .legal-toc").forEach((root)=>{
-      const current = safeScopedQueryAll(root, "[data-adlaire-toc-link], .legal-toc-link").find((item)=>item.getAttribute("aria-current") === "true" || item.classList.contains("is-selected"));
+    for (const root of safeDocumentQueryAll(tocSelector)){
+      const items = tocLinks(root);
+      if (items.some((item)=>item.matches('a[href^="#"]'))) continue;
+      const current = items.find((item)=>item.matches("[aria-current=true],.is-selected"));
       if (current) selectTocLink(current);
-    });
+    }
+    syncTocLocation();
+    globalThis.addEventListener("hashchange", syncTocLocation);
   }
   function initializeCopyStatus() {
     safeDocumentQueryAll("[data-adlaire-code-copy][data-adlaire-code-copy-status]").forEach((copy)=>{

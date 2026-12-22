@@ -19,7 +19,8 @@ export const FORMS_VALIDATION_RESPONSIVE_CSS = `@media (max-width: 480px) {
 
   .adlaire-settings-row,
   .adlaire-filter-rule {
-    grid-template-columns: 1fr;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

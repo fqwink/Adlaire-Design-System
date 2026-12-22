@@ -55,10 +55,17 @@ export function isValidSelection(
   document: EditorDocument,
   selection: EditorSelection | null,
 ): boolean {
-  return selection === null ||
-    (!!selection && ["block", "range", "caret"].includes(selection.mode) &&
-      isValidPosition(document, selection.anchor) &&
-      isValidPosition(document, selection.focus));
+  if (selection === null) return true;
+  if (
+    !selection || !isValidPosition(document, selection.anchor) ||
+    !isValidPosition(document, selection.focus)
+  ) return false;
+  const { anchor, focus, mode } = selection;
+  if (mode === "range") return true;
+  if (anchor.blockId !== focus.blockId) return false;
+  return mode === "block" || (mode === "caret" &&
+    anchor.offset === focus.offset &&
+    JSON.stringify(anchor.path ?? []) === JSON.stringify(focus.path ?? []));
 }
 
 export function normalizeSelection(

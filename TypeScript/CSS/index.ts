@@ -5,7 +5,7 @@ import {
   cssTargetPaths,
   FORBIDDEN_CSS_COMPILER_PATHS,
 } from "./manifest.ts";
-import { type GeneratedCssFile, renderCssFile } from "./emit.ts";
+import { type GeneratedCssFile, renderCssFile, validateCss } from "./emit.ts";
 
 export * from "./manifest.ts";
 export * from "./tokens.ts";
@@ -74,24 +74,34 @@ async function main(args: readonly string[]): Promise<void> {
     return;
   }
 
+  const { assertReadable, contract } = await import(
+    "../JavaScript/manifest.ts"
+  );
   if (command === "generate-css") {
     const { generateSafely } = await import("../JavaScript/generate.ts");
-    await generateSafely("generate-css", () => {
-      const encoder = new TextEncoder();
-      return Promise.resolve(
-        new Map(
-          generateCssFiles().map(
-            (file) => [file.path, encoder.encode(file.css)],
-          ),
-        ),
-      );
-    });
+    await generateSafely("generate-css");
     cssTargetPaths().forEach((path) => printLine(`generated ${path}`));
     return;
   }
 
-  if (command === "check-generated-css") {
-    const failures = await checkGeneratedCss(generateCssFiles());
+  if (command === "check-generated-css" || command === "render-css") {
+    assertReadable(args[1]);
+    if (
+      contract.generatedCssTargets.length !== CSS_TARGETS.length ||
+      contract.generatedCssTargets.some(({ path, firstLine, kind }, i) => {
+        const entry = CSS_TARGETS[i];
+        return entry.path !== path || entry.kind !== kind ||
+          entry.firstLine !== firstLine;
+      })
+    ) throw Error("CSS target contract mismatch");
+    const files = generateCssFiles();
+    await validateCss(files);
+    if (command === "render-css") {
+      printLine(JSON.stringify(files.map(({ path, css }) => [path, css])));
+      return;
+    }
+    const failures = await checkGeneratedCss(files);
+    assertReadable(args[1]);
     if (failures > 0) {
       Deno?.exit?.(1);
       return;
@@ -101,7 +111,7 @@ async function main(args: readonly string[]): Promise<void> {
   }
 
   printLine(
-    "usage: deno run --allow-read --allow-write TypeScript/CSS/index.ts [--list|generate-css|check-generated-css]",
+    "usage: deno run --allow-read --allow-run=deno --allow-write=Tokens,UI,EditorUI,Tools/check TypeScript/CSS/index.ts [--list|generate-css|check-generated-css]",
   );
   Deno?.exit?.(1);
 }

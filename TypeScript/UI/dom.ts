@@ -28,7 +28,7 @@ export function setBooleanAttribute(
 }
 
 export function setOpenState(target: HTMLElement, open: boolean): void {
-  target.hidden = !open;
+  if (target.hidden !== !open) target.hidden = !open;
   target.classList.toggle("is-open", open);
 }
 
@@ -36,6 +36,50 @@ export function isDisabledInteraction(target: Element): boolean {
   return !!target.closest("[inert], [aria-disabled=true], [hidden]") ||
     target.hasAttribute("disabled") || target.matches?.(":disabled") ||
     target.getAttribute("aria-disabled") === "true";
+}
+
+export function closestBoundTrigger<T extends { readonly selector: string }>(
+  source: Element | null,
+  bindings: readonly T[],
+  startIndex = 0,
+): [Element, T, number] | null {
+  if (!source) return null;
+  for (let index = startIndex; index < bindings.length; index += 1) {
+    const binding = bindings[index];
+    const trigger = source.closest(binding.selector);
+    if (trigger && !isDisabledInteraction(trigger)) {
+      return [trigger, binding, index];
+    }
+  }
+  return null;
+}
+
+// Layout boxes account for display:none on any ancestor.
+export function isAvailableItem(item: HTMLElement): boolean {
+  return !isDisabledInteraction(item) && isRenderedItem(item);
+}
+
+export function isRenderedItem(item: HTMLElement): boolean {
+  return !item.closest('[hidden],[aria-hidden="true"]') &&
+    item.getClientRects().length > 0 &&
+    getComputedStyle(item).visibility === "visible";
+}
+
+// The column manager and sorter are separate classic scripts. Keep the
+// uncollapsed span on the cell only while its displayed span differs.
+const spanKey = Symbol.for("adlaire.table.logicalSpan");
+export function logicalSpan(
+  cell: HTMLTableCellElement,
+  visible?: number,
+): number {
+  const entry = cell as HTMLTableCellElement & { [spanKey]?: number };
+  const original = entry[spanKey] ?? cell.colSpan;
+  if (visible !== undefined) {
+    if (visible === original) delete entry[spanKey];
+    else entry[spanKey] = original;
+    cell.colSpan = visible;
+  }
+  return original;
 }
 
 export function isNativeInteractive(target: Element): boolean {
@@ -91,7 +135,7 @@ export function setOptionalText(
   target: HTMLElement | null,
   value: string,
 ): void {
-  if (target) target.textContent = value;
+  if (target && target.textContent !== value) target.textContent = value;
 }
 
 export const writeClipboardText = (() => {

@@ -48,14 +48,30 @@ export const COMPONENTS_OPERATIONS_ADMIN_DELIVERY_CSS =
 .adlaire-admin-health-item,
 .adlaire-admin-api-key-item,
 .adlaire-admin-webhook-item {
-  display: grid;
-  grid-template-columns: minmax(140px, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
   gap: 12px;
   align-items: center;
   padding: 12px;
   background-color: var(--adlaire-surface-soft);
   border: 1px solid var(--adlaire-surface-border);
   border-radius: var(--adlaire-radius-sm);
+}
+
+:is(.adlaire-admin-health-item,
+    .adlaire-admin-api-key-item,
+    .adlaire-admin-webhook-item) > * {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+:is(.adlaire-admin-health-item,
+    .adlaire-admin-api-key-item,
+    .adlaire-admin-webhook-item) > :first-child {
+  flex: 1 1 8.75rem;
 }
 
 .adlaire-admin-task-board {

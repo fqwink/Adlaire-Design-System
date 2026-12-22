@@ -495,7 +495,7 @@
             </div>
             <div class="adlaire-settings-row">
               <label for="sample-only-checked">Only show checked states</label>
-              <label><input id="sample-only-checked" type="checkbox" data-adlaire-toggle-input="[data-sample-form-toggle]" checked><span class="adlaire-toggle" role="switch" aria-checked="true" data-sample-form-toggle></span></label>
+              <label><input id="sample-only-checked" type="checkbox" data-adlaire-toggle-input="[data-sample-form-toggle]" checked><span class="adlaire-toggle" aria-hidden="true" data-sample-form-toggle></span></label>
             </div>
             <div class="adlaire-range-field" data-adlaire-range style="--adlaire-range-value: 48%">
               <label class="adlaire-field">Threshold<input class="adlaire-form-control" type="range" min="0" max="100" value="48" data-adlaire-range-input data-adlaire-range-output="[data-sample-range-output]" data-adlaire-range-suffix="%"></label>
@@ -572,9 +572,9 @@
             </div>
           </div>
           <div class="adlaire-segmented-control" role="group" aria-label="Density" data-adlaire-segmented-control data-adlaire-segmented-output="[data-sample-segmented-output]">
-            <button class="adlaire-segmented-option" type="button" aria-pressed="true" aria-selected="true" data-adlaire-segmented-option="Comfortable">Comfortable</button>
-            <button class="adlaire-segmented-option" type="button" aria-pressed="false" aria-selected="false" data-adlaire-segmented-option="Compact">Compact</button>
-            <button class="adlaire-segmented-option" type="button" aria-pressed="false" aria-selected="false" data-adlaire-segmented-option="Dense">Dense</button>
+            <button class="adlaire-segmented-option" type="button" aria-pressed="true" data-adlaire-segmented-option="Comfortable">Comfortable</button>
+            <button class="adlaire-segmented-option" type="button" aria-pressed="false" data-adlaire-segmented-option="Compact">Compact</button>
+            <button class="adlaire-segmented-option" type="button" aria-pressed="false" data-adlaire-segmented-option="Dense">Dense</button>
           </div>
           <p class="adlaire-input-hint">Density: <span data-sample-segmented-output>Comfortable</span></p>
           <div class="adlaire-radio-card-group" role="radiogroup" aria-label="Target platform" data-adlaire-radio-card-group data-adlaire-radio-card-output="[data-sample-radio-card-output]">
@@ -583,8 +583,8 @@
           </div>
           <p class="adlaire-input-hint">Platform: <span data-sample-radio-card-output>Web UI</span></p>
           <div class="adlaire-switch-group" role="group" aria-label="Surface toggles" data-adlaire-switch-group data-adlaire-switch-output="[data-sample-switch-output]" data-adlaire-switch-empty="No surfaces">
-            <button class="adlaire-switch-item" type="button" aria-checked="true" aria-pressed="true" data-adlaire-switch-item="Desktop">Desktop</button>
-            <button class="adlaire-switch-item" type="button" aria-checked="false" aria-pressed="false" data-adlaire-switch-item="Editor">Editor</button>
+            <button class="adlaire-switch-item" type="button" role="switch" aria-checked="true" data-adlaire-switch-item="Desktop">Desktop</button>
+            <button class="adlaire-switch-item" type="button" role="switch" aria-checked="false" data-adlaire-switch-item="Editor">Editor</button>
           </div>
           <p class="adlaire-input-hint">Enabled: <span data-sample-switch-output>Desktop</span></p>
           <div class="adlaire-date-preset-list" aria-label="Date presets">
@@ -605,14 +605,14 @@
             <div class="adlaire-calendar-weekdays" aria-hidden="true">
               <span class="adlaire-calendar-weekday">M</span><span class="adlaire-calendar-weekday">T</span><span class="adlaire-calendar-weekday">W</span><span class="adlaire-calendar-weekday">T</span><span class="adlaire-calendar-weekday">F</span><span class="adlaire-calendar-weekday">S</span><span class="adlaire-calendar-weekday">S</span>
             </div>
-            <div class="adlaire-calendar-grid">
-              <button class="adlaire-calendar-day" type="button" aria-disabled="true">27</button>
-              <button class="adlaire-calendar-day" type="button">28</button>
-              <button class="adlaire-calendar-day" type="button" aria-selected="true">29</button>
-              <button class="adlaire-calendar-day" type="button">30</button>
-              <button class="adlaire-calendar-day" type="button">1</button>
-              <button class="adlaire-calendar-day" type="button">2</button>
-              <button class="adlaire-calendar-day" type="button">3</button>
+            <div class="adlaire-calendar-grid" role="group" aria-label="Calendar days" data-adlaire-segmented-control>
+              <button class="adlaire-calendar-day" type="button" aria-disabled="true" aria-pressed="false" data-adlaire-segmented-option="27">27</button>
+              <button class="adlaire-calendar-day" type="button" aria-pressed="false" data-adlaire-segmented-option="28">28</button>
+              <button class="adlaire-calendar-day" type="button" aria-pressed="true" data-adlaire-segmented-option="29">29</button>
+              <button class="adlaire-calendar-day" type="button" aria-pressed="false" data-adlaire-segmented-option="30">30</button>
+              <button class="adlaire-calendar-day" type="button" aria-pressed="false" data-adlaire-segmented-option="1">1</button>
+              <button class="adlaire-calendar-day" type="button" aria-pressed="false" data-adlaire-segmented-option="2">2</button>
+              <button class="adlaire-calendar-day" type="button" aria-pressed="false" data-adlaire-segmented-option="3">3</button>
             </div>
           </div>
         </article>
@@ -647,10 +647,10 @@
               <table class="adlaire-data-grid-table">
                 <thead><tr><th class="adlaire-row-selection-cell">Select</th><th data-adlaire-column="name">Name <span class="adlaire-column-resize-handle" role="separator" aria-orientation="vertical" tabindex="0"></span></th><th data-adlaire-column="family">Family</th><th>State</th></tr></thead>
                 <tbody>
-                  <tr class="adlaire-data-grid-row-selected" aria-selected="true"><td class="adlaire-row-selection-cell"><button class="adlaire-icon-button" type="button" aria-selected="true" data-adlaire-record-row-toggle data-adlaire-selection-item aria-label="Select Combobox">✓</button></td><td data-adlaire-column="name">Combobox</td><td data-adlaire-column="family">Forms</td><td><span class="adlaire-cell-status" data-state="valid">Ready</span></td></tr>
-                  <tr><td class="adlaire-row-selection-cell"><button class="adlaire-icon-button" type="button" aria-selected="false" data-adlaire-record-row-toggle data-adlaire-selection-item aria-label="Select Tree view">✓</button></td><td data-adlaire-column="name">Tree view</td><td data-adlaire-column="family">Structure</td><td><span class="adlaire-cell-status" data-state="changed">Changed</span></td></tr>
+                  <tr class="adlaire-data-grid-row-selected" aria-selected="true"><td class="adlaire-row-selection-cell"><button class="adlaire-icon-button" type="button" role="checkbox" aria-checked="true" data-adlaire-record-row-toggle data-adlaire-selection-item aria-label="Select Combobox"><span class="sample-on" aria-hidden="true">✓</span></button></td><td data-adlaire-column="name">Combobox</td><td data-adlaire-column="family">Forms</td><td><span class="adlaire-cell-status" data-state="valid">Ready</span></td></tr>
+                  <tr><td class="adlaire-row-selection-cell"><button class="adlaire-icon-button" type="button" role="checkbox" aria-checked="false" data-adlaire-record-row-toggle data-adlaire-selection-item aria-label="Select Tree view"><span class="sample-on" aria-hidden="true">✓</span></button></td><td data-adlaire-column="name">Tree view</td><td data-adlaire-column="family">Structure</td><td><span class="adlaire-cell-status" data-state="changed">Changed</span></td></tr>
                   <tr class="adlaire-data-grid-detail-row"><td></td><td colspan="3">Tree view requires keyboard and aria-current coverage.</td></tr>
-                  <tr><td class="adlaire-row-selection-cell"><button class="adlaire-icon-button" type="button" aria-selected="false" data-adlaire-record-row-toggle data-adlaire-selection-item aria-label="Select Bottom sheet">✓</button></td><td data-adlaire-column="name">Bottom sheet</td><td data-adlaire-column="family">Overlay</td><td>Ready</td></tr>
+                  <tr><td class="adlaire-row-selection-cell"><button class="adlaire-icon-button" type="button" role="checkbox" aria-checked="false" data-adlaire-record-row-toggle data-adlaire-selection-item aria-label="Select Bottom sheet"><span class="sample-on" aria-hidden="true">✓</span></button></td><td data-adlaire-column="name">Bottom sheet</td><td data-adlaire-column="family">Overlay</td><td>Ready</td></tr>
                 </tbody>
                 <tfoot><tr class="adlaire-data-grid-summary-row"><td></td><td>Summary</td><td>3 families</td><td>2 verified</td></tr></tfoot>
               </table>
@@ -664,8 +664,8 @@
             <span data-sample-saved-view-status aria-live="polite">Release review view applied</span>
           </div>
           <div class="adlaire-column-manager" data-adlaire-column-manager>
-            <button class="adlaire-column-manager-item" type="button" aria-checked="true" data-adlaire-column-toggle="name" data-adlaire-column-root="#sample-component-grid" data-adlaire-column-status="[data-sample-column-status]"><span>Name</span><span>visible</span></button>
-            <button class="adlaire-column-manager-item" type="button" aria-checked="true" data-adlaire-column-toggle="family" data-adlaire-column-root="#sample-component-grid" data-adlaire-column-status="[data-sample-column-status]"><span>Family</span><span>visible</span></button>
+            <button class="adlaire-column-manager-item" type="button" role="checkbox" aria-checked="true" data-adlaire-column-toggle="name" data-adlaire-column-root="#sample-component-grid" data-adlaire-column-status="[data-sample-column-status]"><span>Name</span><span aria-hidden="true"><span class="sample-on">visible</span><span class="sample-off">hidden</span></span></button>
+            <button class="adlaire-column-manager-item" type="button" role="checkbox" aria-checked="true" data-adlaire-column-toggle="family" data-adlaire-column-root="#sample-component-grid" data-adlaire-column-status="[data-sample-column-status]"><span>Family</span><span aria-hidden="true"><span class="sample-on">visible</span><span class="sample-off">hidden</span></span></button>
             <span data-sample-column-status aria-live="polite">columns ready</span>
           </div>
           <div class="adlaire-property-inspector">
@@ -872,10 +872,10 @@
         </article>
 
         <article class="adlaire-asset-browser" aria-label="Asset browser sample">
-          <div class="adlaire-thumbnail-grid">
-            <button class="adlaire-thumbnail-item" type="button" aria-selected="true"><span class="adlaire-thumbnail-preview"></span><span>Hero</span></button>
-            <button class="adlaire-thumbnail-item" type="button" aria-selected="false"><span class="adlaire-thumbnail-preview"></span><span>Icon</span></button>
-            <button class="adlaire-thumbnail-item" type="button" aria-selected="false"><span class="adlaire-thumbnail-preview"></span><span>OGP</span></button>
+          <div class="adlaire-thumbnail-grid" role="listbox" aria-label="Thumbnails" data-adlaire-select-list>
+            <button class="adlaire-thumbnail-item" type="button" role="option" aria-selected="true" data-adlaire-select><span class="adlaire-thumbnail-preview"></span><span>Hero</span></button>
+            <button class="adlaire-thumbnail-item" type="button" role="option" aria-selected="false" data-adlaire-select><span class="adlaire-thumbnail-preview"></span><span>Icon</span></button>
+            <button class="adlaire-thumbnail-item" type="button" role="option" aria-selected="false" data-adlaire-select><span class="adlaire-thumbnail-preview"></span><span>OGP</span></button>
           </div>
           <aside class="adlaire-media-metadata-panel">
             <strong>Metadata</strong>
@@ -923,10 +923,10 @@
           <h3>Scheduling</h3>
           <div class="adlaire-agenda-row"><time>09:00</time><span>Facility review</span><span class="adlaire-status-pill">confirmed</span></div>
           <div class="adlaire-calendar-event"><time>10:30</time><span>Onsite setup</span><span class="adlaire-status-pill">draft</span></div>
-          <div class="adlaire-time-slot-grid" aria-label="Time slots">
-            <button class="adlaire-time-slot" type="button" aria-selected="true" data-adlaire-time-slot>09:00</button>
-            <button class="adlaire-time-slot" type="button" aria-selected="false" data-adlaire-time-slot>10:00</button>
-            <button class="adlaire-time-slot" type="button" aria-selected="false" data-adlaire-time-slot>11:00</button>
+          <div class="adlaire-time-slot-grid" aria-label="Time slots" role="listbox">
+            <button class="adlaire-time-slot" type="button" role="option" aria-selected="true" data-adlaire-time-slot>09:00</button>
+            <button class="adlaire-time-slot" type="button" role="option" aria-selected="false" data-adlaire-time-slot>10:00</button>
+            <button class="adlaire-time-slot" type="button" role="option" aria-selected="false" data-adlaire-time-slot>11:00</button>
           </div>
           <div class="adlaire-resource-calendar">
             <div class="adlaire-booking-card"><strong>Room A</strong><span>3 bookings</span><span>today</span></div>
@@ -955,7 +955,7 @@
           <div class="adlaire-site-operating-hours"><strong>Hours</strong><span>09:00 - 18:00</span><span>weekday</span></div>
         </article>
 
-        <article class="adlaire-component-preview" data-adlaire-option-group aria-label="Decision sample">
+        <article class="adlaire-component-preview" aria-label="Decision sample">
           <h3>Decision</h3>
           <div class="adlaire-comparison-matrix">
             <table>
@@ -963,8 +963,10 @@
               <tbody><tr><td>A</td><td>Low</td><td>Medium</td></tr><tr><td>B</td><td>Medium</td><td>Low</td></tr></tbody>
             </table>
           </div>
-          <button class="adlaire-option-card" type="button" aria-selected="true" data-adlaire-option-select><strong>Option A</strong><span>Fastest rollout</span></button>
-          <button class="adlaire-option-card" type="button" aria-selected="false" data-adlaire-option-select><strong>Option B</strong><span>Lowest risk</span></button>
+          <div role="listbox" aria-label="Decision options" data-adlaire-option-group>
+            <button class="adlaire-option-card" type="button" role="option" aria-selected="true" data-adlaire-option-select><strong>Option A</strong><span>Fastest rollout</span></button>
+            <button class="adlaire-option-card" type="button" role="option" aria-selected="false" data-adlaire-option-select><strong>Option B</strong><span>Lowest risk</span></button>
+          </div>
           <div class="adlaire-decision-scorecard" aria-label="Decision scorecard">
             <span class="adlaire-decision-score"><strong>82</strong><span>fit</span></span>
             <span class="adlaire-decision-score"><strong>74</strong><span>risk</span></span>
@@ -1883,7 +1885,9 @@
           <h3>Utility customer</h3>
           <article class="adlaire-utility-account-card"><strong>Utility account</strong><span>Account #48210</span></article>
           <div class="adlaire-meter-reading-row"><span>Meter reading</span><strong>128,044 kWh</strong></div>
-          <button class="adlaire-outage-report-card" type="button" aria-selected="true" data-adlaire-outage-report-select><strong>Outage report</strong><span>Area 3 confirmed</span></button>
+          <div role="listbox" aria-label="Outage reports">
+            <button class="adlaire-outage-report-card" type="button" role="option" aria-selected="true" data-adlaire-outage-report-select><strong>Outage report</strong><span>Area 3 confirmed</span></button>
+          </div>
           <div class="adlaire-service-appointment-board" role="listbox" aria-label="Service appointment board">
             <button class="adlaire-service-appointment-item" type="button" role="option" aria-selected="true" data-adlaire-outage-report-select><span>Repair visit</span><strong>today</strong></button>
             <button class="adlaire-service-appointment-item" type="button" role="option" aria-selected="false" data-adlaire-outage-report-select><span>Inspection</span><strong>tomorrow</strong></button>
@@ -1985,15 +1989,15 @@
           <article class="adlaire-retry-action-panel"><strong>Retry action</strong><span>Retry failed export</span><button class="adlaire-button adlaire-button-secondary" type="button">Retry</button></article>
         </article>
 
-        <article class="adlaire-component-preview" aria-label="Selection bulk sample">
+        <article class="adlaire-component-preview" aria-label="Selection bulk sample" data-adlaire-selection-root>
           <h3>Selection and bulk</h3>
-          <article class="adlaire-selection-counter-bar"><strong>Selection counter</strong><span>2 selected</span></article>
-          <div class="adlaire-bulk-action-tray" aria-label="Bulk action tray">
+          <article class="adlaire-selection-counter-bar"><strong>Selection counter</strong><span><span data-adlaire-selection-counter>1</span> selected</span></article>
+          <div class="adlaire-bulk-action-tray" aria-label="Bulk action tray" data-adlaire-bulk-action-tray>
             <button class="adlaire-bulk-action-item adlaire-button adlaire-button-secondary" type="button">Assign</button>
             <button class="adlaire-bulk-action-item adlaire-button adlaire-button-secondary" type="button">Close</button>
           </div>
-          <button class="adlaire-selectable-list-row" type="button" aria-selected="true" data-adlaire-bulk-selection-toggle><span>Selectable row A</span><strong>selected</strong></button>
-          <button class="adlaire-selectable-list-row" type="button" aria-selected="false" data-adlaire-bulk-selection-toggle><span>Selectable row B</span><strong>available</strong></button>
+          <button class="adlaire-selectable-list-row" type="button" role="checkbox" aria-checked="true" data-adlaire-bulk-selection-toggle><span>Selectable row A</span><strong aria-hidden="true"><span class="sample-on">selected</span><span class="sample-off">available</span></strong></button>
+          <button class="adlaire-selectable-list-row" type="button" role="checkbox" aria-checked="false" data-adlaire-bulk-selection-toggle><span>Selectable row B</span><strong aria-hidden="true"><span class="sample-on">selected</span><span class="sample-off">available</span></strong></button>
           <article class="adlaire-compare-selection-card"><strong>Compare selection</strong><span>Before and after ready</span></article>
           <div class="adlaire-range-selection-panel" aria-label="Range selection panel">
             <span>Range</span><strong>Q1 - Q3</strong>
@@ -2085,9 +2089,9 @@
             <button class="adlaire-icon-button" type="button" aria-label="Open row">O</button>
             <button class="adlaire-icon-button" type="button" aria-label="More actions">M</button>
           </div>
-          <div class="adlaire-record-list" role="listbox" aria-label="Record list">
-            <button class="adlaire-record-row" type="button" role="option" aria-selected="true" data-adlaire-record-row-toggle><span>REC-104</span><strong>selected</strong></button>
-            <button class="adlaire-record-row" type="button" role="option" aria-selected="false" data-adlaire-record-row-toggle><span>REC-108</span><strong>ready</strong></button>
+          <div class="adlaire-record-list" role="listbox" aria-label="Record list" aria-multiselectable="true">
+            <button class="adlaire-record-row" type="button" role="option" aria-selected="true" data-adlaire-record-row-toggle><span>REC-104</span><strong aria-hidden="true"><span class="sample-on">selected</span><span class="sample-off">available</span></strong></button>
+            <button class="adlaire-record-row" type="button" role="option" aria-selected="false" tabindex="-1" data-adlaire-record-row-toggle><span>REC-108</span><strong aria-hidden="true"><span class="sample-on">selected</span><span class="sample-off">ready</span></strong></button>
           </div>
           <article class="adlaire-record-detail-preview"><strong>Record detail preview</strong><span>Owner, state, and latest change</span></article>
           <article class="adlaire-record-expansion-panel"><strong>Record expansion</strong><span>Expanded table row content</span></article>
@@ -2160,9 +2164,9 @@
           <h3>Review and checkpoints</h3>
           <button class="adlaire-approval-gate-panel" type="button" aria-pressed="false" data-adlaire-approval-gate-toggle><strong>Approval gate</strong><span>waiting for owner</span></button>
           <article class="adlaire-human-review-card"><strong>Human review</strong><span>2 findings pending</span></article>
-          <div class="adlaire-execution-timeline" aria-label="Execution timeline">
-            <button class="adlaire-checkpoint-card" type="button" aria-selected="true" data-adlaire-checkpoint-select><span>Checkpoint A</span><strong>current</strong></button>
-            <button class="adlaire-checkpoint-card" type="button" aria-selected="false" data-adlaire-checkpoint-select><span>Checkpoint B</span><strong>ready</strong></button>
+          <div class="adlaire-execution-timeline" aria-label="Execution timeline" role="listbox">
+            <button class="adlaire-checkpoint-card" type="button" role="option" aria-selected="true" data-adlaire-checkpoint-select><span>Checkpoint A</span><strong>current</strong></button>
+            <button class="adlaire-checkpoint-card" type="button" role="option" aria-selected="false" data-adlaire-checkpoint-select><span>Checkpoint B</span><strong>ready</strong></button>
           </div>
           <article class="adlaire-retry-checkpoint-panel"><strong>Retry checkpoint</strong><span>Retry from validation</span></article>
           <article class="adlaire-handoff-card"><strong>Handoff card</strong><span>Continue in review task</span></article>
@@ -2223,9 +2227,9 @@
       <div class="sample-grid-three">
         <article class="adlaire-component-preview" aria-label="API explorer sample">
           <h3>API explorer</h3>
-          <div class="adlaire-api-explorer-panel" aria-label="API explorer panel">
-            <button class="adlaire-sandbox-environment-card" type="button" aria-selected="true" data-adlaire-environment-select><strong>Sandbox environment</strong><span>selected</span></button>
-            <button class="adlaire-sandbox-environment-card" type="button" aria-selected="false" data-adlaire-environment-select><strong>Production environment</strong><span>locked</span></button>
+          <div class="adlaire-api-explorer-panel" aria-label="API explorer panel" role="listbox">
+            <button class="adlaire-sandbox-environment-card" type="button" role="option" aria-selected="true" data-adlaire-environment-select><strong>Sandbox environment</strong><span aria-hidden="true"><span class="sample-on">selected</span><span class="sample-off">available</span></span></button>
+            <button class="adlaire-sandbox-environment-card" type="button" role="option" aria-selected="false" data-adlaire-environment-select><strong>Production environment</strong><span>locked</span></button>
           </div>
           <article class="adlaire-endpoint-card"><strong>Endpoint card</strong><span>POST /v1/runs</span></article>
           <div class="adlaire-request-builder" aria-label="Request builder"><span>Request builder</span><strong>JSON body</strong></div>
@@ -2527,9 +2531,9 @@
         <img src="../../Icons/adlaire-icon-content-product-dashboard.svg" alt="">
         <div><strong>Design Platform</strong><span>Product surface with plan and usage context.</span></div>
       </article>
-      <div class="adlaire-plan-selector" role="radiogroup" aria-label="Plan selector">
-        <button class="adlaire-plan-option" type="button" aria-checked="true"><img src="../../Icons/adlaire-icon-form-plan-select.svg" alt="">Team</button>
-        <button class="adlaire-plan-option" type="button" aria-checked="false"><img src="../../Icons/adlaire-icon-form-quota-input.svg" alt="">Enterprise</button>
+      <div class="adlaire-plan-selector" role="radiogroup" aria-label="Plan selector" data-adlaire-radio-card-group>
+        <button class="adlaire-plan-option" type="button" role="radio" aria-checked="true" data-adlaire-radio-card="Team"><img src="../../Icons/adlaire-icon-form-plan-select.svg" alt="">Team</button>
+        <button class="adlaire-plan-option" type="button" role="radio" aria-checked="false" data-adlaire-radio-card="Enterprise"><img src="../../Icons/adlaire-icon-form-quota-input.svg" alt="">Enterprise</button>
       </div>
       <div class="adlaire-billing-summary">
         <strong>Billing summary</strong>
@@ -2977,12 +2981,12 @@
             <button class="adlaire-wysiwyg-insert-item" type="button">Insert block</button>
             <button class="adlaire-wysiwyg-transform" type="button">Transform</button>
           </div>
-          <div class="adlaire-wysiwyg-slash-menu">
-            <button class="adlaire-wysiwyg-command-item adlaire-wysiwyg-slash-item" type="button" aria-selected="true" data-adlaire-wysiwyg-slash-item="callout">/ callout</button>
-            <button class="adlaire-wysiwyg-command-item adlaire-wysiwyg-slash-item" type="button" aria-selected="false" data-adlaire-wysiwyg-slash-item="table">/ table</button>
+          <div class="adlaire-wysiwyg-slash-menu" role="listbox" aria-label="Slash commands">
+            <button class="adlaire-wysiwyg-command-item adlaire-wysiwyg-slash-item" type="button" role="option" aria-selected="true" data-adlaire-wysiwyg-slash-item="callout">/ callout</button>
+            <button class="adlaire-wysiwyg-command-item adlaire-wysiwyg-slash-item" type="button" role="option" aria-selected="false" data-adlaire-wysiwyg-slash-item="table">/ table</button>
           </div>
-          <div class="adlaire-wysiwyg-suggestion-card">
-            <button class="adlaire-wysiwyg-suggestion" type="button" aria-selected="true" data-adlaire-wysiwyg-suggestion="heading">Suggestion: tighten heading hierarchy.</button>
+          <div class="adlaire-wysiwyg-suggestion-card" role="listbox" aria-label="Writing suggestions">
+            <button class="adlaire-wysiwyg-suggestion" type="button" role="option" aria-selected="true" data-adlaire-wysiwyg-suggestion="heading">Suggestion: tighten heading hierarchy.</button>
           </div>
         </div>
       </article>
@@ -2997,10 +3001,10 @@
           <button class="adlaire-wysiwyg-mobile-action" type="button">B</button>
           <button class="adlaire-wysiwyg-mobile-action" type="button">...</button>
         </div>
-        <div class="adlaire-wysiwyg-mobile-sheet">
-          <button class="adlaire-wysiwyg-command-item adlaire-wysiwyg-command-active adlaire-wysiwyg-slash-item" type="button" aria-selected="true" data-adlaire-wysiwyg-slash-item="heading">見出し</button>
-          <button class="adlaire-wysiwyg-command-item adlaire-wysiwyg-slash-item" type="button" aria-selected="false" data-adlaire-wysiwyg-slash-item="image">画像</button>
-          <button class="adlaire-wysiwyg-command-item adlaire-wysiwyg-slash-item" type="button" aria-selected="false" data-adlaire-wysiwyg-slash-item="code">コード</button>
+        <div class="adlaire-wysiwyg-mobile-sheet" role="listbox" aria-label="モバイルコマンド">
+          <button class="adlaire-wysiwyg-command-item adlaire-wysiwyg-command-active adlaire-wysiwyg-slash-item" type="button" role="option" aria-selected="true" data-adlaire-wysiwyg-slash-item="heading">見出し</button>
+          <button class="adlaire-wysiwyg-command-item adlaire-wysiwyg-slash-item" type="button" role="option" aria-selected="false" data-adlaire-wysiwyg-slash-item="image">画像</button>
+          <button class="adlaire-wysiwyg-command-item adlaire-wysiwyg-slash-item" type="button" role="option" aria-selected="false" data-adlaire-wysiwyg-slash-item="code">コード</button>
         </div>
         <div class="adlaire-wysiwyg-alert">Readonly content cannot be edited.</div>
         <div class="adlaire-wysiwyg-disabled">Editor controls are disabled during sync.</div>

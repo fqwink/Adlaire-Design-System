@@ -26,6 +26,22 @@ function createBlock(type, data = {}, id = createId(type)) {
 function createId(prefix = "block") {
   return `${prefix}-${Math.random().toString(36).slice(2, 10)}`;
 }
+// Keep callbacks by reference, including methods defined on a prototype.
+function copyTool(tool) {
+  return {
+    type: tool.type,
+    kind: tool.kind,
+    create: tool.create,
+    normalize: tool.normalize,
+    validate: tool.validate,
+    merge: tool.merge,
+    convert: tool.convert,
+    onPaste: tool.onPaste,
+    allowsChildren: tool.allowsChildren,
+    // Built-ins have empty rules. Keep each public copy independent.
+    sanitize: tool.sanitize && (Object.getPrototypeOf(tool.sanitize) === Object.prototype && !Object.keys(tool.sanitize).length ? {} : structuredClone(tool.sanitize))
+  };
+}
 class ToolRegistry {
   #tools = new Map();
   constructor(tools = []){
@@ -41,18 +57,17 @@ class ToolRegistry {
     ].includes(tool.kind)) {
       throw new TypeError("Invalid tool type or kind.");
     }
-    this.#tools.set(tool.kind + ":" + tool.type, tool);
+    this.#tools.set(tool.kind + ":" + tool.type, copyTool(tool));
   }
   get(type, kind) {
-    return kind ? this.#tools.get(kind + ":" + type) : this.#tools.get("block:" + type) ?? this.#tools.get("inline:" + type);
+    const tool = kind ? this.#tools.get(kind + ":" + type) : this.#tools.get("block:" + type) ?? this.#tools.get("inline:" + type);
+    return tool && copyTool(tool);
   }
   has(type, kind) {
-    return this.get(type, kind) !== undefined;
+    return kind ? this.#tools.has(kind + ":" + type) : this.#tools.has("block:" + type) || this.#tools.has("inline:" + type);
   }
   list() {
-    return [
-      ...this.#tools.values()
-    ];
+    return Array.from(this.#tools.values(), copyTool);
   }
   values() {
     return this.list();
@@ -128,29 +143,71 @@ function createDefaultInlineTools() {
     }
   ];
 }
+async function pasteBlock(tool, raw, fallback) {
+  if (!isRecord(raw) || !jsonValue(raw)) return;
+  if (fallback !== undefined && blockFields.has(tool.type) && !validBlockData(tool.type, raw)) return;
+  const normalized = tool.normalize ? tool.normalize(cloneJson(raw)) : raw;
+  if (!isRecord(normalized) || !jsonValue(normalized) || !validBlockData(tool.type, normalized)) return;
+  // Take a detached copy before waiting for asynchronous validation.
+  const data = cloneJson(normalized);
+  if (tool.normalize) {
+    const again = tool.normalize(cloneJson(data));
+    if (!jsonValue(again) || !sameData(again, data)) {
+      throw new TypeError("Unstable paste normalization: " + tool.type);
+    }
+  }
+  if (fallback !== undefined && !preservesPasteText(tool.type, data, fallback)) return;
+  if (tool.validate && await tool.validate(cloneJson(data)) !== true) return;
+  const block = {
+    id: createId("paste-" + tool.type),
+    type: tool.type,
+    data
+  };
+  if (!jsonValue({
+    blocks: [
+      block
+    ]
+  })) return;
+  return block;
+}
+function preservesPasteText(type, data, text) {
+  if (type === "code") return data.code === text;
+  if ([
+    "paragraph",
+    "quote",
+    "heading",
+    "callout"
+  ].includes(type)) {
+    return Array.isArray(data.text) && data.text.map((part)=>part.type === "hard-break" ? "\n" : part.text).join("") === text;
+  }
+  // Custom block tools can use a different data shape. Require the original
+  // string to survive the fallback conversion in a data field.
+  function containsText(value) {
+    return value === text || isContainer(value) && Object.values(value).some(containsText);
+  }
+  return !blockFields.has(type) && containsText(data);
+}
 async function handlePaste(event, registry, defaultBlock = "paragraph") {
+  const input = structuredClone(event);
   for (const tool of registry.list()){
     if (tool.kind !== "block" || !tool.onPaste) continue;
-    const raw = await tool.onPaste(structuredClone(event));
-    if (!isRecord(raw) || !jsonValue(raw)) continue;
-    const data = tool.normalize ? tool.normalize(cloneJson(raw)) : raw;
-    if (!isRecord(data) || !jsonValue(data)) continue;
-    if (tool.validate && await tool.validate(cloneJson(data)) !== true) {
-      continue;
-    }
-    return [
-      createBlock(tool.type, cloneJson(data), createId("paste-" + tool.type))
+    const block = await pasteBlock(tool, await tool.onPaste(structuredClone(input)));
+    if (block) return [
+      block
     ];
   }
   const fallback = registry.get(defaultBlock, "block");
   if (!fallback) throw new Error("Missing paste tool: " + defaultBlock);
-  if (event.type === "file" || typeof event.data !== "string") {
+  if (input.type === "file" || typeof input.data !== "string") {
     throw new TypeError("No tool accepted this paste.");
   }
-  const value = event.data;
+  const value = input.data;
   const data = defaultBlock === "code" ? {
     code: value
   } : {
+    ...defaultBlock === "heading" ? {
+      level: 2
+    } : {},
     text: [
       {
         type: "text",
@@ -158,24 +215,23 @@ async function handlePaste(event, registry, defaultBlock = "paragraph") {
       }
     ]
   };
-  if (fallback.validate && await fallback.validate(cloneJson(data)) !== true) {
-    throw new Error("Invalid paste fallback: " + defaultBlock);
-  }
+  const block = await pasteBlock(fallback, data, value);
+  if (!block) throw new Error("Invalid paste fallback: " + defaultBlock);
   return [
-    createBlock(defaultBlock, data)
+    block
   ];
 }
 function normalizeDocument(document, registry) {
   return {
     id: typeof document?.id === "string" && document.id.length > 0 ? document.id : "document",
     schemaVersion: typeof document?.schemaVersion === "string" && document.schemaVersion.length > 0 ? document.schemaVersion : "1.0.0",
-    blocks: Array.isArray(document?.blocks) ? document.blocks.map((block)=>normalizeBlock(block, registry)) : [],
+    blocks: Array.isArray(document?.blocks) ? document.blocks.map((block)=>normalizeBlock(block, registry, true)) : [],
     ...document?.meta === undefined ? {} : {
       meta: cloneJson(asRecord(document.meta))
     }
   };
 }
-function normalizeBlock(block, registry) {
+function normalizeBlock(block, registry, checkPaste = false) {
   const rawType = typeof block?.type === "string" && block.type.length > 0 ? block.type : "unsupported";
   const type = registry.has(rawType, "block") ? rawType : "unsupported";
   const rawData = asRecord(cloneJson(block?.data ?? {}));
@@ -190,6 +246,11 @@ function normalizeBlock(block, registry) {
   if (!isRecord(data) || !jsonValue(data)) {
     throw new TypeError("Invalid normalization result: " + type);
   }
+  // The tool may have changed since handlePaste validated its output.
+  // The ID only adds a check. It never skips normalization or validation.
+  if (checkPaste && type === rawType && block.id?.startsWith("paste-" + type + "-") && !sameData(block.data, data)) {
+    throw new TypeError("Paste content changed before use: " + type);
+  }
   const normalized = {
     id: typeof block?.id === "string" && block.id.length > 0 ? block.id : createStableFallbackId(rawType, rawData),
     type,
@@ -199,7 +260,7 @@ function normalizeBlock(block, registry) {
     }
   };
   if (Array.isArray(block?.children) && block.children.length > 0) {
-    normalized.children = block.children.map((child)=>normalizeBlock(child, registry));
+    normalized.children = block.children.map((child)=>normalizeBlock(child, registry, checkPaste));
   }
   return normalized;
 }
@@ -375,6 +436,30 @@ function retainedFields(type, data) {
     return false;
   }
   return type !== "list" || !Array.isArray(data.items) || data.items.every((item)=>isRecord(item) && Object.keys(item).every((key)=>key === "content" || key === "checked"));
+}
+function validBlockData(type, data) {
+  if (!isRecord(data) || !retainedFields(type, data)) return false;
+  switch(type){
+    case "unsupported":
+      return typeof data.originalType === "string" && isRecord(data.originalData);
+    case "code":
+      return typeof data.code === "string" && (data.language === undefined || typeof data.language === "string");
+    case "heading":
+      return isLevel(data.level) && validateInlineContent(data.text);
+    case "callout":
+      return (data.tone === undefined || typeof data.tone === "string") && validateInlineContent(data.text);
+    case "paragraph":
+    case "quote":
+      return validateInlineContent(data.text);
+    case "image":
+      return isSafeResource(data.src) && (data.alt === undefined || typeof data.alt === "string");
+    case "file":
+      return isSafeResource(data.href) && (data.label === undefined || typeof data.label === "string");
+    case "list":
+      return isListStyle(data.style) && Array.isArray(data.items) && data.items.every((item)=>isRecord(item) && (item.checked === undefined || typeof item.checked === "boolean") && validateInlineContent(item.content));
+    default:
+      return true;
+  }
 }
 function defaultBlockTools() {
   return [
@@ -587,8 +672,14 @@ function isInlineMark(value) {
       "title"
     ].includes(k)) && value.type === "link" && typeof value.href === "string" && isSafeHref(value.href) && (value.title === undefined || typeof value.title === "string");
 }
-function isSafeResource(value) {
+function validReference(value) {
   if (typeof value !== "string" || !value || /[\s\\]/.test(value) || Array.from(value).some((c)=>c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127) || value.startsWith("//")) return false;
+  return true;
+}
+function isSafeResource(value) {
+  return validReference(value) && resourcePath(value);
+}
+function resourcePath(value) {
   if (/^https?:\/\//i.test(value)) {
     try {
       return !!new URL(value).hostname;
@@ -599,10 +690,10 @@ function isSafeResource(value) {
   return !/^[^/?#]*:/.test(value) && !/^[?#]/.test(value);
 }
 function isSafeHref(href) {
-  return isSafeResource(href) || typeof href === "string" && /^(?:#|(?:mailto|tel):[^\s\\]+)[^\s\\]*$/i.test(href);
+  return validReference(href) && (resourcePath(href) || /^(?:#|(?:mailto|tel):.)/i.test(href));
 }
 function sameData(a, b) {
-  if (Object.is(a, b)) return true;
+  if (a === b) return true;
   if (!isContainer(a) || !isContainer(b) || Array.isArray(a) !== Array.isArray(b)) return false;
   const keys = Object.keys(a);
   return keys.length === Object.keys(b).length && keys.every((k)=>Object.hasOwn(b, k) && sameData(a[k], b[k]));
@@ -676,7 +767,7 @@ function createStableFallbackId(type, data) {
   }
   return `block-${Math.abs(hash)}`;
 }
-return { createEmptyDocument, cloneDocument, cloneJson, createBlock, createId, ToolRegistry, BlockRegistry, createDefaultToolRegistry, createDefaultBlockRegistry, createDefaultInlineTools, handlePaste, normalizeDocument, normalizeBlock, flattenBlocks, findBlockLocation, findBlock, hasBlockId, collectBlockIds, asRecord, normalizeInlineContent, sanitizeInlineContent, validateInlineContent, retainedFields, isSafeResource, isSafeHref, sameData, jsonValue, isRecord };
+return { createEmptyDocument, cloneDocument, cloneJson, createBlock, createId, ToolRegistry, BlockRegistry, createDefaultToolRegistry, createDefaultBlockRegistry, createDefaultInlineTools, handlePaste, normalizeDocument, normalizeBlock, flattenBlocks, findBlockLocation, findBlock, hasBlockId, collectBlockIds, asRecord, normalizeInlineContent, sanitizeInlineContent, validateInlineContent, retainedFields, validBlockData, isSafeResource, isSafeHref, sameData, jsonValue, isListStyle, isRecord };
 })();
 const module_selection = (() => {
 const { findBlock, flattenBlocks } = module_document;
@@ -702,11 +793,12 @@ function isValidPosition(document, position) {
   return textBoundary(content, offset);
 }
 function isValidSelection(document, selection) {
-  return selection === null || !!selection && [
-    "block",
-    "range",
-    "caret"
-  ].includes(selection.mode) && isValidPosition(document, selection.anchor) && isValidPosition(document, selection.focus);
+  if (selection === null) return true;
+  if (!selection || !isValidPosition(document, selection.anchor) || !isValidPosition(document, selection.focus)) return false;
+  const { anchor, focus, mode } = selection;
+  if (mode === "range") return true;
+  if (anchor.blockId !== focus.blockId) return false;
+  return mode === "block" || mode === "caret" && anchor.offset === focus.offset && JSON.stringify(anchor.path ?? []) === JSON.stringify(focus.path ?? []);
 }
 function normalizeSelection(document, selection) {
   if (!selection || !isValidSelection(document, selection)) return null;
@@ -786,7 +878,10 @@ class EventBus {
     }
   }
   emit(event) {
-    this.batch(()=>this.#queue.push(event));
+    // A subscriber can receive and mutate the returned request before the
+    // current batch drains. Keep that reference out of the queue.
+    const queued = event.type === "save:requested" || event.type === "publish:requested" ? structuredClone(event) : event;
+    this.batch(()=>this.#queue.push(queued));
   }
   #deliver(event) {
     for (const listener of [
@@ -818,7 +913,7 @@ function editorError(code, message, blockId, path) {
 return { EventBus, editorError };
 })();
 const module_validation = (() => {
-const { cloneJson, createDefaultBlockRegistry, isRecord, isSafeHref, isSafeResource, jsonValue, normalizeBlock, retainedFields } = module_document;
+const { cloneJson, createDefaultBlockRegistry, isRecord, isSafeHref, isSafeResource, jsonValue, normalizeBlock, validBlockData } = module_document;
 const { isValidSelection } = module_selection;
 const { editorError } = module_events;
 function sanitizeDocument(document, registry) {
@@ -869,7 +964,7 @@ function result(errors, warnings = []) {
 function validBlockMeta(meta) {
   if (!isRecord(meta)) return false;
   const range = meta.sourceRange;
-  return (meta.locked === undefined || typeof meta.locked === "boolean") && (meta.validationState === undefined || [
+  return (meta.createdAt === undefined || typeof meta.createdAt === "string") && (meta.updatedAt === undefined || typeof meta.updatedAt === "string") && (meta.locked === undefined || typeof meta.locked === "boolean") && (meta.validationState === undefined || [
     "valid",
     "invalid",
     "warning"
@@ -897,34 +992,37 @@ function inspectStructure(document, registry) {
   const ids = new Set();
   function visit(blocks, path) {
     for (const [index, block] of blocks.entries()){
-      const at = [
-        ...path,
-        index
-      ];
+      const at = ()=>[
+          ...path,
+          index
+        ];
       if (!isRecord(block) || typeof block.id !== "string" || !block.id.trim() || typeof block.type !== "string" || !block.type.trim() || !isRecord(block.data) || Object.keys(block).some((key)=>![
           "id",
           "type",
           "data",
           "meta",
           "children"
-        ].includes(key)) || block.meta !== undefined && !validBlockMeta(block.meta)) {
-        return editorError("block.invalid", "Invalid block, ID, type or data.", undefined, at);
+        ].includes(key)) || block.meta !== undefined && !isRecord(block.meta)) {
+        return editorError("block.invalid", "Invalid block, ID, type or data.", undefined, at());
+      }
+      if (block.meta !== undefined && !validBlockMeta(block.meta)) {
+        return editorError("block.meta.invalid", "Invalid block metadata.", block.id, at());
       }
       if (ids.has(block.id)) {
-        return editorError("block.id.duplicate", "Duplicate block ID.", block.id, at);
+        return editorError("block.id.duplicate", "Duplicate block ID.", block.id, at());
       }
       ids.add(block.id);
       if (block.children !== undefined) {
-        if (!Array.isArray(block.children) || at.length > 120) {
-          return editorError("block.children.invalid", "Invalid or too deeply nested children.", block.id, at);
+        if (!Array.isArray(block.children) || path.length >= 120) {
+          return editorError("block.children.invalid", "Invalid or too deeply nested children.", block.id, at());
         }
         const error = visit(block.children, [
-          ...at,
+          ...at(),
           "children"
         ]);
         if (error) return error;
         if (block.children.length && registry && !registry.get(block.type, "block")?.allowsChildren) {
-          return editorError("block.children.notAllowed", "Nested blocks not allowed.", block.id, at);
+          return editorError("block.children.notAllowed", "Nested blocks not allowed.", block.id, at());
         }
       }
     }
@@ -936,21 +1034,20 @@ function inspectStructure(document, registry) {
 function inspectDocument(document, registry, selection) {
   const errors = [], warnings = [], pending = [];
   registry ??= createDefaultBlockRegistry();
-  const issue = inspectStructure(document, registry);
+  const issue = jsonValue(document) ? inspectStructure(document, registry) : editorError("document.invalid", "Expected finite JSON values.");
   if (issue) errors.push(issue);
-  else if (!jsonValue(document)) {
-    errors.push(editorError("document.invalid", "Expected finite JSON values."));
-  } else {
+  else {
     const visit = (blocks)=>{
       for (const block of blocks){
         if (block.type === "unsupported" || !registry?.has(block.type, "block")) {
           warnings.push(editorError("block.unsupported", "Unsupported block is preserved.", block.id));
         }
-        if (!retainedFields(block.type, block.data)) {
-          errors.push(editorError("block.data.invalid", "Block contains unsupported fields.", block.id));
+        const validFields = validBlockData(block.type, block.data);
+        if (!validFields) {
+          errors.push(editorError("block.data.invalid", "Invalid block fields.", block.id));
         }
         const validate = registry?.get(block.type, "block")?.validate;
-        if (validate) {
+        if (validate && validFields) {
           const error = editorError("block.data.invalid", "Block data is invalid.", block.id);
           try {
             const valid = validate(cloneJson(block.data));
@@ -1027,7 +1124,7 @@ function sanitizeValue(value) {
 return { sanitizeDocument, sanitizeBlock, validBlockMeta, inspectStructure, inspectDocument, validateDocument, validateDocumentAsync, validateBlock };
 })();
 const module_commands = (() => {
-const { asRecord, cloneJson, collectBlockIds, createDefaultBlockRegistry, createEmptyDocument, findBlock, findBlockLocation, flattenBlocks, isRecord, isSafeResource, jsonValue, normalizeBlock, retainedFields, sameData, validateInlineContent } = module_document;
+const { asRecord, cloneJson, collectBlockIds, createDefaultBlockRegistry, createEmptyDocument, findBlock, findBlockLocation, flattenBlocks, isRecord, jsonValue, normalizeBlock, sameData, validBlockData } = module_document;
 const { inspectDocument, inspectStructure, validBlockMeta } = module_validation;
 const { isValidPosition } = module_selection;
 const { editorError } = module_events;
@@ -1097,7 +1194,7 @@ function prepareRevision(document, command, registry = createDefaultBlockRegistr
       if (block.meta?.locked && !(unlock && block.id === p.blockId)) {
         return failed(document, editorError("block.locked", "Block is locked.", block.id));
       }
-      block = findBlockLocation(document.blocks, block.id)?.parent ?? null;
+      block = block === location.block ? location.parent : findBlockLocation(document.blocks, block.id)?.parent ?? null;
     }
     if ([
       "delete-block",
@@ -1198,12 +1295,13 @@ function runInsertBlock(document, payload, registry) {
     if ((Object.keys(child.data).length || [
       "image",
       "file",
+      "list",
       "unsupported"
     ].includes(child.type)) && !validUpdate(child.type, child.data)) {
       return failed(document, editorError("block.data.invalid", "Invalid block data.", child.id));
     }
   }
-  const block = registry ? normalizeBlock(payload.block, registry) : cloneJson(payload.block);
+  const block = registry ? normalizeBlock(payload.block, registry, true) : cloneJson(payload.block);
   const ids = collectBlockIds(document.blocks);
   for (const child of flattenBlocks({
     ...document,
@@ -1259,7 +1357,8 @@ function runUpdateBlock(document, payload, registry) {
   if (payload.data !== undefined && !validUpdate(target.type, payload.data) || payload.meta !== undefined && !validBlockMeta(payload.meta)) {
     return failed(document, editorError("block.data.invalid", "Invalid data or metadata.", target.id));
   }
-  if (target.type === "unsupported" && payload.data !== undefined) {
+  // Recovery drafts can still contain the original, unregistered type.
+  if (payload.data !== undefined && (target.type === "unsupported" || !registry?.has(target.type, "block"))) {
     return failed(document, editorError("block.unsupported.readOnly", "Unsupported block data is read-only.", payload.blockId));
   }
   if (payload.data === undefined && payload.meta === undefined) {
@@ -1345,7 +1444,7 @@ function runSplitBlock(document, payload, registry) {
   if (!location) {
     return failed(document, editorError("block.notFound", `Block '${payload.blockId}' was not found.`, payload.blockId));
   }
-  if (location.block.type === "unsupported") {
+  if (location.block.type === "unsupported" || !registry?.has(location.block.type, "block")) {
     return failed(document, editorError("block.unsupported.split", "Unsupported block cannot be split.", payload.blockId));
   }
   if (location.block.children?.length) {
@@ -1494,7 +1593,12 @@ function splitBlockData(block, payload) {
       ]
     };
   }
-  if (position?.path?.length === 3 && position.path[0] === "text" && typeof position.path[1] === "number" && position.path[2] === "text") {
+  if ([
+    "paragraph",
+    "heading",
+    "quote",
+    "callout"
+  ].includes(block.type) && position?.path?.length === 3 && position.path[0] === "text" && typeof position.path[1] === "number" && position.path[2] === "text") {
     const items = Array.isArray(data.text) ? data.text.map((item)=>cloneJson(item)) : null;
     const index = position.path[1];
     const item = items?.[index];
@@ -1593,39 +1697,7 @@ function indexInRange(index, size) {
   return Number.isSafeInteger(index) && index >= 0 && index <= size;
 }
 function validUpdate(type, data) {
-  if (!isRecord(data) || !retainedFields(type, data)) return false;
-  switch(type){
-    case "unsupported":
-      return typeof data.originalType === "string" && isRecord(data.originalData);
-    case "code":
-      return typeof data.code === "string" && (data.language === undefined || typeof data.language === "string");
-    case "heading":
-      return typeof data.level === "number" && [
-        1,
-        2,
-        3,
-        4,
-        5,
-        6
-      ].includes(data.level) && validateInlineContent(data.text);
-    case "callout":
-      return (data.tone === undefined || typeof data.tone === "string") && validateInlineContent(data.text);
-    case "paragraph":
-    case "quote":
-      return validateInlineContent(data.text);
-    case "image":
-      return isSafeResource(data.src) && (data.alt === undefined || typeof data.alt === "string");
-    case "file":
-      return isSafeResource(data.href) && (data.label === undefined || typeof data.label === "string");
-    case "list":
-      return (data.style === undefined || typeof data.style === "string" && [
-        "ordered",
-        "unordered",
-        "checklist"
-      ].includes(data.style)) && Array.isArray(data.items) && data.items.every((item)=>isRecord(item) && (item.checked === undefined || typeof item.checked === "boolean") && validateInlineContent(item.content));
-    default:
-      return true;
-  }
+  return validBlockData(type, data);
 }
 function insertAt(blocks, block, index = blocks.length) {
   const next = blocks.slice();
@@ -1653,14 +1725,17 @@ function removeBlockById(blocks, blockId) {
       block
     ];
     const childResult = removeBlockById(block.children, blockId);
-    if (childResult.block) removed = childResult.block;
-    return childResult.block ? [
-      {
-        ...block,
-        children: childResult.blocks
-      }
-    ] : [
+    if (!childResult.block) return [
       block
+    ];
+    removed = childResult.block;
+    const parent = {
+      ...block
+    };
+    if (childResult.blocks.length) parent.children = childResult.blocks;
+    else delete parent.children;
+    return [
+      parent
     ];
   });
   return {
@@ -1669,16 +1744,26 @@ function removeBlockById(blocks, blockId) {
   };
 }
 function updateBlockById(blocks, blockId, updater) {
-  return blocks.map((block)=>{
-    if (block.id === blockId) return updater(cloneJson(block));
-    if (block.children) {
-      return {
+  // Rebuild only the path to this unique ID. A miss keeps the original subtree.
+  for(let i = 0; i < blocks.length; i++){
+    const block = blocks[i];
+    let next;
+    if (block.id === blockId) {
+      next = updater(cloneJson(block));
+    } else {
+      if (!block.children) continue;
+      const children = updateBlockById(block.children, blockId, updater);
+      if (children === block.children) continue;
+      next = {
         ...block,
-        children: updateBlockById(block.children, blockId, updater)
+        children
       };
     }
-    return block;
-  });
+    const result = blocks.slice();
+    result[i] = next;
+    return result;
+  }
+  return blocks;
 }
 function changed(document) {
   return {
@@ -1697,7 +1782,6 @@ function failed(document, error) {
   };
 }
 function validOffset(value, length) {
-  if (value === undefined) return length;
   if (typeof value !== "number" || !Number.isInteger(value)) return null;
   return value >= 0 && value <= length ? value : null;
 }
@@ -1729,10 +1813,11 @@ class History {
     this.#undos = [];
     this.#redos = [];
   }
-  undo(current) {
+  undo(current, canRestore) {
     const snapshot = this.#undos.at(-1);
     if (!snapshot) return null;
     const restored = cloneSnapshot(snapshot, this.#copyState);
+    if (canRestore && !canRestore(restored.before.document)) return null;
     this.#redos.push({
       before: this.#copyState(snapshot.before),
       after: this.#copyState(current),
@@ -1741,10 +1826,11 @@ class History {
     this.#undos.pop();
     return restored;
   }
-  redo(current) {
+  redo(current, canRestore) {
     const snapshot = this.#redos.at(-1);
     if (!snapshot) return null;
     const restored = cloneSnapshot(snapshot, this.#copyState);
+    if (canRestore && !canRestore(restored.after.document)) return null;
     this.#undos.push({
       before: this.#copyState(current),
       after: this.#copyState(snapshot.after),
@@ -1771,7 +1857,7 @@ return { History };
 })();
 const module_core = (() => {
 const { prepareRevision, validUpdate } = module_commands;
-const { asRecord, cloneDocument, cloneJson, createDefaultBlockRegistry, createEmptyDocument, findBlock, flattenBlocks, jsonValue, normalizeDocument, sameData } = module_document;
+const { asRecord, cloneDocument, cloneJson, createDefaultBlockRegistry, createEmptyDocument, findBlock, flattenBlocks, isRecord, jsonValue, normalizeDocument, sameData } = module_document;
 const { editorError, EventBus } = module_events;
 const { History } = module_history;
 const { normalizeSelection, sameSelection } = module_selection;
@@ -1791,15 +1877,30 @@ const knownCommands = new Set([
   "save",
   "request-publish"
 ]);
-function normalizeStateError(error, fallback) {
-  const message = String(error ?? "").trim();
-  return message || fallback;
+function validContext(kind, value) {
+  if (!isRecord(value) || !jsonValue(value)) return false;
+  if (kind === "save") {
+    return (value.reason === "manual" || value.reason === "autosave" || value.reason === "before-publish") && (value.baseVersion === undefined || typeof value.baseVersion === "string") && Object.keys(value).every((k)=>k === "reason" || k === "baseVersion");
+  }
+  return (value.reason === "manual" || value.reason === "after-save") && Object.keys(value).every((k)=>k === "reason");
 }
-function normalizeCompletionError(state, fallback) {
-  if (!Object.prototype.hasOwnProperty.call(state, "error") || state.error === undefined) return state;
+// Never spread a caller's response into controller state. Check descriptors
+// before reading the two accepted fields, including responses from plain JS.
+function readCompletion(value) {
+  if (!isRecord(value)) return;
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) return;
+  const fields = Object.getOwnPropertyDescriptors(value);
+  for (const key of Reflect.ownKeys(fields)){
+    if (!("value" in Reflect.get(fields, key))) return;
+  }
+  const id = fields.requestId?.value;
+  const error = fields.error?.value;
+  if (id !== undefined && (typeof id !== "number" || !Number.isSafeInteger(id))) return;
+  if (error !== undefined && typeof error !== "string") return;
   return {
-    ...state,
-    error: normalizeStateError(state.error, fallback)
+    id,
+    error
   };
 }
 class HeadlessEditorController {
@@ -1814,6 +1915,7 @@ class HeadlessEditorController {
   #revision = 0;
   #epoch = 0;
   #busy = false;
+  #importError;
   #publishingRevision = -1;
   #saved;
   #saving;
@@ -1822,8 +1924,9 @@ class HeadlessEditorController {
     errors: [],
     warnings: []
   };
-  #overlappingSave = false;
-  #overlappingPublish = false;
+  // Omitted IDs can only identify the first request of each kind.
+  #saveCount = 0;
+  #publishCount = 0;
   #saveState = {
     dirty: false,
     saving: false
@@ -1854,8 +1957,30 @@ class HeadlessEditorController {
     const input = config.document ?? createEmptyDocument();
     if (!jsonValue(input)) throw new TypeError("Expected JSON document.");
     const issue = inspectStructure(input, this.#registry);
-    if (issue && issue.code !== "block.id.duplicate" && issue.code !== "block.children.notAllowed") throw new TypeError(issue.message);
-    this.#document = issue || invalidContent(input) ? cloneDocument(input) : normalizeDocument(input, this.#registry);
+    if (issue && issue.code !== "block.id.duplicate" && issue.code !== "block.meta.invalid" && issue.code !== "block.children.notAllowed") throw new TypeError(issue.message);
+    const original = cloneDocument(input);
+    this.#document = original;
+    if (!issue && !invalidContent(original)) {
+      try {
+        const candidate = normalizeDocument(original, this.#registry);
+        if (invalidContent(candidate)) {
+          throw new TypeError("Invalid normalized data.");
+        }
+        this.#document = candidate;
+      } catch  {
+        // Keep the source recoverable without publishing the rejected conversion.
+        this.#saved = original;
+        this.#importError = editorError("block.data.invalid", "Unable to normalize document.");
+        this.#validation = {
+          valid: false,
+          errors: [
+            this.#importError
+          ],
+          warnings: []
+        };
+        return;
+      }
+    }
     this.#saved = this.#document;
     this.#emitValidation();
   }
@@ -1894,9 +2019,9 @@ class HeadlessEditorController {
       this.#emitError(editorError("command.readOnly", "Document is read-only."));
       return;
     }
-    const issue = inspectStructure(document, this.#registry);
-    if (issue || !jsonValue(document)) {
-      this.#emitError(issue ?? editorError("document.invalid", "Expected JSON document."));
+    const issue = jsonValue(document) ? inspectStructure(document, this.#registry) : editorError("document.invalid", "Expected JSON document.");
+    if (issue) {
+      this.#emitError(issue);
       return;
     }
     if (invalidContent(document)) {
@@ -1930,13 +2055,35 @@ class HeadlessEditorController {
     this.#install(candidate, check.current);
   }
   #install(candidate, current) {
+    this.#importError = undefined;
+    this.#saving = undefined;
+    this.#publishingRevision = -1;
+    if (sameData(candidate, this.#document)) {
+      // An accepted reload invalidates in-flight requests, not the draft.
+      if (this.#saveState.saving) {
+        this.#saveState = {
+          dirty: this.#saveState.dirty,
+          saving: false
+        };
+      }
+      if (this.#publishState.publishing) {
+        this.#publishState = {
+          publishing: false
+        };
+      }
+      if (!sameData(this.#validation, current)) {
+        this.#revision++;
+        this.#emitValidation({
+          current,
+          ready: undefined
+        });
+      }
+      return;
+    }
     const previous = this.#selection;
+    this.#selection = candidate.id === this.#document.id ? normalizeSelection(candidate, previous) : null;
     this.#document = candidate;
     this.#saved = candidate;
-    this.#saving = undefined;
-    this.#selection = normalizeSelection(this.#document, this.#selection);
-    this.#overlappingSave ||= this.#saveState.saving;
-    this.#overlappingPublish ||= this.#publishState.publishing;
     this.#saveState = {
       dirty: false,
       saving: false
@@ -2002,11 +2149,14 @@ class HeadlessEditorController {
         changed: false
       };
     }
+    // A tool may hold the caller's array or a later command's payload.
+    const batch = [];
     for (const command of commands){
       const validation = validateDispatchCommand(command, this.#readOnly, "batch");
       if (!validation.ok) return this.#fail(validation.error);
+      batch.push(cloneJson(validation.command));
     }
-    return this.#edit(commands);
+    return this.#edit(batch);
   }
   #edit(commands) {
     const epoch = this.#epoch;
@@ -2026,6 +2176,10 @@ class HeadlessEditorController {
           }
           continue;
         }
+        // Only a successfully imported replacement can clear a failed conversion.
+        if (this.#importError) return this.#fail({
+          ...this.#importError
+        });
         const result = prepareRevision(document, command, this.#registry);
         if (result.errors.length) return this.#fail(result.errors[0]);
         if (!result.changed) continue;
@@ -2042,7 +2196,9 @@ class HeadlessEditorController {
           };
         } else selection = normalizeSelection(document, selection);
       }
-      const changed = !sameData(before.document, document);
+      // prepareRevision already returns the input revision for a no-op.
+      // A batch can cancel its own changes and still needs a content comparison.
+      const changed = commands.length === 1 ? before.document !== document : !sameData(before.document, document);
       const selected = !sameSelection(before.selection, selection);
       if (changed) {
         check = inspectDocument(document, this.#registry);
@@ -2082,6 +2238,7 @@ class HeadlessEditorController {
       const value = commandSelection(command);
       return value === null || normalizeSelection(this.#document, value) !== null;
     }
+    if (this.#importError) return false;
     const result = prepareRevision(this.#document, command, this.#preflight);
     if (result.errors.length) return false;
     if (!result.changed) return true;
@@ -2156,69 +2313,70 @@ class HeadlessEditorController {
   }
   undo() {
     if (this.#busy) return this.#blocked();
-    return this.#transaction(()=>this.#undo());
-  }
-  #undo() {
-    if (this.#readOnly) {
-      return this.#error("command.readOnly", "History is read-only.");
-    }
-    const snapshot = this.#history.undo({
-      document: this.#document,
-      selection: this.#selection
-    });
-    if (!snapshot) {
-      return {
-        document: this.getDocument(),
-        selection: this.getSelection(),
-        changed: false
-      };
-    }
-    const previous = this.#selection;
-    this.#document = snapshot.before.document;
-    this.#selection = snapshot.before.selection;
-    this.#emitChanged(true, !sameSelection(previous, this.#selection));
-    return {
-      document: this.getDocument(),
-      selection: this.getSelection(),
-      changed: true
-    };
+    return this.#transaction(()=>this.#restore("undo"));
   }
   redo() {
     if (this.#busy) return this.#blocked();
-    return this.#transaction(()=>this.#redo());
+    return this.#transaction(()=>this.#restore("redo"));
   }
-  #redo() {
+  #restore(direction) {
     if (this.#readOnly) {
       return this.#error("command.readOnly", "History is read-only.");
     }
-    const snapshot = this.#history.redo({
+    const epoch = this.#epoch;
+    const current = {
       document: this.#document,
       selection: this.#selection
+    };
+    let check;
+    const snapshot = this.#history[direction](current, (candidate)=>{
+      // A failed validation still allows draft recovery, never publication.
+      // Losing write access cancels the operation before either stack moves.
+      check = inspectDocument(candidate, this.#registry);
+      return !this.#readOnly && epoch === this.#epoch;
     });
-    if (!snapshot) {
-      return {
-        document: this.getDocument(),
-        selection: this.getSelection(),
-        changed: false
-      };
+    if (!snapshot && check) {
+      return this.#error("command.readOnly", "History restore was invalidated.");
     }
-    const previous = this.#selection;
-    this.#document = snapshot.after.document;
-    this.#selection = snapshot.after.selection;
-    this.#emitChanged(true, !sameSelection(previous, this.#selection));
+    if (snapshot && check) {
+      const restored = direction === "undo" ? snapshot.before : snapshot.after;
+      this.#document = restored.document;
+      this.#selection = restored.selection;
+      this.#emitChanged(true, !sameSelection(current.selection, this.#selection), check);
+    }
     return {
       document: this.getDocument(),
       selection: this.getSelection(),
-      changed: true
+      changed: !!snapshot
     };
   }
   save(context = {
     reason: "manual"
   }) {
-    if (!jsonValue(context)) throw new TypeError("Expected JSON save context.");
+    if (this.#busy) {
+      return {
+        document: this.getDocument(),
+        context: {
+          reason: "manual"
+        },
+        state: {
+          saving: false,
+          dirty: this.#saveState.dirty,
+          error: "An edit is in progress."
+        }
+      };
+    }
+    return this.#save(context);
+  }
+  #save(context = {
+    reason: "manual"
+  }) {
+    if (!validContext("save", context)) {
+      throw new TypeError("Invalid save context.");
+    }
     const document = this.getDocument();
     const detachedContext = cloneJson(context);
-    this.#overlappingSave ||= this.#saveState.saving;
+    this.#saveCount++;
     this.#saving = this.#document;
     const request = {
       document,
@@ -2240,44 +2398,51 @@ class HeadlessEditorController {
     return request;
   }
   completeSave(state = {}) {
-    if (!this.#saveState.saving || (state.requestId === undefined ? this.#overlappingSave : state.requestId !== this.#saveState.requestId)) return this.getSaveState();
-    this.#overlappingSave ||= state.requestId !== undefined;
-    const normalizedState = normalizeCompletionError(state, "Save failed.");
-    const failed = Object.prototype.hasOwnProperty.call(normalizedState, "error") && normalizedState.error !== undefined;
-    if (!failed && this.#saving) this.#saved = this.#saving;
+    if (this.#busy || !this.#saveState.saving) return this.getSaveState();
+    const response = readCompletion(state);
+    if (!response || !this.#saveState.saving || (response.id === undefined ? this.#saveCount !== 1 : response.id !== this.#saveState.requestId)) {
+      return this.getSaveState();
+    }
+    if (response.error === undefined && this.#saving) {
+      this.#saved = this.#saving;
+    }
     this.#saving = undefined;
     this.#saveState = {
       ...this.#saveState,
-      ...normalizedState,
       dirty: !sameData(this.#saved, this.#document),
       saving: false
     };
-    if (!Object.prototype.hasOwnProperty.call(state, "error") || state.error === undefined) delete this.#saveState.error;
-    if (failed) {
-      this.#emitError(editorError("save.failed", this.#saveState.error ?? "Save failed."));
+    if (response.error !== undefined) {
+      this.#saveState.error = response.error.trim() || "Save failed.";
+      this.#emitError(editorError("save.failed", this.#saveState.error));
     }
     return this.getSaveState();
   }
   failSave(error, requestId) {
-    if (!this.#saveState.saving || (requestId === undefined ? this.#overlappingSave : requestId !== this.#saveState.requestId)) return this.getSaveState();
-    this.#overlappingSave ||= requestId !== undefined;
-    this.#saving = undefined;
-    this.#saveState = {
-      ...this.#saveState,
-      dirty: !sameData(this.#saved, this.#document),
-      saving: false,
-      error: normalizeStateError(error, "Save failed.")
-    };
-    this.#emitError(editorError("save.failed", this.#saveState.error ?? "Save failed."));
-    return this.getSaveState();
+    if (typeof error !== "string") return this.getSaveState();
+    return this.completeSave({
+      requestId,
+      error
+    });
   }
   requestPublish(context = {
     reason: "manual"
   }) {
-    if (!jsonValue(context)) {
-      throw new TypeError("Expected JSON publish context.");
+    return this.#publish(context, this.#busy);
+  }
+  #publish(context = {
+    reason: "manual"
+  }, busy = false) {
+    if (!validContext("request-publish", context)) {
+      throw new TypeError("Invalid publish context.");
     }
-    const validation = cloneJson(this.#validation);
+    const validation = busy ? {
+      valid: false,
+      errors: [
+        editorError("command.busy", "An edit is in progress.")
+      ],
+      warnings: []
+    } : cloneJson(this.#validation);
     const document = this.getDocument();
     if (!validation.valid) {
       const error = validation.errors[0];
@@ -2293,7 +2458,7 @@ class HeadlessEditorController {
       };
     }
     const detachedContext = cloneJson(context);
-    this.#overlappingPublish ||= this.#publishState.publishing;
+    this.#publishCount++;
     this.#publishingRevision = this.#revision;
     this.#publishState = {
       ...this.#publishState,
@@ -2315,17 +2480,19 @@ class HeadlessEditorController {
     return request;
   }
   completePublish(state = {}) {
-    if (!this.#publishState.publishing || (state.requestId === undefined ? this.#overlappingPublish : state.requestId !== this.#publishState.requestId)) return this.getPublishState();
-    this.#overlappingPublish ||= state.requestId !== undefined;
-    const normalizedState = normalizeCompletionError(state, "Publish failed.");
+    if (this.#busy || !this.#publishState.publishing) {
+      return this.getPublishState();
+    }
+    const response = readCompletion(state);
+    if (!response || !this.#publishState.publishing || (response.id === undefined ? this.#publishCount !== 1 : response.id !== this.#publishState.requestId)) {
+      return this.getPublishState();
+    }
     this.#publishState = {
       ...this.#publishState,
-      ...normalizedState,
-      publishing: false,
-      lastCompletedAt: new Date().toISOString()
+      publishing: false
     };
-    if (!Object.prototype.hasOwnProperty.call(state, "error") || state.error === undefined) delete this.#publishState.error;
-    if (this.#publishState.error !== undefined) {
+    if (response.error !== undefined) {
+      this.#publishState.error = response.error.trim() || "Publish failed.";
       delete this.#publishState.lastCompletedAt;
       const failure = this.getPublishState();
       this.#emitError(editorError("publish.failed", this.#publishState.error ?? "Publish failed."));
@@ -2335,7 +2502,9 @@ class HeadlessEditorController {
       });
       return this.getPublishState();
     }
-    if (this.#publishingRevision !== this.#revision) {
+    if (this.#publishingRevision === this.#revision) {
+      this.#publishState.lastCompletedAt = new Date().toISOString();
+    } else {
       delete this.#publishState.lastCompletedAt;
     }
     this.#events.emit({
@@ -2345,12 +2514,10 @@ class HeadlessEditorController {
     return this.getPublishState();
   }
   failPublish(error, requestId) {
-    if (!this.#publishState.publishing || (requestId === undefined ? this.#overlappingPublish : requestId !== this.#publishState.requestId)) return this.getPublishState();
+    if (typeof error !== "string") return this.getPublishState();
     return this.completePublish({
-      ...requestId === undefined ? {} : {
-        requestId
-      },
-      error: normalizeStateError(error, "Publish failed.")
+      requestId,
+      error
     });
   }
   subscribe(listener) {
@@ -2385,7 +2552,7 @@ class HeadlessEditorController {
       document: this.getDocument(),
       selection: this.getSelection(),
       changed: false,
-      request: this.save(context)
+      request: this.#save(context)
     };
   }
   #requestPublish(context) {
@@ -2396,7 +2563,7 @@ class HeadlessEditorController {
       document: this.getDocument(),
       selection: this.getSelection(),
       changed: false,
-      request: this.requestPublish(context)
+      request: this.#publish(context)
     };
   }
   #emitChanged(documentChanged, selected, check) {
@@ -2438,6 +2605,7 @@ class HeadlessEditorController {
         validation
       });
       for (const error of validation.errors){
+        if (revision !== this.#revision) return;
         if (error.code !== "validation.pending") this.#emitError(error);
       }
     };
@@ -2475,16 +2643,22 @@ function isEditorCommand(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value) && typeof value.type === "string" && "payload" in value;
 }
 function validateDispatchCommand(value, readOnly, mode) {
+  if (!jsonValue(value)) {
+    return {
+      ok: false,
+      error: editorError("command.payload.invalid", "Expected JSON command.")
+    };
+  }
   if (!isEditorCommand(value)) {
     return {
       ok: false,
       error: editorError("command.invalid", "Command must be an object with a string type.")
     };
   }
-  if (!jsonValue(value)) {
+  if ((value.type === "save" || value.type === "request-publish") && (!isRecord(value.payload) || value.payload.context !== undefined && !validContext(value.type, value.payload.context))) {
     return {
       ok: false,
-      error: editorError("command.payload.invalid", "Expected JSON command.")
+      error: editorError("command.payload.invalid", "Invalid request context.")
     };
   }
   if (!knownCommands.has(value.type)) {

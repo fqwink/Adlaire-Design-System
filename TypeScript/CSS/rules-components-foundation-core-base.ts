@@ -89,7 +89,11 @@ export const COMPONENTS_FOUNDATION_CORE_BASE_CSS =
 .adlaire-tab-button[aria-selected="true"] {
   border-bottom-color: var(--adlaire-surface-accent);
   color: var(--adlaire-surface-accent-strong);
-  outline: 0;
+}
+
+.adlaire-tab-button:focus-visible {
+  outline: 2px solid var(--adlaire-semantic-focus-color);
+  outline-offset: 2px;
 }
 
 .adlaire-tab-panel {

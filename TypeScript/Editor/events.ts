@@ -28,7 +28,13 @@ export class EventBus {
   }
 
   emit(event: EditorEvent): void {
-    this.batch(() => this.#queue.push(event));
+    // A subscriber can receive and mutate the returned request before the
+    // current batch drains. Keep that reference out of the queue.
+    const queued = event.type === "save:requested" ||
+        event.type === "publish:requested"
+      ? structuredClone(event)
+      : event;
+    this.batch(() => this.#queue.push(queued));
   }
 
   #deliver(event: EditorEvent): void {

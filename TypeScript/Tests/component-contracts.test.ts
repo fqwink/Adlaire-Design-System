@@ -19,6 +19,13 @@ import {
   uiInteractionStateAttributes,
 } from "../UI/interaction-contracts.ts";
 
+import {
+  closestBoundTrigger,
+  isAvailableItem,
+  isDisabledInteraction,
+  logicalSpan,
+} from "../UI/dom.ts";
+
 import { assert, assertEquals, withGlobals } from "./assertions.ts";
 
 Deno.test("component contract metadata keeps ids, classes, and coverage stable", () => {
@@ -222,6 +229,88 @@ Deno.test("each runtime attribute has an explicit interaction or supporting role
   );
 });
 
+Deno.test("logical column span survives repeated collapsing and clears on restore", () => {
+  const cell = { colSpan: 3 } as HTMLTableCellElement;
+  for (const visible of [2, 1, 2, 3]) {
+    assertEquals(logicalSpan(cell, visible), 3, "original span");
+    assertEquals(cell.colSpan, visible, "rendered span");
+    assertEquals(logicalSpan(cell), 3, "sort column");
+  }
+  cell.colSpan = 4;
+  assertEquals(logicalSpan(cell), 4, "do not retain stale metadata");
+});
+
+Deno.test("keyboard candidates require an enabled visible control and visible ancestors", async () => {
+  const candidate = (disabled: boolean, ancestor: boolean, boxes: number) => ({
+    closest: () => ancestor ? {} : null,
+    hasAttribute: () => false,
+    matches: () => disabled,
+    getAttribute: () => null,
+    getClientRects: () => ({ length: boxes }),
+  } as unknown as HTMLElement);
+  let visibility = "visible";
+  await withGlobals({ getComputedStyle: () => ({ visibility }) }, () => {
+    assert(isAvailableItem(candidate(false, false, 1)), "interactive");
+    assert(isDisabledInteraction(candidate(true, false, 1)), "native disabled");
+    assert(!isAvailableItem(candidate(false, true, 1)), "ancestor disabled");
+    assert(!isAvailableItem(candidate(false, false, 0)), "no layout box");
+    visibility = "hidden";
+    assert(!isAvailableItem(candidate(false, false, 1)), "hidden candidate");
+    return Promise.resolve();
+  });
+});
+
+Deno.test("form actions target the input within the owning component", () => {
+  const actions = uiInteractionAuditRecords().filter((item) =>
+    [
+      "data-adlaire-stepper-action",
+      "data-adlaire-token-add",
+      "data-adlaire-token-remove",
+    ].includes(item.hook)
+  );
+  assertEquals(
+    actions.map(
+      (item) => [item.hook, item.event, item.stateScope, item.stateTarget],
+    ),
+    [
+      ["data-adlaire-stepper-action", "click", "target", "input[type=number]"],
+      [
+        "data-adlaire-token-add",
+        "click",
+        "target",
+        "[data-adlaire-token-input]",
+      ],
+      [
+        "data-adlaire-token-remove",
+        "click",
+        "target",
+        "[data-adlaire-token-input]",
+      ],
+    ],
+    "control and notification targets",
+  );
+});
+
+Deno.test("switch, selection and native input states use their own controls", () => {
+  const records = uiInteractionAuditRecords();
+  for (
+    const [hook, attribute] of Object.entries({
+      "data-adlaire-segmented-option": "aria-pressed",
+      "data-adlaire-switch-item": "aria-checked",
+      "data-adlaire-radio-card": "aria-checked",
+      "data-adlaire-toggle-input": "checked",
+      "data-adlaire-bulk-selection-toggle": "aria-checked",
+      "data-adlaire-time-slot": "aria-selected",
+    })
+  ) {
+    assertEquals(
+      records.find((item) => item.hook === hook)?.stateAttribute,
+      attribute,
+      hook,
+    );
+  }
+});
+
 Deno.test("validation messages belong to the owner form summary", () => {
   const summary = uiInteractionAuditRecords().find((item) =>
     item.hook === "data-adlaire-validate-summary"
@@ -231,4 +320,34 @@ Deno.test("validation messages belong to the owner form summary", () => {
     ["target", "[data-adlaire-validate-summary]", "hidden"],
     "validation summary target",
   );
+});
+
+Deno.test("Q18 delegated actions preserve binding order, continuation and disabled state", () => {
+  const bindings = [{ selector: ".outer" }, { selector: ".inner" }];
+  const stub = (disabled: boolean) =>
+    ({
+      closest: () => null,
+      hasAttribute: () => disabled,
+      getAttribute: () => null,
+    }) as unknown as Element;
+  const inner = stub(false);
+  let outer = stub(false);
+  const source = {
+    closest: (s: string) => s === ".outer" ? outer : inner,
+  } as unknown as Element;
+  assert(
+    closestBoundTrigger(source, bindings)?.[0] === outer,
+    "registration order",
+  );
+  assert(
+    closestBoundTrigger(source, bindings, 1)?.[0] === inner,
+    "continue from next binding",
+  );
+  outer = stub(true);
+  assert(
+    closestBoundTrigger(source, bindings)?.[0] === inner,
+    "disabled candidate",
+  );
+  assert(closestBoundTrigger(source, bindings, 2) === null, "end");
+  assert(closestBoundTrigger(null, bindings) === null, "no target");
 });

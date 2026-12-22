@@ -25,6 +25,23 @@ def asset_files(root, directory, support, pattern)
 end
 
 icons = asset_files(root, "Icons", [".gitkeep"], Regexp.new(asset_inventory.fetch("iconFilePattern")))
+def inventory_hash(names)
+  Digest::SHA256.hexdigest(names.join("\n"))
+end
+names = icons.map { |path| File.basename(path) }
+expected_names_hash = asset_inventory.fetch("iconNamesSha256")
+unless inventory_hash(names) == expected_names_hash
+  # Only use the local Git tree for diagnostics if it matches the approved inventory.
+  if File.exist?(File.join(root, ".git"))
+    require "open3"
+    listing, _, status = Open3.capture3("git", "-C", root, "ls-tree", "--name-only", "-z", "backup/main:Icons")
+    baseline = listing.split("\0") - [".gitkeep"]
+    if status.success? && inventory_hash(baseline) == expected_names_hash
+      abort("[Icon names] missing=#{(baseline - names).inspect} added=#{(names - baseline).inspect}")
+    end
+  end
+  abort("[Icon names] public filename set changed; review additions and removals")
+end
 groups = icons.group_by { |file| Digest::SHA256.file(file).hexdigest }.values.select { |group| group.size > 1 }
 shared = groups.map { |group| group.map { |file| File.basename(file) }.sort }.sort
 expected = asset_inventory.fetch("sharedIconFiles")
@@ -32,12 +49,30 @@ abort("[Icon aliases] changed groups: #{((shared - expected) + (expected - share
 catalog = File.read(File.join(root, "Docs/Icon_Set_Catalog")).gsub(/<!--.*?-->/m, "")
 abort("[Icon inventory] catalog count mismatch") unless catalog.scan(/公式 SVG アイコン (\d+) 件/).flatten == [icons.length.to_s]
 
-# A title or a definition alone is not a drawing. Follow local uses without
-# treating unreferenced symbols as visible or looping through cyclic references.
+# Walk every branch, even when another child already supplies a visible drawing.
+def check_icon_references(node, ids, seen, icon)
+  key = node.object_id
+  abort("[Icon reference] cyclic use: #{icon}") if seen[key] == :visiting
+  return if seen[key] == :done
+  seen[key] = :visiting
+  if node.name == "use"
+    target = (node.attributes["href"] || node.attributes["xlink:href"]).to_s
+    ref = ids[target[/\A#(.+)\z/, 1]]
+    abort("[Icon reference] unresolved use #{target}: #{icon}") unless ref
+    check_icon_references(ref, ids, seen, icon)
+  end
+  node.elements.each { |child| check_icon_references(child, ids, seen, icon) }
+  seen[key] = :done
+end
+
+# A title or a definition alone is not a drawing.
 def icon_drawing?(node, ids, ancestors = [])
   return false if ancestors.any? { |ancestor| ancestor.equal?(node) } || node.namespace != "http://www.w3.org/2000/svg"
   a = node.attributes
-  return false if a["display"] == "none" || a["visibility"] == "hidden"
+  style = a["style"].to_s.split(";").map { |part| part.split(":", 2).map(&:strip) }.select { |pair| pair.size == 2 }.to_h
+  opacity = style["opacity"] || a["opacity"]
+  return false if opacity && opacity.to_f <= 0
+  return false if (style["display"] || a["display"]) == "none" || (style["visibility"] || a["visibility"]) == "hidden"
   case node.name
   when "svg", "g", "symbol"
     node.elements.any? do |child|
@@ -47,7 +82,9 @@ def icon_drawing?(node, ids, ancestors = [])
     id = (a["href"] || a["xlink:href"]).to_s[/\A#(.+)\z/, 1]
     ids[id] && icon_drawing?(ids[id], ids, ancestors + [node])
   when "path"
-    a["d"].to_s.match?(/\A\s*M\s*[-+.\d]/i)
+    data = a["d"].to_s
+    data.match?(/\A\s*M\s*[-+.\d]/i) &&
+      (data.match?(/[lhvcsqta]/i) || data.split(/[mM]/).any? { |part| part.scan(/[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/).size >= 4 })
   when "circle"
     a["r"].to_f.positive?
   when "ellipse"
@@ -68,9 +105,13 @@ icons.each do |icon|
     ids = {}
     svg.each_recursive do |element|
       next unless element.is_a?(REXML::Element)
-      ids[element.attributes["id"]] = element if element.attributes["id"]
+      if (id = element.attributes["id"])
+        abort("[Icon duplicate ID] #{icon} #{id}") if ids.key?(id)
+        ids[id] = element
+      end
       abort("[Icon stroke] #{icon}") unless [nil, "2"].include?(element.attributes["stroke-width"])
     end
+    check_icon_references(svg, ids, {}, icon)
     abort("[Icon drawing] missing SVG geometry: #{icon}") unless icon_drawing?(svg, ids)
     abort("[Icon sizing] #{icon}") unless [nil, "2"].include?(svg.attributes["stroke-width"]) && !svg.attributes["width"] && !svg.attributes["height"]
   rescue REXML::ParseException => error
@@ -83,8 +124,12 @@ abort("[Icon inventory] Icons/ must contain exactly #{expected_icon_count} offic
 html = File.read(File.join(root, "Samples/design/index.html")).gsub(/<!--.*?-->/m, "")
 totals = html.scan(/<strong\b[^>]*\sdata-sample-icon-total\s*>\s*(\d+)\s*<\/strong>/).flatten
 abort("[Icon inventory] sample official total must be #{expected_icon_count}") unless totals == [expected_icon_count.to_s]
-sample_icons = html.scan(/<img\b[^>]*\ssrc=["']\.\.\/\.\.\/Icons\/([^"']+)["']/).flatten.uniq
-missing = sample_icons - icons.map { |path| File.basename(path) }
+sample_references = html.scan(/<img\b[^>]*\ssrc=["']\.\.\/\.\.\/Icons\/([^"']+)["']/).flatten
+unless inventory_hash(sample_references) == asset_inventory.fetch("sampleIconReferencesSha256")
+  abort("[Icon inventory] sample reference names or order changed")
+end
+sample_icons = sample_references.uniq
+missing = sample_icons - names
 abort("[Icon inventory] missing sample icons: #{missing.join(", ")}") unless missing.empty?
 listed = catalog.scan(/固有の参照先は (\d+) 件/).flatten
 abort("[Icon inventory] sample count mismatch") unless !sample_icons.empty? && listed == [sample_icons.length.to_s]

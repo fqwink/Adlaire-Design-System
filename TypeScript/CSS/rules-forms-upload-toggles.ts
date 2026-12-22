@@ -18,10 +18,12 @@ export const FORMS_UPLOAD_TOGGLES_CSS = `.adlaire-toggle {
   transition: transform var(--adlaire-transition-fast);
 }
 
+.adlaire-toggle.is-selected,
 .adlaire-toggle[aria-checked="true"] {
   background-color: var(--adlaire-surface-accent);
 }
 
+.adlaire-toggle.is-selected::after,
 .adlaire-toggle[aria-checked="true"]::after {
   transform: translateX(20px);
 }

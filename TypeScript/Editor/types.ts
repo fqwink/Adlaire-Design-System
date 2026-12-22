@@ -95,6 +95,7 @@ export interface PublishContext {
   reason: "manual" | "after-save";
 }
 
+/** Echo requestId on success and failure. Only the first save permits omission. */
 export interface SaveState {
   requestId?: number;
   dirty: boolean;
@@ -103,6 +104,7 @@ export interface SaveState {
   error?: string;
 }
 
+/** Publish IDs are checked independently of save IDs, including after reload. */
 export interface PublishState {
   requestId?: number;
   publishing: boolean;
@@ -183,6 +185,7 @@ export interface EditorTool<TData = unknown> {
   type: string;
   kind: "block" | "inline";
   create?: (context?: ToolContext) => TData;
+  /** A normalized paste must remain unchanged on insertion and reload. */
   normalize?: (data: TData) => TData;
   validate?: (data: TData) => boolean | Promise<boolean>;
   sanitize?: SanitizerRules;

@@ -1,8 +1,11 @@
 /// <reference lib="dom" />
 import {
+  closestBoundTrigger,
   eventSourceElement,
+  isAvailableItem,
   isDisabledInteraction,
   isNativeInteractive,
+  logicalSpan,
   safeDocumentQuery,
   safeDocumentQueryAll,
   safeScopedQueryAll,
@@ -32,26 +35,10 @@ import {
     };
   }
 
-  function closestBoundTrigger<T extends { readonly selector: string }>(
-    source: Element | null,
-    bindings: readonly T[],
-    startIndex = 0,
-  ): [Element, T, number] | null {
-    if (!source) return null;
-    for (let index = startIndex; index < bindings.length; index += 1) {
-      const binding = bindings[index];
-      const trigger = source.closest(binding.selector);
-      if (trigger && !isDisabledInteraction(trigger)) {
-        return [trigger, binding, index];
-      }
-    }
-    return null;
-  }
-
   function cellText(row: HTMLTableRowElement, index: number): string {
     let column = 0;
     for (const cell of Array.from(row.cells)) {
-      column += cell.colSpan;
+      column += logicalSpan(cell);
       if (column > index) return cell.textContent?.trim() ?? "";
     }
     return "";
@@ -204,7 +191,7 @@ import {
         code
           ? "[data-adlaire-code-line]"
           : "[data-adlaire-toc-link], .legal-toc-link",
-      ).filter((el) => !isDisabledInteraction(el));
+      ).filter(isAvailableItem);
       const index = items.indexOf(origin);
       if (index >= 0) {
         event.preventDefault();
@@ -219,7 +206,8 @@ import {
         if (code) {
           selectCodeLine(next);
         } else {
-          selectTocLink(next);
+          // Arrow navigation only moves focus. The hash determines the current location.
+          for (const item of items) item.tabIndex = item === next ? 0 : -1;
           next.focus();
         }
         return;
@@ -434,36 +422,55 @@ import {
     }
   }
 
+  const tocSelector = "[data-adlaire-toc], .adlaire-toc, .legal-toc";
+  const tocItemSelector = "[data-adlaire-toc-link], .legal-toc-link";
+  function tocLinks(root: ParentNode) {
+    return safeScopedQueryAll(root, tocItemSelector).filter((item) =>
+      (item.closest(tocSelector) ?? document) === root
+    );
+  }
+  function showTocSelection(
+    items: HTMLElement[],
+    current: Element | undefined,
+    location: boolean,
+  ) {
+    const stop = current ?? items.find(isAvailableItem);
+    for (const item of items) {
+      if (item === current) {
+        item.setAttribute("aria-current", location ? "location" : "true");
+      } else item.removeAttribute("aria-current");
+      item.tabIndex = item === stop ? 0 : -1;
+      item.classList.toggle("is-selected", item === current);
+    }
+  }
   function selectTocLink(link: Element): void {
-    const root = link.closest("[data-adlaire-toc], .adlaire-toc, .legal-toc") ??
-      document;
-    safeScopedQueryAll(root, "[data-adlaire-toc-link], .legal-toc-link")
-      .forEach((item) => {
-        if (item === link) {
-          item.setAttribute("aria-current", "true");
-        } else {
-          item.removeAttribute("aria-current");
-        }
-        if (item instanceof HTMLElement) {
-          item.setAttribute("tabindex", item === link ? "0" : "-1");
-        }
-        item.classList.toggle("is-selected", item === link);
-      });
+    const items = tocLinks(link.closest(tocSelector) ?? document);
+    showTocSelection(items, link, link.matches('a[href^="#"]'));
+  }
+
+  function syncTocLocation() {
+    for (const root of safeDocumentQueryAll(tocSelector)) {
+      const items = tocLinks(root);
+      const links = items.filter((item) => item.matches('a[href^="#"]'));
+      if (!links.length) continue;
+      const current = links.find((link) =>
+        location.hash && link.getAttribute("href") === location.hash
+      );
+      showTocSelection(items, current, true);
+    }
   }
 
   function initializeTocState(): void {
-    safeDocumentQueryAll("[data-adlaire-toc], .adlaire-toc, .legal-toc")
-      .forEach((root) => {
-        const current = safeScopedQueryAll(
-          root,
-          "[data-adlaire-toc-link], .legal-toc-link",
-        )
-          .find((item) =>
-            item.getAttribute("aria-current") === "true" ||
-            item.classList.contains("is-selected")
-          );
-        if (current) selectTocLink(current);
-      });
+    for (const root of safeDocumentQueryAll(tocSelector)) {
+      const items = tocLinks(root);
+      if (items.some((item) => item.matches('a[href^="#"]'))) continue;
+      const current = items.find((item) =>
+        item.matches("[aria-current=true],.is-selected")
+      );
+      if (current) selectTocLink(current);
+    }
+    syncTocLocation();
+    globalThis.addEventListener("hashchange", syncTocLocation);
   }
 
   function initializeCopyStatus(): void {

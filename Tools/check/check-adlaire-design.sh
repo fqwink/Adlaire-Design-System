@@ -20,6 +20,12 @@ case "${1:-}" in
     ;;
 esac
 
+initial_state=$(sh "$TOOL_DIR/generate.sh" --inspect-contract)
+check_generation_state() {
+  final_state=$(sh "$TOOL_DIR/generate.sh" --inspect-contract)
+  [ "$initial_state" = "$final_state" ] || fail "Generation" "Sources, contract or outputs changed during validation."
+}
+
 TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/adlaire-design-check.XXXXXXXX")
 trap 'rm -rf "$TMP_DIR"' EXIT HUP INT TERM
 
@@ -55,23 +61,12 @@ require_local_git_config() {
   key=$1
   expected=$2
   actual=$(git -C "$ROOT" config --local --get "$key" 2>/dev/null || printf '%s' '<unset>')
+  effective=$(git -C "$ROOT" config --get "$key" 2>/dev/null || printf '%s' '<unset>')
+  if [ "$effective" != "$expected" ]; then
+    fail "Release readiness" "effective Git config $key must be $expected; found $effective."
+  fi
   if [ "$actual" != "$expected" ]; then
     fail "Release readiness" "local Git config $key must be $expected; found $actual."
-  fi
-}
-
-require_class_in_css() {
-  class=$1
-  if ! grep -R -F -- "$class" "$ROOT/UI" "$ROOT/EditorUI" >/dev/null 2>&1; then
-    fail "Component CSS contract" "missing required implemented class: $class"
-  fi
-}
-
-require_class_in_doc() {
-  file=$1
-  class=$2
-  if ! grep -F -- "\`$class\`" "$ROOT/$file" >/dev/null 2>&1; then
-    fail "Catalog contract" "$file missing required catalog class: $class"
   fi
 }
 
@@ -432,6 +427,7 @@ DENO_TYPECHECK_TARGETS=$(cat "$TMP_DIR/typeCheckTargets")
 DENO_FORMAT_TARGETS=$(cat "$TMP_DIR/formatTargets")
 DENO_TEST_TARGETS=$(cat "$TMP_DIR/testTargets")
 DENO_DOCKER_REFERENCE=$(cat "$TMP_DIR/dockerReference")
+[ "$DENO_DOCKER_REFERENCE" = "${initial_state% *}" ] || fail "Generation" "Docker image changed during validation."
 DENO_REQUIRED_FAILURE_MESSAGE=$(cat "$TMP_DIR/requiredFailureMessage")
 DENO_BUG_FIX_ZERO_PRINCIPLE=$(cat "$TMP_DIR/bugFixZeroPrinciple")
 
@@ -546,7 +542,7 @@ if [ -s "$TMP_DIR/forbidden-node-build-files" ]; then
   exit 1
 fi
 
-find "$ROOT" -type f \( -name '*.yml' -o -name '*.yaml' \) \
+find "$ROOT" -type f \( -iname '*.yml' -o -iname '*.yaml' \) \
   ! -path "$ROOT/.git/*" \
   ! -path "$ROOT/.github/*" \
   ! -path "$ROOT/Icons/*" \
@@ -657,881 +653,7 @@ for token in \
   fi
 done
 
-for catalog_class in \
-  'Docs/Generic_Component_Catalog|.adlaire-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-action-row' \
-  'Docs/Generic_Component_Catalog|.adlaire-toolbar' \
-  'Docs/Generic_Component_Catalog|.adlaire-empty-state' \
-  'Docs/Generic_Component_Catalog|.adlaire-tabs' \
-  'Docs/Generic_Component_Catalog|.adlaire-tab-button' \
-  'Docs/Generic_Component_Catalog|.adlaire-tab-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-badge' \
-  'Docs/Generic_Component_Catalog|.adlaire-note' \
-  'Docs/Generic_Component_Catalog|.adlaire-alert' \
-  'Docs/Generic_Component_Catalog|.adlaire-content-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-code-block' \
-  'Docs/Generic_Component_Catalog|.adlaire-code-copy' \
-  'Docs/Generic_Component_Catalog|.adlaire-content-table' \
-  'Docs/Generic_Component_Catalog|.adlaire-faq-list' \
-  'Docs/Generic_Component_Catalog|.adlaire-timeline' \
-  'Docs/Generic_Component_Catalog|.adlaire-markdown-body' \
-  'Docs/Generic_Component_Catalog|.adlaire-chip' \
-  'Docs/Generic_Component_Catalog|.adlaire-status-pill' \
-  'Docs/Generic_Component_Catalog|.adlaire-container' \
-  'Docs/Generic_Component_Catalog|.adlaire-grid' \
-  'Docs/Generic_Component_Catalog|.adlaire-dashboard-grid' \
-  'Docs/Generic_Component_Catalog|.adlaire-resource-grid' \
-  'Docs/Generic_Component_Catalog|.adlaire-editor-grid' \
-  'Docs/Generic_Component_Catalog|.adlaire-public-layout' \
-  'Docs/Generic_Component_Catalog|.adlaire-layout-frame' \
-  'Docs/Generic_Component_Catalog|.adlaire-master-detail-layout' \
-  'Docs/Generic_Component_Catalog|.adlaire-workbench-layout' \
-  'Docs/Generic_Component_Catalog|.adlaire-app-shell' \
-  'Docs/Generic_Component_Catalog|.adlaire-split-pane' \
-  'Docs/Generic_Component_Catalog|.adlaire-split-pane-collapsed' \
-  'Docs/Generic_Component_Catalog|.adlaire-resizable-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-resize-handle' \
-  'Docs/Generic_Component_Catalog|.adlaire-mobile-stack' \
-  'Docs/Generic_Component_Catalog|.adlaire-mobile-action-bar' \
-  'Docs/Generic_Component_Catalog|.adlaire-filter' \
-  'Docs/Generic_Component_Catalog|.adlaire-form-grid' \
-  'Docs/Generic_Component_Catalog|.adlaire-input-group' \
-  'Docs/Generic_Component_Catalog|.adlaire-input-addon' \
-  'Docs/Generic_Component_Catalog|.adlaire-field-hint' \
-  'Docs/Generic_Component_Catalog|.adlaire-required-marker' \
-  'Docs/Generic_Component_Catalog|.adlaire-date-range' \
-  'Docs/Generic_Component_Catalog|.adlaire-combobox' \
-  'Docs/Generic_Component_Catalog|.adlaire-multi-select' \
-  'Docs/Generic_Component_Catalog|.adlaire-segmented-control' \
-  'Docs/Generic_Component_Catalog|.adlaire-segmented-option' \
-  'Docs/Generic_Component_Catalog|.adlaire-radio-card-group' \
-  'Docs/Generic_Component_Catalog|.adlaire-radio-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-switch-group' \
-  'Docs/Generic_Component_Catalog|.adlaire-switch-item' \
-  'Docs/Generic_Component_Catalog|.adlaire-token-input' \
-  'Docs/Generic_Component_Catalog|.adlaire-token-list' \
-  'Docs/Generic_Component_Catalog|.adlaire-token-count' \
-  'Docs/Generic_Component_Catalog|.adlaire-character-count' \
-  'Docs/Generic_Component_Catalog|.adlaire-range-field' \
-  'Docs/Generic_Component_Catalog|.adlaire-range-meter' \
-  'Docs/Generic_Component_Catalog|.adlaire-date-picker' \
-  'Docs/Generic_Component_Catalog|.adlaire-calendar' \
-  'Docs/Generic_Component_Catalog|.adlaire-file-picker' \
-  'Docs/Generic_Component_Catalog|.adlaire-dropzone' \
-  'Docs/Generic_Component_Catalog|.adlaire-toggle' \
-  'Docs/Generic_Component_Catalog|.adlaire-error-summary' \
-  'Docs/Generic_Component_Catalog|.adlaire-validation-message' \
-  'Docs/Generic_Component_Catalog|.adlaire-validation-list' \
-  'Docs/Generic_Component_Catalog|.adlaire-stepper-control' \
-  'Docs/Generic_Component_Catalog|.adlaire-stepper-action' \
-  'Docs/Generic_Component_Catalog|.adlaire-pagination' \
-  'Docs/Generic_Component_Catalog|.adlaire-command-palette' \
-  'Docs/Generic_Component_Catalog|.adlaire-tree-view' \
-  'Docs/Generic_Component_Catalog|.adlaire-data-grid' \
-  'Docs/Generic_Component_Catalog|.adlaire-data-density-toolbar' \
-  'Docs/Generic_Component_Catalog|.adlaire-row-selection-cell' \
-  'Docs/Generic_Component_Catalog|.adlaire-data-grid-detail-row' \
-  'Docs/Generic_Component_Catalog|.adlaire-data-grid-summary-row' \
-  'Docs/Generic_Component_Catalog|.adlaire-column-resize-handle' \
-  'Docs/Generic_Component_Catalog|.adlaire-cell-status' \
-  'Docs/Generic_Component_Catalog|.adlaire-import-preview-table' \
-  'Docs/Generic_Component_Catalog|.adlaire-column-manager' \
-  'Docs/Generic_Component_Catalog|.adlaire-saved-view-bar' \
-  'Docs/Generic_Component_Catalog|.adlaire-property-inspector' \
-  'Docs/Generic_Component_Catalog|.adlaire-status-inspector' \
-  'Docs/Generic_Component_Catalog|.adlaire-empty-recovery-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-token-swatch' \
-  'Docs/Generic_Component_Catalog|.adlaire-component-preview' \
-  'Docs/Generic_Component_Catalog|.adlaire-component-state-matrix' \
-  'Docs/Generic_Component_Catalog|.adlaire-anatomy-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-a11y-checklist' \
-  'Docs/Generic_Component_Catalog|.adlaire-keyboard-map' \
-  'Docs/Generic_Component_Catalog|.adlaire-icon-button' \
-  'Docs/Generic_Component_Catalog|.adlaire-icon-button-group' \
-  'Docs/Generic_Component_Catalog|.adlaire-icon-tile' \
-  'Docs/Generic_Component_Catalog|.adlaire-icon-list' \
-  'Docs/Generic_Component_Catalog|.adlaire-icon-picker' \
-  'Docs/Generic_Component_Catalog|.adlaire-feature-list' \
-  'Docs/Generic_Component_Catalog|.adlaire-action-menu' \
-  'Docs/Generic_Component_Catalog|.adlaire-stat-strip' \
-  'Docs/Generic_Component_Catalog|.adlaire-avatar' \
-  'Docs/Generic_Component_Catalog|.adlaire-avatar-group' \
-  'Docs/Generic_Component_Catalog|.adlaire-notification-list' \
-  'Docs/Generic_Component_Catalog|.adlaire-activity-feed' \
-  'Docs/Generic_Component_Catalog|.adlaire-empty-action' \
-  'Docs/Generic_Component_Catalog|.adlaire-shortcut-key' \
-  'Docs/Generic_Component_Catalog|.adlaire-key-value-list' \
-  'Docs/Generic_Component_Catalog|.adlaire-resource-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-pricing-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-permission-matrix' \
-  'Docs/Generic_Component_Catalog|.adlaire-status-timeline' \
-  'Docs/Generic_Component_Catalog|.adlaire-monitoring-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-deployment-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-release-notes' \
-  'Docs/Generic_Component_Catalog|.adlaire-query-result' \
-  'Docs/Generic_Component_Catalog|.adlaire-team-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-organization-switcher' \
-  'Docs/Generic_Component_Catalog|.adlaire-approval-flow' \
-  'Docs/Generic_Component_Catalog|.adlaire-review-checklist' \
-  'Docs/Generic_Component_Catalog|.adlaire-responsive-preview' \
-  'Docs/Generic_Component_Catalog|.adlaire-app-nav' \
-  'Docs/Generic_Component_Catalog|.adlaire-sidebar-section' \
-  'Docs/Generic_Component_Catalog|.adlaire-command-launcher' \
-  'Docs/Generic_Component_Catalog|.adlaire-inbox-list' \
-  'Docs/Generic_Component_Catalog|.adlaire-message-thread' \
-  'Docs/Generic_Component_Catalog|.adlaire-file-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-upload-queue' \
-  'Docs/Generic_Component_Catalog|.adlaire-agent-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-workspace-switcher' \
-  'Docs/Generic_Component_Catalog|.adlaire-audit-log' \
-  'Docs/Generic_Component_Catalog|.adlaire-tab-workspace' \
-  'Docs/Generic_Component_Catalog|.adlaire-dock-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-status-bar' \
-  'Docs/Generic_Component_Catalog|.adlaire-workspace-breadcrumb' \
-  'Docs/Generic_Component_Catalog|.adlaire-command-bar' \
-  'Docs/Generic_Component_Catalog|.adlaire-command-bar-item' \
-  'Docs/Generic_Component_Catalog|.adlaire-panel-stack' \
-  'Docs/Generic_Component_Catalog|.adlaire-panel-stack-item' \
-  'Docs/Generic_Component_Catalog|.adlaire-panel-rail' \
-  'Docs/Generic_Component_Catalog|.adlaire-quick-switcher' \
-  'Docs/Generic_Component_Catalog|.adlaire-shortcut-recorder' \
-  'Docs/Generic_Component_Catalog|.adlaire-context-menu' \
-  'Docs/Generic_Component_Catalog|.adlaire-split-button' \
-  'Docs/Generic_Component_Catalog|.adlaire-overflow-toolbar' \
-  'Docs/Generic_Component_Catalog|.adlaire-quick-action-list' \
-  'Docs/Generic_Component_Catalog|.adlaire-kanban-board' \
-  'Docs/Generic_Component_Catalog|.adlaire-swimlane' \
-  'Docs/Generic_Component_Catalog|.adlaire-board-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-lane-summary' \
-  'Docs/Generic_Component_Catalog|.adlaire-sparkline' \
-  'Docs/Generic_Component_Catalog|.adlaire-gauge' \
-  'Docs/Generic_Component_Catalog|.adlaire-heatmap' \
-  'Docs/Generic_Component_Catalog|.adlaire-distribution-bar' \
-  'Docs/Generic_Component_Catalog|.adlaire-status-meter' \
-  'Docs/Generic_Component_Catalog|.adlaire-asset-browser' \
-  'Docs/Generic_Component_Catalog|.adlaire-thumbnail-grid' \
-  'Docs/Generic_Component_Catalog|.adlaire-media-metadata-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-preview-compare' \
-  'Docs/Generic_Component_Catalog|.adlaire-document-outline' \
-  'Docs/Generic_Component_Catalog|.adlaire-mini-map' \
-  'Docs/Generic_Component_Catalog|.adlaire-comment-resolver' \
-  'Docs/Generic_Component_Catalog|.adlaire-publication-checklist' \
-  'Docs/Generic_Component_Catalog|.adlaire-agenda-view' \
-  'Docs/Generic_Component_Catalog|.adlaire-time-slot-grid' \
-  'Docs/Generic_Component_Catalog|.adlaire-resource-calendar' \
-  'Docs/Generic_Component_Catalog|.adlaire-availability-matrix' \
-  'Docs/Generic_Component_Catalog|.adlaire-booking-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-calendar-event' \
-  'Docs/Generic_Component_Catalog|.adlaire-location-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-facility-map-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-floor-selector' \
-  'Docs/Generic_Component_Catalog|.adlaire-area-status-grid' \
-  'Docs/Generic_Component_Catalog|.adlaire-route-summary' \
-  'Docs/Generic_Component_Catalog|.adlaire-site-operating-hours' \
-  'Docs/Generic_Component_Catalog|.adlaire-comparison-matrix' \
-  'Docs/Generic_Component_Catalog|.adlaire-option-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-decision-scorecard' \
-  'Docs/Generic_Component_Catalog|.adlaire-tradeoff-list' \
-  'Docs/Generic_Component_Catalog|.adlaire-recommendation-banner' \
-  'Docs/Generic_Component_Catalog|.adlaire-selection-summary' \
-  'Docs/Generic_Component_Catalog|.adlaire-document-library' \
-  'Docs/Generic_Component_Catalog|.adlaire-folder-tree' \
-  'Docs/Generic_Component_Catalog|.adlaire-file-version-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-document-approval-state' \
-  'Docs/Generic_Component_Catalog|.adlaire-retention-badge' \
-  'Docs/Generic_Component_Catalog|.adlaire-download-queue' \
-  'Docs/Generic_Component_Catalog|.adlaire-access-request-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-permission-grant-row' \
-  'Docs/Generic_Component_Catalog|.adlaire-session-list' \
-  'Docs/Generic_Component_Catalog|.adlaire-device-trust-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-security-event-row' \
-  'Docs/Generic_Component_Catalog|.adlaire-policy-exception-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-budget-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-expense-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-purchase-request' \
-  'Docs/Generic_Component_Catalog|.adlaire-invoice-approval-row' \
-  'Docs/Generic_Component_Catalog|.adlaire-payment-schedule' \
-  'Docs/Generic_Component_Catalog|.adlaire-ledger-entry-row' \
-  'Docs/Generic_Component_Catalog|.adlaire-employee-profile-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-shift-roster' \
-  'Docs/Generic_Component_Catalog|.adlaire-attendance-summary' \
-  'Docs/Generic_Component_Catalog|.adlaire-leave-request-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-skill-matrix' \
-  'Docs/Generic_Component_Catalog|.adlaire-training-progress' \
-  'Docs/Generic_Component_Catalog|.adlaire-customer-profile-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-account-health-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-opportunity-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-pipeline-stage-rail' \
-  'Docs/Generic_Component_Catalog|.adlaire-contact-timeline' \
-  'Docs/Generic_Component_Catalog|.adlaire-next-action-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-work-order-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-dispatch-board' \
-  'Docs/Generic_Component_Catalog|.adlaire-technician-route-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-parts-list' \
-  'Docs/Generic_Component_Catalog|.adlaire-service-checklist' \
-  'Docs/Generic_Component_Catalog|.adlaire-completion-report' \
-  'Docs/Generic_Component_Catalog|.adlaire-knowledge-article-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-collection-index' \
-  'Docs/Generic_Component_Catalog|.adlaire-announcement-banner' \
-  'Docs/Generic_Component_Catalog|.adlaire-policy-acknowledgement' \
-  'Docs/Generic_Component_Catalog|.adlaire-quick-link-grid' \
-  'Docs/Generic_Component_Catalog|.adlaire-internal-app-launcher' \
-  'Docs/Generic_Component_Catalog|.adlaire-objective-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-key-result-tracker' \
-  'Docs/Generic_Component_Catalog|.adlaire-initiative-map' \
-  'Docs/Generic_Component_Catalog|.adlaire-confidence-indicator' \
-  'Docs/Generic_Component_Catalog|.adlaire-review-cadence' \
-  'Docs/Generic_Component_Catalog|.adlaire-alignment-summary' \
-  'Docs/Generic_Component_Catalog|.adlaire-portfolio-overview' \
-  'Docs/Generic_Component_Catalog|.adlaire-program-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-project-health-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-milestone-tracker' \
-  'Docs/Generic_Component_Catalog|.adlaire-dependency-register' \
-  'Docs/Generic_Component_Catalog|.adlaire-risk-issue-log' \
-  'Docs/Generic_Component_Catalog|.adlaire-capacity-planner' \
-  'Docs/Generic_Component_Catalog|.adlaire-allocation-row' \
-  'Docs/Generic_Component_Catalog|.adlaire-utilization-summary' \
-  'Docs/Generic_Component_Catalog|.adlaire-staffing-request-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-allocation-conflict' \
-  'Docs/Generic_Component_Catalog|.adlaire-availability-forecast' \
-  'Docs/Generic_Component_Catalog|.adlaire-supplier-profile' \
-  'Docs/Generic_Component_Catalog|.adlaire-vendor-scorecard' \
-  'Docs/Generic_Component_Catalog|.adlaire-contract-renewal-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-sla-tracker' \
-  'Docs/Generic_Component_Catalog|.adlaire-procurement-pipeline' \
-  'Docs/Generic_Component_Catalog|.adlaire-compliance-attestation-row' \
-  'Docs/Generic_Component_Catalog|.adlaire-service-request-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-change-calendar-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-asset-inventory-row' \
-  'Docs/Generic_Component_Catalog|.adlaire-license-assignment-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-maintenance-window-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-postmortem-summary' \
-  'Docs/Generic_Component_Catalog|.adlaire-shipment-tracker' \
-  'Docs/Generic_Component_Catalog|.adlaire-warehouse-bin-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-inventory-movement-row' \
-  'Docs/Generic_Component_Catalog|.adlaire-carrier-handoff-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-delivery-route-board' \
-  'Docs/Generic_Component_Catalog|.adlaire-exception-queue' \
-  'Docs/Generic_Component_Catalog|.adlaire-production-order-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-work-cell-status' \
-  'Docs/Generic_Component_Catalog|.adlaire-quality-inspection-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-defect-report-row' \
-  'Docs/Generic_Component_Catalog|.adlaire-batch-trace-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-downtime-reason-list' \
-  'Docs/Generic_Component_Catalog|.adlaire-patient-summary-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-appointment-queue' \
-  'Docs/Generic_Component_Catalog|.adlaire-care-plan-checklist' \
-  'Docs/Generic_Component_Catalog|.adlaire-medication-schedule' \
-  'Docs/Generic_Component_Catalog|.adlaire-triage-status-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-consent-record-row' \
-  'Docs/Generic_Component_Catalog|.adlaire-course-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-lesson-progress' \
-  'Docs/Generic_Component_Catalog|.adlaire-assignment-queue' \
-  'Docs/Generic_Component_Catalog|.adlaire-grading-rubric' \
-  'Docs/Generic_Component_Catalog|.adlaire-learner-profile' \
-  'Docs/Generic_Component_Catalog|.adlaire-certification-tracker' \
-  'Docs/Generic_Component_Catalog|.adlaire-case-file-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-matter-timeline' \
-  'Docs/Generic_Component_Catalog|.adlaire-evidence-list' \
-  'Docs/Generic_Component_Catalog|.adlaire-filing-deadline-tracker' \
-  'Docs/Generic_Component_Catalog|.adlaire-review-privilege-badge' \
-  'Docs/Generic_Component_Catalog|.adlaire-counsel-task-list' \
-  'Docs/Generic_Component_Catalog|.adlaire-support-inbox' \
-  'Docs/Generic_Component_Catalog|.adlaire-ticket-priority-board' \
-  'Docs/Generic_Component_Catalog|.adlaire-sla-breach-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-agent-status-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-customer-sentiment-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-escalation-path' \
-  'Docs/Generic_Component_Catalog|.adlaire-campaign-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-audience-segment-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-content-calendar' \
-  'Docs/Generic_Component_Catalog|.adlaire-experiment-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-funnel-stage-board' \
-  'Docs/Generic_Component_Catalog|.adlaire-attribution-summary' \
-  'Docs/Generic_Component_Catalog|.adlaire-health-score-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-renewal-risk-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-onboarding-plan' \
-  'Docs/Generic_Component_Catalog|.adlaire-success-playbook' \
-  'Docs/Generic_Component_Catalog|.adlaire-qbr-summary' \
-  'Docs/Generic_Component_Catalog|.adlaire-adoption-metric-grid' \
-  'Docs/Generic_Component_Catalog|.adlaire-survey-result-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-feedback-inbox' \
-  'Docs/Generic_Component_Catalog|.adlaire-insight-cluster' \
-  'Docs/Generic_Component_Catalog|.adlaire-user-interview-note' \
-  'Docs/Generic_Component_Catalog|.adlaire-feature-request-board' \
-  'Docs/Generic_Component_Catalog|.adlaire-nps-trend' \
-  'Docs/Generic_Component_Catalog|.adlaire-report-builder' \
-  'Docs/Generic_Component_Catalog|.adlaire-dashboard-tile' \
-  'Docs/Generic_Component_Catalog|.adlaire-report-parameter-bar' \
-  'Docs/Generic_Component_Catalog|.adlaire-pivot-table' \
-  'Docs/Generic_Component_Catalog|.adlaire-export-job-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-scheduled-report-list' \
-  'Docs/Generic_Component_Catalog|.adlaire-message-composer' \
-  'Docs/Generic_Component_Catalog|.adlaire-channel-list' \
-  'Docs/Generic_Component_Catalog|.adlaire-conversation-preview' \
-  'Docs/Generic_Component_Catalog|.adlaire-message-delivery-state' \
-  'Docs/Generic_Component_Catalog|.adlaire-mention-picker' \
-  'Docs/Generic_Component_Catalog|.adlaire-unread-marker' \
-  'Docs/Generic_Component_Catalog|.adlaire-notification-center' \
-  'Docs/Generic_Component_Catalog|.adlaire-notification-rule-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-delivery-channel-row' \
-  'Docs/Generic_Component_Catalog|.adlaire-notification-template-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-quiet-hours-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-digest-schedule' \
-  'Docs/Generic_Component_Catalog|.adlaire-broadcast-banner' \
-  'Docs/Generic_Component_Catalog|.adlaire-announcement-composer' \
-  'Docs/Generic_Component_Catalog|.adlaire-audience-targeting-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-publish-queue' \
-  'Docs/Generic_Component_Catalog|.adlaire-delivery-report-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-acknowledgement-tracker' \
-  'Docs/Generic_Component_Catalog|.adlaire-inbox-triage-board' \
-  'Docs/Generic_Component_Catalog|.adlaire-inbox-assignment-row' \
-  'Docs/Generic_Component_Catalog|.adlaire-response-timer-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-canned-reply-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-follow-up-reminder' \
-  'Docs/Generic_Component_Catalog|.adlaire-resolution-summary' \
-  'Docs/Generic_Component_Catalog|.adlaire-subscription-plan-row' \
-  'Docs/Generic_Component_Catalog|.adlaire-topic-preference-list' \
-  'Docs/Generic_Component_Catalog|.adlaire-opt-in-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-consent-channel-matrix' \
-  'Docs/Generic_Component_Catalog|.adlaire-unsubscribe-reason-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-preference-audit-row' \
-  'Docs/Generic_Component_Catalog|.adlaire-editorial-calendar' \
-  'Docs/Generic_Component_Catalog|.adlaire-content-brief-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-draft-status-board' \
-  'Docs/Generic_Component_Catalog|.adlaire-editor-assignment-row' \
-  'Docs/Generic_Component_Catalog|.adlaire-review-gate-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-publish-readiness-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-media-library-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-asset-rights-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-usage-license-badge' \
-  'Docs/Generic_Component_Catalog|.adlaire-rendition-list' \
-  'Docs/Generic_Component_Catalog|.adlaire-asset-approval-queue' \
-  'Docs/Generic_Component_Catalog|.adlaire-metadata-completeness-meter' \
-  'Docs/Generic_Component_Catalog|.adlaire-locale-switcher-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-translation-queue' \
-  'Docs/Generic_Component_Catalog|.adlaire-translation-memory-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-locale-coverage-matrix' \
-  'Docs/Generic_Component_Catalog|.adlaire-missing-string-list' \
-  'Docs/Generic_Component_Catalog|.adlaire-glossary-term-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-seo-checklist' \
-  'Docs/Generic_Component_Catalog|.adlaire-search-preview-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-metadata-editor-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-keyword-cluster' \
-  'Docs/Generic_Component_Catalog|.adlaire-canonical-url-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-crawl-status-row' \
-  'Docs/Generic_Component_Catalog|.adlaire-moderation-queue' \
-  'Docs/Generic_Component_Catalog|.adlaire-flagged-content-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-moderation-decision-row' \
-  'Docs/Generic_Component_Catalog|.adlaire-report-reason-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-user-trust-score' \
-  'Docs/Generic_Component_Catalog|.adlaire-appeal-status-tracker' \
-  'Docs/Generic_Component_Catalog|.adlaire-device-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-device-registry-table' \
-  'Docs/Generic_Component_Catalog|.adlaire-enrollment-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-device-health-tile' \
-  'Docs/Generic_Component_Catalog|.adlaire-firmware-version-badge' \
-  'Docs/Generic_Component_Catalog|.adlaire-remote-command-queue' \
-  'Docs/Generic_Component_Catalog|.adlaire-edge-node-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-sync-status-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-offline-queue' \
-  'Docs/Generic_Component_Catalog|.adlaire-bandwidth-usage-meter' \
-  'Docs/Generic_Component_Catalog|.adlaire-deployment-ring-selector' \
-  'Docs/Generic_Component_Catalog|.adlaire-rollback-checkpoint-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-telemetry-stream' \
-  'Docs/Generic_Component_Catalog|.adlaire-sensor-reading-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-threshold-rule-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-alert-event-list' \
-  'Docs/Generic_Component_Catalog|.adlaire-calibration-record-row' \
-  'Docs/Generic_Component_Catalog|.adlaire-signal-quality-indicator' \
-  'Docs/Generic_Component_Catalog|.adlaire-kiosk-status-board' \
-  'Docs/Generic_Component_Catalog|.adlaire-terminal-session-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-cash-drawer-status' \
-  'Docs/Generic_Component_Catalog|.adlaire-receipt-printer-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-checkout-lane-row' \
-  'Docs/Generic_Component_Catalog|.adlaire-store-device-map' \
-  'Docs/Generic_Component_Catalog|.adlaire-mobile-device-assignment' \
-  'Docs/Generic_Component_Catalog|.adlaire-app-version-compliance' \
-  'Docs/Generic_Component_Catalog|.adlaire-battery-status-row' \
-  'Docs/Generic_Component_Catalog|.adlaire-location-ping-timeline' \
-  'Docs/Generic_Component_Catalog|.adlaire-lost-mode-banner' \
-  'Docs/Generic_Component_Catalog|.adlaire-device-handoff-checklist' \
-  'Docs/Generic_Component_Catalog|.adlaire-itinerary-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-traveler-profile-row' \
-  'Docs/Generic_Component_Catalog|.adlaire-fare-option-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-booking-summary-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-trip-status-timeline' \
-  'Docs/Generic_Component_Catalog|.adlaire-disruption-alert-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-room-inventory-board' \
-  'Docs/Generic_Component_Catalog|.adlaire-reservation-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-guest-folio-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-housekeeping-task-row' \
-  'Docs/Generic_Component_Catalog|.adlaire-amenity-request-queue' \
-  'Docs/Generic_Component_Catalog|.adlaire-check-in-readiness-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-event-schedule-board' \
-  'Docs/Generic_Component_Catalog|.adlaire-session-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-speaker-profile-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-attendee-check-in-row' \
-  'Docs/Generic_Component_Catalog|.adlaire-badge-print-queue' \
-  'Docs/Generic_Component_Catalog|.adlaire-capacity-warning-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-venue-map-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-seating-section-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-seat-hold-row' \
-  'Docs/Generic_Component_Catalog|.adlaire-access-pass-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-gate-status-board' \
-  'Docs/Generic_Component_Catalog|.adlaire-crowd-flow-meter' \
-  'Docs/Generic_Component_Catalog|.adlaire-incident-guest-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-compensation-option-list' \
-  'Docs/Generic_Component_Catalog|.adlaire-recovery-task-board' \
-  'Docs/Generic_Component_Catalog|.adlaire-refund-status-row' \
-  'Docs/Generic_Component_Catalog|.adlaire-service-note-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-satisfaction-follow-up-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-service-application-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-eligibility-checklist' \
-  'Docs/Generic_Component_Catalog|.adlaire-appointment-slot-row' \
-  'Docs/Generic_Component_Catalog|.adlaire-case-status-timeline' \
-  'Docs/Generic_Component_Catalog|.adlaire-public-notice-banner' \
-  'Docs/Generic_Component_Catalog|.adlaire-service-counter-queue' \
-  'Docs/Generic_Component_Catalog|.adlaire-permit-application-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-license-status-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-document-requirement-list' \
-  'Docs/Generic_Component_Catalog|.adlaire-inspection-schedule-row' \
-  'Docs/Generic_Component_Catalog|.adlaire-compliance-finding-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-renewal-reminder-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-grant-program-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-aid-eligibility-summary' \
-  'Docs/Generic_Component_Catalog|.adlaire-application-review-board' \
-  'Docs/Generic_Component_Catalog|.adlaire-funding-allocation-row' \
-  'Docs/Generic_Component_Catalog|.adlaire-disbursement-status-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-beneficiary-profile-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-donation-campaign-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-volunteer-shift-board' \
-  'Docs/Generic_Component_Catalog|.adlaire-impact-metric-tile' \
-  'Docs/Generic_Component_Catalog|.adlaire-pledge-tracker-row' \
-  'Docs/Generic_Component_Catalog|.adlaire-outreach-list' \
-  'Docs/Generic_Component_Catalog|.adlaire-donor-acknowledgement-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-incident-command-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-resource-request-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-shelter-status-board' \
-  'Docs/Generic_Component_Catalog|.adlaire-alert-broadcast-row' \
-  'Docs/Generic_Component_Catalog|.adlaire-response-team-roster' \
-  'Docs/Generic_Component_Catalog|.adlaire-recovery-milestone-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-energy-usage-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-demand-response-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-load-forecast-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-grid-event-timeline' \
-  'Docs/Generic_Component_Catalog|.adlaire-generation-mix-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-energy-contract-summary' \
-  'Docs/Generic_Component_Catalog|.adlaire-utility-account-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-meter-reading-row' \
-  'Docs/Generic_Component_Catalog|.adlaire-outage-report-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-service-appointment-board' \
-  'Docs/Generic_Component_Catalog|.adlaire-consumption-alert-banner' \
-  'Docs/Generic_Component_Catalog|.adlaire-payment-assistance-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-water-quality-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-leak-alert-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-maintenance-route-row' \
-  'Docs/Generic_Component_Catalog|.adlaire-waste-pickup-schedule' \
-  'Docs/Generic_Component_Catalog|.adlaire-treatment-plant-status' \
-  'Docs/Generic_Component_Catalog|.adlaire-compliance-sample-log' \
-  'Docs/Generic_Component_Catalog|.adlaire-carbon-footprint-tile' \
-  'Docs/Generic_Component_Catalog|.adlaire-emissions-ledger-row' \
-  'Docs/Generic_Component_Catalog|.adlaire-offset-portfolio-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-sustainability-target-tracker' \
-  'Docs/Generic_Component_Catalog|.adlaire-disclosure-checklist' \
-  'Docs/Generic_Component_Catalog|.adlaire-audit-evidence-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-monitoring-station-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-sensor-threshold-board' \
-  'Docs/Generic_Component_Catalog|.adlaire-field-inspection-checklist' \
-  'Docs/Generic_Component_Catalog|.adlaire-sample-collection-row' \
-  'Docs/Generic_Component_Catalog|.adlaire-incident-map-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-remediation-task-list' \
-  'Docs/Generic_Component_Catalog|.adlaire-section-header' \
-  'Docs/Generic_Component_Catalog|.adlaire-section-action-bar' \
-  'Docs/Generic_Component_Catalog|.adlaire-content-group' \
-  'Docs/Generic_Component_Catalog|.adlaire-summary-rail' \
-  'Docs/Generic_Component_Catalog|.adlaire-detail-header' \
-  'Docs/Generic_Component_Catalog|.adlaire-inline-toolbar' \
-  'Docs/Generic_Component_Catalog|.adlaire-status-badge-group' \
-  'Docs/Generic_Component_Catalog|.adlaire-severity-marker' \
-  'Docs/Generic_Component_Catalog|.adlaire-validation-summary-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-stale-data-banner' \
-  'Docs/Generic_Component_Catalog|.adlaire-sync-indicator-row' \
-  'Docs/Generic_Component_Catalog|.adlaire-retry-action-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-selection-counter-bar' \
-  'Docs/Generic_Component_Catalog|.adlaire-bulk-action-tray' \
-  'Docs/Generic_Component_Catalog|.adlaire-selectable-list-row' \
-  'Docs/Generic_Component_Catalog|.adlaire-compare-selection-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-range-selection-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-batch-progress-list' \
-  'Docs/Generic_Component_Catalog|.adlaire-source-citation-row' \
-  'Docs/Generic_Component_Catalog|.adlaire-confidence-score-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-freshness-badge' \
-  'Docs/Generic_Component_Catalog|.adlaire-audit-trail-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-provenance-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-verification-checklist' \
-  'Docs/Generic_Component_Catalog|.adlaire-density-switcher' \
-  'Docs/Generic_Component_Catalog|.adlaire-responsive-stack-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-mobile-overflow-bar' \
-  'Docs/Generic_Component_Catalog|.adlaire-sticky-action-footer' \
-  'Docs/Generic_Component_Catalog|.adlaire-viewport-notice' \
-  'Docs/Generic_Component_Catalog|.adlaire-print-layout-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-query-bar' \
-  'Docs/Generic_Component_Catalog|.adlaire-saved-filter-bar' \
-  'Docs/Generic_Component_Catalog|.adlaire-active-filter-chips' \
-  'Docs/Generic_Component_Catalog|.adlaire-facet-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-sort-control' \
-  'Docs/Generic_Component_Catalog|.adlaire-column-visibility-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-column-pin-rail' \
-  'Docs/Generic_Component_Catalog|.adlaire-row-action-menu' \
-  'Docs/Generic_Component_Catalog|.adlaire-record-list' \
-  'Docs/Generic_Component_Catalog|.adlaire-record-row' \
-  'Docs/Generic_Component_Catalog|.adlaire-record-detail-preview' \
-  'Docs/Generic_Component_Catalog|.adlaire-record-expansion-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-inline-edit-field' \
-  'Docs/Generic_Component_Catalog|.adlaire-edit-conflict-banner' \
-  'Docs/Generic_Component_Catalog|.adlaire-change-summary-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-undo-action-banner' \
-  'Docs/Generic_Component_Catalog|.adlaire-import-job-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-export-job-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-sync-queue-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-data-quality-score' \
-  'Docs/Generic_Component_Catalog|.adlaire-duplicate-warning-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-merge-suggestion-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-bulk-confirmation-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-bulk-result-summary' \
-  'Docs/Generic_Component_Catalog|.adlaire-selection-scope-notice' \
-  'Docs/Generic_Component_Catalog|.adlaire-table-footer-summary' \
-  'Docs/Generic_Component_Catalog|.adlaire-pagination-status' \
-  'Docs/Generic_Component_Catalog|.adlaire-view-preset-switcher' \
-  'Docs/Generic_Component_Catalog|.adlaire-saved-view-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-record-audit-summary' \
-  'Docs/Generic_Component_Catalog|.adlaire-agent-run-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-agent-task-list' \
-  'Docs/Generic_Component_Catalog|.adlaire-automation-trigger-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-run-status-rail' \
-  'Docs/Generic_Component_Catalog|.adlaire-tool-call-row' \
-  'Docs/Generic_Component_Catalog|.adlaire-tool-permission-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-approval-gate-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-human-review-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-execution-timeline' \
-  'Docs/Generic_Component_Catalog|.adlaire-checkpoint-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-retry-checkpoint-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-handoff-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-context-attachment-tray' \
-  'Docs/Generic_Component_Catalog|.adlaire-context-source-list' \
-  'Docs/Generic_Component_Catalog|.adlaire-memory-note-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-instruction-stack' \
-  'Docs/Generic_Component_Catalog|.adlaire-prompt-composer-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-model-setting-row' \
-  'Docs/Generic_Component_Catalog|.adlaire-reasoning-meter' \
-  'Docs/Generic_Component_Catalog|.adlaire-token-budget-meter' \
-  'Docs/Generic_Component_Catalog|.adlaire-artifact-preview-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-artifact-diff-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-output-validation-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-guardrail-result-row' \
-  'Docs/Generic_Component_Catalog|.adlaire-failure-diagnosis-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-recovery-action-list' \
-  'Docs/Generic_Component_Catalog|.adlaire-schedule-run-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-recurring-automation-row' \
-  'Docs/Generic_Component_Catalog|.adlaire-notification-policy-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-run-summary-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-api-explorer-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-endpoint-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-request-builder' \
-  'Docs/Generic_Component_Catalog|.adlaire-response-preview' \
-  'Docs/Generic_Component_Catalog|.adlaire-schema-reference-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-sdk-selector' \
-  'Docs/Generic_Component_Catalog|.adlaire-code-sample-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-webhook-endpoint-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-webhook-event-row' \
-  'Docs/Generic_Component_Catalog|.adlaire-webhook-delivery-log' \
-  'Docs/Generic_Component_Catalog|.adlaire-integration-setup-checklist' \
-  'Docs/Generic_Component_Catalog|.adlaire-oauth-consent-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-api-key-rotation-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-secret-rotation-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-rate-limit-meter' \
-  'Docs/Generic_Component_Catalog|.adlaire-quota-usage-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-sandbox-environment-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-production-readiness-checklist' \
-  'Docs/Generic_Component_Catalog|.adlaire-integration-health-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-dependency-status-row' \
-  'Docs/Generic_Component_Catalog|.adlaire-connection-test-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-payload-inspector' \
-  'Docs/Generic_Component_Catalog|.adlaire-event-replay-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-version-compatibility-badge' \
-  'Docs/Generic_Component_Catalog|.adlaire-breaking-change-notice' \
-  'Docs/Generic_Component_Catalog|.adlaire-deprecation-timeline' \
-  'Docs/Generic_Component_Catalog|.adlaire-migration-step-list' \
-  'Docs/Generic_Component_Catalog|.adlaire-developer-note-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-changelog-entry-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-support-escalation-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-theme-workspace-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-brand-kit-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-palette-editor' \
-  'Docs/Generic_Component_Catalog|.adlaire-color-ramp-row' \
-  'Docs/Generic_Component_Catalog|.adlaire-semantic-color-mapping' \
-  'Docs/Generic_Component_Catalog|.adlaire-contrast-check-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-typography-scale-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-font-pairing-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-spacing-scale-preview' \
-  'Docs/Generic_Component_Catalog|.adlaire-radius-scale-preview' \
-  'Docs/Generic_Component_Catalog|.adlaire-shadow-elevation-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-motion-preset-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-density-preset-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-theme-preview-frame' \
-  'Docs/Generic_Component_Catalog|.adlaire-surface-preview-grid' \
-  'Docs/Generic_Component_Catalog|.adlaire-dark-mode-switcher' \
-  'Docs/Generic_Component_Catalog|.adlaire-high-contrast-preview' \
-  'Docs/Generic_Component_Catalog|.adlaire-brand-asset-usage-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-logo-placement-guide' \
-  'Docs/Generic_Component_Catalog|.adlaire-icon-style-selector' \
-  'Docs/Generic_Component_Catalog|.adlaire-tone-of-voice-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-copy-pattern-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-accessibility-score-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-contrast-issue-row' \
-  'Docs/Generic_Component_Catalog|.adlaire-token-override-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-token-diff-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-theme-export-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-theme-import-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-brand-compliance-checklist' \
-  'Docs/Generic_Component_Catalog|.adlaire-theme-publish-summary' \
-  'Docs/Generic_Component_Catalog|.adlaire-product-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-plan-selector' \
-  'Docs/Generic_Component_Catalog|.adlaire-billing-summary' \
-  'Docs/Generic_Component_Catalog|.adlaire-invoice-list' \
-  'Docs/Generic_Component_Catalog|.adlaire-account-profile' \
-  'Docs/Generic_Component_Catalog|.adlaire-member-list' \
-  'Docs/Generic_Component_Catalog|.adlaire-role-matrix' \
-  'Docs/Generic_Component_Catalog|.adlaire-support-ticket' \
-  'Docs/Generic_Component_Catalog|.adlaire-support-conversation' \
-  'Docs/Generic_Component_Catalog|.adlaire-analytics-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-report-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-workflow-builder' \
-  'Docs/Generic_Component_Catalog|.adlaire-integration-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-api-key-list' \
-  'Docs/Generic_Component_Catalog|.adlaire-trust-center' \
-  'Docs/Generic_Component_Catalog|.adlaire-compliance-evidence' \
-  'Docs/Generic_Component_Catalog|.adlaire-commerce-cart' \
-  'Docs/Generic_Component_Catalog|.adlaire-checkout-summary' \
-  'Docs/Generic_Component_Catalog|.adlaire-order-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-order-timeline' \
-  'Docs/Generic_Component_Catalog|.adlaire-product-grid' \
-  'Docs/Generic_Component_Catalog|.adlaire-product-tile' \
-  'Docs/Generic_Component_Catalog|.adlaire-sku-list' \
-  'Docs/Generic_Component_Catalog|.adlaire-inventory-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-price-rule-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-coupon-list' \
-  'Docs/Generic_Component_Catalog|.adlaire-marketplace-listing' \
-  'Docs/Generic_Component_Catalog|.adlaire-seller-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-review-summary' \
-  'Docs/Generic_Component_Catalog|.adlaire-shipping-tracker' \
-  'Docs/Generic_Component_Catalog|.adlaire-return-request' \
-  'Docs/Generic_Component_Catalog|.adlaire-dispute-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-dataset-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-schema-table' \
-  'Docs/Generic_Component_Catalog|.adlaire-query-console' \
-  'Docs/Generic_Component_Catalog|.adlaire-pipeline-board' \
-  'Docs/Generic_Component_Catalog|.adlaire-job-run-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-run-queue' \
-  'Docs/Generic_Component_Catalog|.adlaire-worker-pool' \
-  'Docs/Generic_Component_Catalog|.adlaire-model-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-prompt-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-eval-summary' \
-  'Docs/Generic_Component_Catalog|.adlaire-score-breakdown' \
-  'Docs/Generic_Component_Catalog|.adlaire-vector-index' \
-  'Docs/Generic_Component_Catalog|.adlaire-guardrail-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-drift-monitor' \
-  'Docs/Generic_Component_Catalog|.adlaire-anomaly-list' \
-  'Docs/Generic_Component_Catalog|.adlaire-data-access-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-collaborator-list' \
-  'Docs/Generic_Component_Catalog|.adlaire-presence-stack' \
-  'Docs/Generic_Component_Catalog|.adlaire-review-request-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-review-decision' \
-  'Docs/Generic_Component_Catalog|.adlaire-change-request-list' \
-  'Docs/Generic_Component_Catalog|.adlaire-comment-thread' \
-  'Docs/Generic_Component_Catalog|.adlaire-annotation-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-suggestion-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-version-history' \
-  'Docs/Generic_Component_Catalog|.adlaire-diff-summary' \
-  'Docs/Generic_Component_Catalog|.adlaire-task-board' \
-  'Docs/Generic_Component_Catalog|.adlaire-checklist-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-notification-digest' \
-  'Docs/Generic_Component_Catalog|.adlaire-escalation-banner' \
-  'Docs/Generic_Component_Catalog|.adlaire-meeting-notes' \
-  'Docs/Generic_Component_Catalog|.adlaire-signoff-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-workflow-runner' \
-  'Docs/Generic_Component_Catalog|.adlaire-automation-rule-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-trigger-list' \
-  'Docs/Generic_Component_Catalog|.adlaire-condition-builder' \
-  'Docs/Generic_Component_Catalog|.adlaire-action-chain' \
-  'Docs/Generic_Component_Catalog|.adlaire-schedule-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-policy-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-compliance-checklist' \
-  'Docs/Generic_Component_Catalog|.adlaire-evidence-locker' \
-  'Docs/Generic_Component_Catalog|.adlaire-approval-route' \
-  'Docs/Generic_Component_Catalog|.adlaire-access-review-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-risk-banner' \
-  'Docs/Generic_Component_Catalog|.adlaire-audit-event-stream' \
-  'Docs/Generic_Component_Catalog|.adlaire-retention-policy-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-incident-summary' \
-  'Docs/Generic_Component_Catalog|.adlaire-control-status-grid' \
-  'Docs/Generic_Component_Catalog|.adlaire-health-overview' \
-  'Docs/Generic_Component_Catalog|.adlaire-service-status-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-uptime-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-log-stream' \
-  'Docs/Generic_Component_Catalog|.adlaire-log-event-row' \
-  'Docs/Generic_Component_Catalog|.adlaire-trace-timeline' \
-  'Docs/Generic_Component_Catalog|.adlaire-span-detail' \
-  'Docs/Generic_Component_Catalog|.adlaire-metric-threshold-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-alert-rule-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-alert-incident-list' \
-  'Docs/Generic_Component_Catalog|.adlaire-error-rate-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-latency-distribution' \
-  'Docs/Generic_Component_Catalog|.adlaire-dependency-map' \
-  'Docs/Generic_Component_Catalog|.adlaire-slo-summary' \
-  'Docs/Generic_Component_Catalog|.adlaire-diagnostic-run-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-remediation-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-onboarding-flow' \
-  'Docs/Generic_Component_Catalog|.adlaire-onboarding-step-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-tour-callout' \
-  'Docs/Generic_Component_Catalog|.adlaire-guided-task-list' \
-  'Docs/Generic_Component_Catalog|.adlaire-help-center-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-help-article-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-search-result-list' \
-  'Docs/Generic_Component_Catalog|.adlaire-search-result-item' \
-  'Docs/Generic_Component_Catalog|.adlaire-recent-item-list' \
-  'Docs/Generic_Component_Catalog|.adlaire-recommendation-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-personalization-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-preference-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-notification-preference-list' \
-  'Docs/Generic_Component_Catalog|.adlaire-language-selector-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-keyboard-shortcut-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-release-highlight' \
-  'Docs/Generic_Component_Catalog|.adlaire-dialog' \
-  'Docs/Generic_Component_Catalog|.adlaire-drawer' \
-  'Docs/Generic_Component_Catalog|.adlaire-bottom-sheet' \
-  'Docs/Generic_Component_Catalog|.adlaire-popover' \
-  'Docs/Generic_Component_Catalog|.adlaire-tooltip' \
-  'Docs/Generic_Component_Catalog|.adlaire-toast' \
-  'Docs/Generic_Component_Catalog|.adlaire-toast-queue' \
-  'Docs/Generic_Component_Catalog|.adlaire-toast-viewport' \
-  'Docs/Generic_Component_Catalog|.adlaire-backdrop' \
-  'Docs/Generic_Component_Catalog|.adlaire-focus-sentry' \
-  'Docs/Generic_Component_Catalog|.adlaire-touch-target' \
-  'Docs/Generic_Component_Catalog|.adlaire-feedback-stack' \
-  'Docs/Generic_Component_Catalog|.adlaire-progress' \
-  'Docs/Generic_Component_Catalog|.adlaire-skeleton' \
-  'Docs/Generic_Component_Catalog|.adlaire-data-table-state' \
-  'Docs/Generic_Component_Catalog|.adlaire-bulk-feedback' \
-  'Docs/Generic_Component_Catalog|.adlaire-stepper' \
-  'Docs/Generic_Component_Catalog|.adlaire-filter-builder' \
-  'Docs/Generic_Component_Catalog|.adlaire-git-repo-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-git-pr-detail' \
-  'Docs/Generic_Component_Catalog|.adlaire-git-diff-viewer' \
-  'Docs/Generic_Component_Catalog|.adlaire-git-review-state' \
-  'Docs/Generic_Component_Catalog|.adlaire-git-ci-status' \
-  'Docs/Generic_Component_Catalog|.adlaire-git-merge-state' \
-  'Docs/Generic_Component_Catalog|.adlaire-git-diff-hunk' \
-  'Docs/Generic_Component_Catalog|.adlaire-github-product-grid' \
-  'Docs/Generic_Component_Catalog|.adlaire-github-product-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-github-action-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-github-copilot-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-github-security-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-github-dependabot-alert' \
-  'Docs/Generic_Component_Catalog|.adlaire-github-codespace-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-github-package-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-github-pages-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-github-project-board-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-github-discussion-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-github-release-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-github-marketplace-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-github-integration-list' \
-  'Docs/Generic_Component_Catalog|.adlaire-github-webhook-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-github-api-key-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-github-pr-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-github-checks-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-github-merge-readiness' \
-  'Docs/Generic_Component_Catalog|.adlaire-github-branch-badge' \
-  'Docs/Generic_Component_Catalog|.adlaire-github-commit-timeline' \
-  'Docs/Generic_Component_Catalog|.adlaire-github-commit-item' \
-  'Docs/Generic_Component_Catalog|.adlaire-cloud-service-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-cloud-region-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-cloud-environment-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-cloud-resource-grid' \
-  'Docs/Generic_Component_Catalog|.adlaire-cloud-topology-map' \
-  'Docs/Generic_Component_Catalog|.adlaire-cloud-deployment-target' \
-  'Docs/Generic_Component_Catalog|.adlaire-cloud-runtime-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-cloud-database-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-cloud-storage-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-cloud-queue-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-cloud-worker-card' \
-  'Docs/Generic_Component_Catalog|.adlaire-cloud-domain-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-cloud-certificate-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-cloud-secret-vault' \
-  'Docs/Generic_Component_Catalog|.adlaire-cloud-quota-panel' \
-  'Docs/Generic_Component_Catalog|.adlaire-cloud-cost-summary' \
-  'Docs/Admin_UI_Catalog|.adlaire-admin-dashboard' \
-  'Docs/Admin_UI_Catalog|.adlaire-admin-settings' \
-  'Docs/Admin_UI_Catalog|.adlaire-admin-data-list' \
-  'Docs/Admin_UI_Catalog|.adlaire-admin-bulk-action' \
-  'Docs/Admin_UI_Catalog|.adlaire-admin-danger-zone' \
-  'Docs/Admin_UI_Catalog|.adlaire-admin-kpi-card' \
-  'Docs/Admin_UI_Catalog|.adlaire-admin-resource-header' \
-  'Docs/Admin_UI_Catalog|.adlaire-admin-data-toolbar' \
-  'Docs/Admin_UI_Catalog|.adlaire-admin-approval-panel' \
-  'Docs/Admin_UI_Catalog|.adlaire-admin-health-check' \
-  'Docs/Admin_UI_Catalog|.adlaire-admin-incident-panel' \
-  'Docs/Admin_UI_Catalog|.adlaire-admin-maintenance-window' \
-  'Docs/Admin_UI_Catalog|.adlaire-admin-release-panel' \
-  'Docs/Admin_UI_Catalog|.adlaire-admin-security-overview' \
-  'Docs/Admin_UI_Catalog|.adlaire-admin-secret-panel' \
-  'Docs/Admin_UI_Catalog|.adlaire-admin-risk-signal' \
-  'Docs/Admin_UI_Catalog|.adlaire-admin-state-badge' \
-  'Docs/Admin_UI_Catalog|.adlaire-admin-empty-state' \
-  'Docs/Admin_UI_Catalog|.adlaire-admin-mobile-stack' \
-  'Docs/Admin_UI_Catalog|.adlaire-admin-mobile-scroll' \
-  'Docs/Admin_UI_Catalog|.adlaire-admin-mobile-actions' \
-  'Docs/Admin_UI_Catalog|.adlaire-admin-mobile-collapse' \
-  'Docs/Admin_UI_Catalog|.adlaire-admin-action-bar' \
-  'Docs/Admin_UI_Catalog|.adlaire-admin-layout' \
-  'Docs/Admin_UI_Catalog|.adlaire-bulk-feedback' \
-  'Docs/Admin_UI_Catalog|.adlaire-progress' \
-  'Docs/Admin_UI_Catalog|.adlaire-data-table-state' \
-  'Docs/Admin_UI_Catalog|.adlaire-skeleton' \
-  'Docs/WYSIWYG_Editor_UI_Catalog|.adlaire-wysiwyg' \
-  'Docs/WYSIWYG_Editor_UI_Catalog|.adlaire-wysiwyg-header' \
-  'Docs/WYSIWYG_Editor_UI_Catalog|.adlaire-wysiwyg-toolbar' \
-  'Docs/WYSIWYG_Editor_UI_Catalog|.adlaire-wysiwyg-canvas' \
-  'Docs/WYSIWYG_Editor_UI_Catalog|.adlaire-wysiwyg-block' \
-  'Docs/WYSIWYG_Editor_UI_Catalog|.adlaire-wysiwyg-block-selected' \
-  'Docs/WYSIWYG_Editor_UI_Catalog|.adlaire-wysiwyg-inline-toolbar' \
-  'Docs/WYSIWYG_Editor_UI_Catalog|.adlaire-wysiwyg-insert' \
-  'Docs/WYSIWYG_Editor_UI_Catalog|.adlaire-wysiwyg-transform' \
-  'Docs/WYSIWYG_Editor_UI_Catalog|.adlaire-wysiwyg-mobile-toolbar' \
-  'Docs/WYSIWYG_Editor_UI_Catalog|.adlaire-wysiwyg-mobile-sheet' \
-  'Docs/WYSIWYG_Editor_UI_Catalog|.adlaire-wysiwyg-command-item' \
-  'Docs/WYSIWYG_Editor_UI_Catalog|.adlaire-wysiwyg-alert' \
-  'Docs/WYSIWYG_Editor_UI_Catalog|.adlaire-wysiwyg-readonly' \
-  'Docs/WYSIWYG_Editor_UI_Catalog|.adlaire-wysiwyg-disabled' \
-  'Docs/WYSIWYG_Editor_UI_Catalog|.adlaire-wysiwyg-warning' \
-  'Docs/WYSIWYG_Editor_UI_Catalog|.adlaire-wysiwyg-comment' \
-  'Docs/WYSIWYG_Editor_UI_Catalog|.adlaire-wysiwyg-reorder' \
-  'Docs/WYSIWYG_Editor_UI_Catalog|.adlaire-wysiwyg-publish-check' \
-  'Docs/WYSIWYG_Editor_UI_Catalog|.adlaire-wysiwyg-a11y-panel' \
-  'Docs/WYSIWYG_Editor_UI_Catalog|.adlaire-wysiwyg-slash-menu' \
-  'Docs/WYSIWYG_Editor_UI_Catalog|.adlaire-wysiwyg-slash-item' \
-  'Docs/WYSIWYG_Editor_UI_Catalog|.adlaire-wysiwyg-suggestion' \
-  'Docs/WYSIWYG_Editor_UI_Catalog|.adlaire-wysiwyg-suggestion-card' \
-  'Docs/WYSIWYG_Editor_UI_Catalog|.adlaire-wysiwyg-save-banner' \
-  'Docs/WYSIWYG_Editor_UI_Catalog|.adlaire-wysiwyg-lock-banner'; do
-  catalog_file=${catalog_class%%|*}
-  class=${catalog_class#*|}
-  require_class_in_doc "$catalog_file" "$class"
-  require_class_in_css "$class"
-done
-
+# Catalog ownership and selector identity are checked together below.
 for js_hook in \
   'data-adlaire-sidebar-toggle' \
   'data-adlaire-tree-toggle' \
@@ -1674,10 +796,16 @@ fi
 
 require_text "TypeScript/UI/components.ts" 'closestBoundTrigger(source, bindings, index + 1)' "Declarative UI interaction bindings"
 require_text "UI/components.js" 'closestBoundTrigger(source, bindings, index + 1)' "Declarative UI interaction bindings"
-components_direct_dispatch_count=$(grep -h -F 'source.closest(binding.selector)' "$ROOT/TypeScript/UI/components.ts" "$ROOT/UI/components.js" | wc -l | tr -d ' ')
-if [ "$components_direct_dispatch_count" != "2" ]; then
-  fail "Declarative UI interaction bindings" "Component binding selector matching must stay centralized in closestBoundTrigger."
-fi
+for path in TypeScript/UI/dom.ts UI/components.js UI/forms.js UI/content.js; do
+  if [ "$(grep -c -F 'source.closest(binding.selector)' "$ROOT/$path")" != "1" ]; then
+    fail "Declarative UI interaction bindings" "$path must contain exactly one shared binding lookup."
+  fi
+done
+for part in components forms content; do
+  if grep -F 'source.closest(binding.selector)' "$ROOT/TypeScript/UI/$part.ts" >/dev/null; then
+    fail "Declarative UI interaction bindings" "$part must use the shared closestBoundTrigger."
+  fi
+done
 
 if grep -n -F 'document.querySelector(input.getAttribute("data-adlaire-filter-root")' "$ROOT/UI/components.js" >/dev/null 2>&1; then
   fail "Safe UI DOM references" "UI/components.js must resolve filter roots through safeDocumentQuery."
@@ -2470,7 +1598,7 @@ for sample_class in \
   'adlaire-report-parameter-bar' \
   'data-adlaire-report-parameter-select' \
   'adlaire-pivot-table' \
-  'adlaire-export-job-card' \
+  'adlaire-token' \
   'adlaire-scheduled-report-list' \
   'adlaire-message-composer' \
   'adlaire-channel-list' \
@@ -3923,13 +3051,19 @@ end
 # manifest order of leaf modules. Keep filesystem and token checks here.
 defined_vars = {}
 token_locations = {}
-dependencies = Hash.new { |hash, scope| hash[scope] = {} }
-variable_reference = /\bvar\(\s*(--adlaire-[a-z0-9-]+)/
+# Strip comments and CSS strings together, preserving line numbers.
+def css_code(file)
+  File.read(file).gsub(%r{/\*.*?\*/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'}m) do |ignored|
+    " " + "\n" * ignored.count("\n")
+  end
+end
+variable_reference = /(?<![\w-])(?i:var)\(\s*(--[\w-]+)/
+declarations = []
 Dir.glob(File.join(root, "Tokens", "*.css")).each do |file|
   # The same token may be overridden inside a different media query.
   scope = []
-  css = File.read(file).gsub(%r{/\*.*?\*/}m) { |comment| "\n" * comment.count("\n") }
-  css.scan(/([^{};]+)\{|(\})|(--adlaire-[a-z0-9-]+)\s*:\s*([^;}]+)/) do |selector, close, name, value|
+  css = css_code(file)
+  css.scan(/([^{};]+)\{|(\})|(--adlaire-[\w-]+)\s*:\s*([^;}]+)/) do |selector, close, name, value|
     number = Regexp.last_match.pre_match.count("\n") + 1
     if selector
       scope << selector.strip
@@ -3944,7 +3078,7 @@ Dir.glob(File.join(root, "Tokens", "*.css")).each do |file|
       end
       token_locations[key] = location
       defined_vars[name] = file
-      dependencies[scope.dup][name] = value.scan(variable_reference).flatten
+      declarations << [scope.dup, name, value.scan(variable_reference).flatten]
     end
   end
 end
@@ -3958,16 +3092,49 @@ allowed_component_vars = {
   "--adlaire-pane-ratio" => true,
 }
 used_vars = Dir.glob(File.join(root, "{Tokens,UI,EditorUI,Samples/design}", "**", "*.css")).each_with_object({}) do |file, vars|
-  css = File.read(file).gsub(%r{/\*.*?\*/}m, "")
+  css = css_code(file)
   css.scan(variable_reference).flatten.each { |name| vars[name] = true }
 end
 missing = used_vars.keys.reject { |name| defined_vars[name] || allowed_component_vars[name] }.sort
 abort("[Token usage contract] undefined CSS variables: #{missing.join(", ")}") unless missing.empty?
 
-# A conditional :root can override a subset of the base declarations.
-base_tokens = dependencies.fetch([":root"])
-dependencies.each do |scope, overrides|
-  graph = base_tokens.merge(overrides)
+# Split the width axis at every inclusive boundary and inside each interval.
+# Motion is independent of width. Apply all matching rules in cascade order.
+widths = [0.0]
+rules = declarations.map do |scope, name, refs|
+  abort("[Token cycle] unsupported token selector #{scope}") unless scope.last == ":root"
+  conditions = scope[0...-1].flat_map do |media|
+    abort("[Token cycle] unsupported scope #{media}") unless media.start_with?("@media ")
+    media.delete_prefix("@media ").split(/\s+and\s+/i).map do |part|
+      case part.strip
+      when /\A\((min|max)-width:\s*(\d+(?:\.\d+)?)px\)\z/i
+        kind, boundary = $1.downcase, $2.to_f
+        widths << boundary
+        [kind, boundary]
+      when /\A\(prefers-reduced-motion:\s*(reduce|no-preference)\)\z/i
+        ["motion", $1.downcase]
+      else
+        abort("[Token cycle] unsupported condition #{part}")
+      end
+    end
+  end
+  [conditions, name, refs]
+end
+points = widths.uniq.sort
+samples = points + points.each_cons(2).map { |a,b| (a+b)/2 } + [points.last+1]
+samples.product(%w[reduce no-preference]).each do |width, motion|
+  graph = {}
+  rules.each do |conditions, name, refs|
+    matches = conditions.all? do |kind, value|
+      case kind
+      when "min" then width >= value
+      when "max" then width <= value
+      when "motion" then motion == value
+      end
+    end
+    graph[name] = refs if matches
+  end
+  scope = ["#{width}px", motion]
   checked = {}
   stack = []
   visit = lambda do |name|
@@ -4025,13 +3192,30 @@ count = manifest.fetch("assetInventory").fetch("iconCount").to_s
   abort("[Icon inventory] #{path} incorrect official SVG count") unless totals == [count]
 end
 sample = File.read(File.join(root, "Samples/design/index.html")).gsub(/<!--.*?-->/m, "")
+# Only class selector tokens in the owner's distributed CSS count.
+require "digest"
+def selector_classes(root, folder)
+  Dir.glob(File.join(root, folder, "*.css")).flat_map do |file|
+    css = File.read(file).gsub(%r{/\*.*?\*/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'}m, " ")
+    css.scan(/([^{}]+)\{/).flatten.flat_map do |selector|
+      next [] if selector.strip.start_with?("@")
+      selector.gsub(/\[[^\]]*\]/, " ").scan(/\.(adlaire-[\w-]+)(?![\w\\-]|[^\x00-\x7f])/).flatten
+    end
+  end.uniq
+end
+selectors = %w[UI EditorUI].map { |folder| [folder, selector_classes(root, folder)] }.to_h
 classes = sample.scan(/\sclass=["']([^"']+)["']/).flatten.flat_map(&:split).uniq
 %w[Generic_Component Admin_UI WYSIWYG_Editor_UI].each do |family|
   path = "Docs/#{family}_Catalog"
   catalog = docs.fetch(path)
   required = catalog.scan(/^- `\.(adlaire-[\w-]+)`$/).flatten
-  if required.empty? || required.uniq != required
-    abort("[Catalog coverage] #{path} empty or duplicate required classes")
+  folder = family == "WYSIWYG_Editor_UI" ? "EditorUI" : "UI"
+  duplicates = required.group_by(&:itself).select { |_, names| names.size > 1 }.keys
+  missing = required - selectors.fetch(folder)
+  expected = manifest.fetch("contractCoverage").fetch("catalogClassHashes").fetch(family)
+  if required.empty? || !duplicates.empty? || !missing.empty? ||
+      Digest::SHA256.hexdigest(required.join("\n")) != expected
+    abort("[Catalog coverage] #{path} inventory differs, duplicates=#{duplicates}, missing from #{folder} CSS=#{missing}")
   end
   coverage = catalog[/^## サンプルの掲載範囲\n(.*?)(?=^## |\z)/m, 1]
   abort("[Catalog coverage] #{path} missing sample coverage") unless coverage
@@ -4051,21 +3235,23 @@ terms.each do |term|
   end
 end
 
-# Only rendered, inline Markdown links qualify as navigation. Keep fenced
-# examples available to the separate reader-guide command checks below.
+# One visible source for link destinations, headings, tables and shell commands.
 require "uri"
 def markdown_body(text)
   fence = nil
-  text.lines.reject do |line|
+  text.lines.map do |line|
     if fence
       fence = nil if line.match?(/^ {0,3}#{Regexp.escape(fence)}#{Regexp.escape(fence[0])}*\s*$/)
-      true
+      "\n"
     elsif (marker = line[/^ {0,3}(\x60{3,}|~{3,})/, 1])
       fence = marker
+      "\n"
+    elsif line.match?(/^(?:    |\t)/)
+      "\n"
     else
-      line.match?(/^(?:    |\t)/)
+      line
     end
-  end.join.gsub(/<!--.*?(?:-->|\z)/m, "")
+  end.join
 end
 
 def document_anchors(text)
@@ -4081,34 +3267,149 @@ def document_anchors(text)
     end
     ids[id] = true
   end
+  text = without_code(text)
   text.scan(/<[a-z][^>]*\sid=["']([^"']+)["']/i).flatten.each { |id| ids[id] = true }
   text.scan(/<a\b[^>]*\sname=["']([^"']+)["']/i).flatten.each { |id| ids[id] = true }
   ids
 end
 
+def without_code(text)
+  text.gsub(/(\x60+)([^\n]*?)\1/, "")
+end
+
+def references(path, text)
+  destinations = {}
+  label = ->(value) { value.downcase.strip.gsub(/\s+/, " ") }
+  target = /(?:<([^>\n]+)>|([^\s<>()]+))(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^)\n]*\)))?/
+  body = text.gsub(/^ {0,3}\[([^\]\n]+)\]:[ \t]*#{target}[ \t]*$/) do
+    url = $2 || $3
+    name = label.call($1)
+    abort("[Documentation reference] #{path} duplicate #{name}") if destinations.key?(name)
+    destinations[name] = url
+    ""
+  end
+  found = []
+  body.each_line.with_index(1) do |line, number|
+    rest = line.gsub(/(?<!\\)(!?)\[([^\]\n]*)\]\([ \t]*#{target}[ \t]*\)/) do
+      found << [$1, $3 || $4, number]
+      ""
+    end
+    rest = rest.gsub(/(?<!\\)(!?)\[([^\]\n]+)\]\[([^\]\n]*)\]/) do
+      image, key = $1, label.call($3.empty? ? $2 : $3)
+      abort("[Documentation reference] #{path}:#{number} unknown #{key}") unless destinations.key?(key)
+      found << [image, destinations[key], number]
+      ""
+    end
+    if rest.match?(/(?<!\\)\[[^\]\n]*\](?:\(|\[)|^ {0,3}\[[^\]]+\]:/)
+      abort("[Documentation syntax] #{path}:#{number} unsupported link: #{line.strip}")
+    end
+    rest.scan(/(?<!\\)(!?)\[([^\]\n]+)\]/).each do |image, key|
+      dest = destinations[label.call(key)]
+      found << [image, dest, number] if dest
+    end
+  end
+  found
+end
+
+def without_comments(text)
+  text.gsub(/<!--.*?(?:-->|\z)/m) { |c| "\n" * c.count("\n") }
+end
+
 links = {}
-visible = docs.transform_values { |text| markdown_body(text) }
+rendered = docs.transform_values { |text| without_comments(text) }
+visible = rendered.transform_values { |text| markdown_body(text) }
+
+# Q12: check both published lists against the contract, independently of the run.
+viewports = manifest.fetch("contractCoverage").fetch("browserViewports")
+widths = viewports.fetch("widths")
+unless widths.is_a?(Array) && widths.size == 10 && widths.all? { |w| w.is_a?(Integer) && w.positive? } &&
+    widths.uniq == widths
+  abort("[Browser widths] expected ten distinct positive integers, got #{widths.inspect}")
+end
+guide = visible.fetch("Samples/README.md")[/^## ブラウザ回帰検査\n(.*?)(?=^## |\z)/m, 1]
+catalog = visible.fetch("Docs/Generic_Component_Catalog")[/^### 進捗と入力の表示\n(.*?)(?=^[#]{1,3} |\z)/m, 1]
+{"Samples/README.md" => guide, "Docs/Generic_Component_Catalog" => catalog}.each do |path, section|
+  lists = section.to_s.scan(/^画面幅 ([0-9・]+) px/).flatten
+  abort("[Browser widths] #{path} expected #{widths.join("・")}, got #{lists.inspect}") unless lists == [widths.join("・")]
+  abort("[Browser widths] #{path} missing standard and enlarged text") unless section.include?("標準文字とルート文字サイズ 200%")
+end
+abort("[Browser widths] Samples/README.md incorrect width count") unless guide.include?("全#{widths.size}幅")
+modes = {"reduced-motion" => viewports.fetch("reducedMotionWidth"), "forced-colors" => viewports.fetch("forcedColorsWidth")}
+unless modes.values.uniq.size == modes.size && (modes.values - widths).empty?
+  abort("[Browser widths] display conditions must refer to distinct scheduled widths: #{modes.inspect}")
+end
+settings = guide.scan(/(\d+) px だけで \x60(reduced-motion|forced-colors)=true\x60/)
+unless settings.sort == modes.map { |name, width| [width.to_s, name] }.sort &&
+    guide.include?("それ以外の幅では両方とも \x60false\x60")
+  abort("[Browser widths] Samples/README.md expected #{modes.inspect}, got #{settings.inspect}")
+end
+
+# D08: compare the published conditions with the contract, never with the
+# sample's measured output. Only count rows in the visible D08 section.
+procedure = manifest.fetch("visualBaseline").fetch("procedure")
+width, height = procedure.values_at("viewportWidth", "viewportHeight")
+abort("[D08] expected one scheduled reference viewport") unless
+  width.is_a?(Integer) && height.is_a?(Integer) && widths.count(width) == 1
+section = visible.fetch("Samples/README.md")[/^### 基準画像の比較と判定\n(.*?)(?=^[#]{1,3} |\z)/m, 1].to_s
+abort("[D08] expected one comparison procedure and manual review instructions") unless
+  section.scan(/^\| D08 \|/).size == 1 && section.include?("目視判定を保留") &&
+  section.include?("保存画像と契約の照合値を維持") && guide.include?("(#基準画像の比較と判定)") &&
+  %w[visual-file-ok visual-display comparison=manual].all? { |term| guide.include?(term) }
+def require_d08_row(section, label, *terms)
+  rows = section.scan(/^\| #{Regexp.escape(label)} \| ([^|\n]+) \|$/).flatten
+  abort("[D08] missing or duplicate row: #{label}") unless rows.size == 1
+  missing = terms.reject { |term| rows.first.include?(term) }
+  abort("[D08] #{label} missing #{missing.inspect}") unless missing.empty?
+end
+require_d08_row(section, "表示領域と実効幅", "表示領域は #{width} × #{height} CSS px", "実効幅は 0 より大きく表示領域の幅以下", "スクロールバー")
+require_d08_row(section, "倍率", "デバイス倍率", "visualViewport.scale", "いずれも 1。")
+require_d08_row(section, "初期位置と読み込み", "`scrollY` が 0）", "モーダルは 0 件", "指定フォントの一覧",
+  "フォントと初期表示画像の読み込みが完了", "読み込み失敗は 0 件")
+require_d08_row(section, "静的なパネル", "data-sample-dialog", "data-sample-drawer", "各 1 件", "両方が表示", 'role="dialog"', 'aria-modal="false"')
+require_d08_row(section, "通知", ".sample-overlay-stack", "合計 3 件", "すべて表示", ".adlaire-feedback-stack",
+  "成功、警告の順で各 1 件", "その後の待機列（`.adlaire-toast-queue`）内に 1 件")
+require_d08_row(section, "上部の配置", "0 ＜ 冒頭の背景下端 ≦ 上部ナビの上端 ≦ 製品紹介の上端")
+panel = {"role" => "dialog", "ariaModal" => "false", "visible" => true}
+expected = {
+  "deviceScale" => 1, "zoom" => 1, "scrollY" => 0, "fonts" => "loaded",
+  "pendingImages" => 0, "brokenImages" => 0, "modals" => 0,
+  "dialog" => [panel.merge("component" => "adlaire-dialog")],
+  "drawer" => [panel.merge("component" => "adlaire-drawer")],
+  "feedbackInOrder" => true,
+  "notifications" => [
+    {"container" => "adlaire-feedback-stack", "variant" => "success", "visible" => true},
+    {"container" => "adlaire-feedback-stack", "variant" => "warning", "visible" => true},
+    {"container" => "adlaire-toast-queue", "variant" => "default", "visible" => true}
+  ]
+}
+state = procedure.fetch("initialState")
+abort("[D08] invalid initialState") unless state.is_a?(Hash)
+drift = (state.keys | expected.keys).reject do |field|
+  state.key?(field) && expected.key?(field) && state[field].eql?(expected[field])
+end
+abort("[D08] initialState differs from the published conditions: #{drift.inspect}") unless drift.empty?
+
 anchors = visible.transform_values { |text| document_anchors(text) }
 visible.each do |path, body|
-  text = body.gsub(/(\x60+)([^\n]*?)\1/, "")
+  text = without_code(body)
   marker = /(?:\bTODO\b|\bFIXME\b|未完了タスク|^\s*(?:[-*+]\s+)?(?:\[[ xX]\]\s*)?(?:未修正|保留)(?=\s|[：:]|$))/
-  if (line = text.lines.find { |item| item.match?(marker) })
+  task = /^\s*[-*+]\s+\[ \]\s+.*(?:修正する|実装する|改修する|対応する|を追加する|\b(?:fix|implement|refactor)\b)/i
+  if (line = text.lines.find { |item| item.match?(marker) || item.match?(task) })
     abort("[Documentation governance] #{path} unresolved task marker: #{line.strip}")
   end
-  references = text.scan(/(?<!\\)(!?)\[[^\]\n]*\]\(([^)\s]+)\)/)
-  links[path] = references.map do |image, url|
+  links[path] = references(path, text).map do |image, url, number|
     next if url.start_with?("https://", "http://")
     file, fragment = url.split("#", 2)
     file = file.empty? ? File.basename(path) : URI::DEFAULT_PARSER.unescape(file)
     full = File.expand_path(file, File.dirname(File.join(root, path)))
     unless full.start_with?(root + "/") && File.file?(full)
-      abort("[Documentation link] #{path} has invalid destination: #{url}")
+      abort("[Documentation link] #{path}:#{number} has invalid destination: #{url}")
     end
     destination = full.delete_prefix(root + "/")
     if fragment && !fragment.empty?
-      anchors[destination] ||= document_anchors(markdown_body(File.read(full)))
+      anchors[destination] ||= document_anchors(markdown_body(without_comments(File.read(full))))
       unless anchors[destination].key?(URI::DEFAULT_PARSER.unescape(fragment))
-        abort("[Documentation anchor] #{path} has invalid destination: #{url}")
+        abort("[Documentation anchor] #{path}:#{number} has invalid destination: #{url}")
       end
     end
     destination if image.empty? && !url.start_with?("#")
@@ -4117,16 +3418,33 @@ end
 guides = %w[Docs/README.ja.md Docs/README.en.md]
 missing = (guides + ["LICENSE"]) - links.fetch("README.md")
 abort("[Language gateway] missing links: #{missing.join(", ")}") unless missing.empty?
-commands = %w[generate.sh check-adlaire-design.sh check-browser.sh] + ["check-adlaire-design.sh --release-check"]
+commands = [["generate.sh"], %w[check-adlaire-design.sh check-browser.sh], ["check-adlaire-design.sh --release-check"]]
 expected_pairs = manifest.fetch("generatedJavaScriptPairs").map { |pair| pair.values_at("source", "generated") }
+(["README.md"] + guides).each do |path|
+  pairs = visible.fetch(path).scan(/^\| `(TypeScript\/[^ `]+\.ts)` \| `([^ `]+\.js)` \|$/)
+  abort("[Reader guide] #{path} JavaScript source/output pairs differ") unless pairs == expected_pairs
+end
 guides.each do |path|
   missing = (guides - [path] + %w[README.md LICENSE Docs/Document_Index Docs/Master_Spec Docs/Editor_Master_Spec Samples/README.md]) - links.fetch(path)
   abort("[Reader guide] #{path} missing links: #{missing.join(", ")}") unless missing.empty?
-  guide = docs.fetch(path)
-  actual = guide.scan(/^sh Tools\/check\/(.+)$/).flatten
+  guide = rendered.fetch(path)
+  conditions = if path.end_with?(".ja.md")
+    [/正本を変更した場合に限り/, /作業ブランチで/, /マージ後/]
+  else
+    [/only regenerate after changing sources/i, /on the work branch/i, /after merging/i]
+  end
+  actual = []
+  guide.scan(/^(\x60{3,}|~{3,})(?:sh|bash|shell)[ \t]*\n(.*?)^\1[ \t]*$/m) do |_, block|
+    previous = Regexp.last_match.pre_match.rstrip.split(/\n[ \t]*\n/).last.to_s
+    unless conditions[actual.size] && without_code(previous).match?(conditions[actual.size])
+      abort("[Reader guide] #{path} incorrect condition for shell block #{actual.size + 1}")
+    end
+    actual << block.lines.map(&:strip).reject { |line| line.empty? || line.start_with?("#") }.map do |line|
+      abort("[Reader guide] #{path} unexpected shell command: #{line}") unless line.start_with?("sh Tools/check/")
+      line.delete_prefix("sh Tools/check/")
+    end
+  end
   abort("[Reader guide] #{path} check commands differ: #{actual.inspect}") unless actual == commands
-  pairs = guide.scan(/^\| `(TypeScript\/[^ `]+\.ts)` \| `([^ `]+\.js)` \|$/)
-  abort("[Reader guide] #{path} JavaScript source/output pairs differ") unless pairs == expected_pairs
   icon_count = path.end_with?(".ja.md") ? /公式 SVG アイコン ([\d,]+) 個/ : /([\d,]+) official SVG icons/
   abort("[Reader guide] #{path} incorrect SVG count") unless guide.scan(icon_count).flatten.map { |n| n.delete(",") } == [count]
 end
@@ -4145,6 +3463,7 @@ fi
 DOCKER_BIN_DIR=$(dirname "$DOCKER_BIN")
 DOCKER_PATH="$DOCKER_BIN_DIR:$PATH"
 
+check_generation_state
 # The single offline container shares the compiler cache across checks.
 if ! PATH="$DOCKER_PATH" "$DOCKER_BIN" run --rm --network none -v "$ROOT:/workspace:ro" -w /workspace \
   -e DENO_FORMAT_TARGETS="$DENO_FORMAT_TARGETS" -e DENO_TYPECHECK_TARGETS="$DENO_TYPECHECK_TARGETS" \
@@ -4161,10 +3480,38 @@ if ! PATH="$DOCKER_PATH" "$DOCKER_BIN" run --rm --network none -v "$ROOT:/worksp
   fail "Deno validation" "$DENO_REQUIRED_FAILURE_MESSAGE $DENO_BUG_FIX_ZERO_PRINCIPLE"
 fi
 
+check_release_remote() {
+  # Resolve URL rewriting and push URLs without logging credentials.
+  for remote in backup origin; do
+    for option in "" "--push"; do
+      url=$(git -C "$ROOT" remote get-url $option --all "$remote") ||
+        fail "Release readiness" "missing remote $remote"
+      case "${url%.git}" in
+        https://github.com/fqwink/Adlaire-Design-System|git@github.com:fqwink/Adlaire-Design-System|ssh://git@github.com/fqwink/Adlaire-Design-System) ;;
+        *) fail "Release readiness" "unexpected $remote endpoint ($option)" ;;
+      esac
+    done
+  done
+  # A partial fetch could also hide merged branches from the stale branch check.
+  rules=$(git -C "$ROOT" config --get-all remote.backup.fetch) ||
+    fail "Release readiness" "missing backup fetch rule"
+  case "$rules" in
+    '+refs/heads/*:refs/remotes/backup/*'|'refs/heads/*:refs/remotes/backup/*') ;;
+    *) fail "Release readiness" "expected complete backup branch mapping without exclusions" ;;
+  esac
+}
+
 check_release_repository() {
+  check_release_remote
   if ! git -C "$ROOT" fetch backup --prune; then
     fail "Release readiness" "git fetch backup --prune failed; release readiness cannot be claimed until backup/main is refreshed."
   fi
+  fetched=$(git -C "$ROOT" rev-parse --git-path FETCH_HEAD)
+  case "$fetched" in /*) ;; *) fetched="$ROOT/$fetched" ;; esac
+  main_sha=$(awk -F '\t' '$3 ~ /^branch \047main\047 of / {print $1}' "$fetched")
+  [ "$main_sha" = "$RELEASE_SHA" ] &&
+    [ "$main_sha" = "$(git -C "$ROOT" rev-parse refs/remotes/backup/main)" ] ||
+    fail "Release readiness" "freshly fetched main differs from release or backup/main"
   require_local_git_config "fetch.prune" "true"
   require_local_git_config "pull.ff" "only"
   require_local_git_config "remote.pushDefault" "backup"
@@ -4228,8 +3575,10 @@ if [ "$RUN_RELEASE_CHECK" -eq 1 ]; then
   fi
   check_release_repository
   echo "[Release readiness] $RELEASE_SHA browser checks passed. Record known bugs and untested environments before release."
+  check_generation_state
   echo "adlaire-design-release-check-ok"
   exit 0
 fi
 
+check_generation_state
 echo "adlaire-design-check-ok"

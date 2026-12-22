@@ -88,7 +88,11 @@
 .adlaire-tab-button[aria-selected="true"] {
   border-bottom-color: var(--adlaire-surface-accent);
   color: var(--adlaire-surface-accent-strong);
-  outline: 0;
+}
+
+.adlaire-tab-button:focus-visible {
+  outline: 2px solid var(--adlaire-semantic-focus-color);
+  outline-offset: 2px;
 }
 
 .adlaire-tab-panel {
@@ -891,7 +895,7 @@
   color: var(--adlaire-surface-accent);
 }
 
-.adlaire-progress {
+.adlaire-progress:not(:has(> .adlaire-progress-track)) {
   width: 100%;
   height: 10px;
   overflow: hidden;
@@ -1631,13 +1635,27 @@
 
 .adlaire-role-matrix-row,
 .adlaire-analytics-metric {
-  display: grid;
-  grid-template-columns: minmax(140px, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
   gap: 12px;
   align-items: center;
   padding: 12px;
   border-bottom: 1px solid var(--adlaire-surface-border);
   color: var(--adlaire-surface-text-muted);
+}
+
+:is(.adlaire-role-matrix-row,
+    .adlaire-analytics-metric) > * {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+:is(.adlaire-role-matrix-row,
+    .adlaire-analytics-metric) > :first-child {
+  flex: 1 1 8.75rem;
 }
 
 .adlaire-role-matrix-row:last-child,
@@ -1844,13 +1862,27 @@
 
 .adlaire-schema-row,
 .adlaire-score-row {
-  display: grid;
-  grid-template-columns: minmax(140px, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
   gap: 12px;
   align-items: center;
   padding: 12px;
   border-bottom: 1px solid var(--adlaire-surface-border);
   color: var(--adlaire-surface-text-muted);
+}
+
+:is(.adlaire-schema-row,
+    .adlaire-score-row) > * {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+:is(.adlaire-schema-row,
+    .adlaire-score-row) > :first-child {
+  flex: 1 1 8.75rem;
 }
 
 .adlaire-schema-row:last-child,
@@ -3380,14 +3412,30 @@
 .adlaire-admin-health-item,
 .adlaire-admin-api-key-item,
 .adlaire-admin-webhook-item {
-  display: grid;
-  grid-template-columns: minmax(140px, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
   gap: 12px;
   align-items: center;
   padding: 12px;
   background-color: var(--adlaire-surface-soft);
   border: 1px solid var(--adlaire-surface-border);
   border-radius: var(--adlaire-radius-sm);
+}
+
+:is(.adlaire-admin-health-item,
+    .adlaire-admin-api-key-item,
+    .adlaire-admin-webhook-item) > * {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+:is(.adlaire-admin-health-item,
+    .adlaire-admin-api-key-item,
+    .adlaire-admin-webhook-item) > :first-child {
+  flex: 1 1 8.75rem;
 }
 
 .adlaire-admin-task-board {
@@ -3462,14 +3510,32 @@
 .adlaire-admin-backup-item,
 .adlaire-admin-import-export-job,
 .adlaire-admin-feature-flag-item {
-  display: grid;
-  grid-template-columns: minmax(160px, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
   gap: 12px;
   align-items: center;
   padding: 12px;
   background-color: var(--adlaire-surface-soft);
   border: 1px solid var(--adlaire-surface-border);
   border-radius: var(--adlaire-radius-sm);
+}
+
+:is(.adlaire-admin-notification-item,
+    .adlaire-admin-backup-item,
+    .adlaire-admin-import-export-job,
+    .adlaire-admin-feature-flag-item) > * {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+:is(.adlaire-admin-notification-item,
+    .adlaire-admin-backup-item,
+    .adlaire-admin-import-export-job,
+    .adlaire-admin-feature-flag-item) > :first-child {
+  flex: 1 1 10rem;
 }
 
 .adlaire-admin-notification-badge,
@@ -3564,14 +3630,38 @@
 .adlaire-admin-retention-rule,
 .adlaire-admin-compliance-item,
 .adlaire-admin-policy-rule {
-  display: grid;
-  grid-template-columns: minmax(160px, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
   gap: 12px;
   align-items: center;
   padding: 12px;
   background-color: var(--adlaire-surface-soft);
   border: 1px solid var(--adlaire-surface-border);
   border-radius: var(--adlaire-radius-sm);
+}
+
+:is(.adlaire-admin-observability-metric,
+    .adlaire-admin-log-line,
+    .adlaire-admin-alert-rule-item,
+    .adlaire-admin-usage-row,
+    .adlaire-admin-retention-rule,
+    .adlaire-admin-compliance-item,
+    .adlaire-admin-policy-rule) > * {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+:is(.adlaire-admin-observability-metric,
+    .adlaire-admin-log-line,
+    .adlaire-admin-alert-rule-item,
+    .adlaire-admin-usage-row,
+    .adlaire-admin-retention-rule,
+    .adlaire-admin-compliance-item,
+    .adlaire-admin-policy-rule) > :first-child {
+  flex: 1 1 10rem;
 }
 
 .adlaire-admin-observability-state,
@@ -3641,14 +3731,36 @@
 .adlaire-admin-secret-item,
 .adlaire-admin-token-scope-item,
 .adlaire-admin-risk-signal-item {
-  display: grid;
-  grid-template-columns: minmax(160px, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
   gap: 12px;
   align-items: center;
   padding: 12px;
   background-color: var(--adlaire-surface-soft);
   border: 1px solid var(--adlaire-surface-border);
   border-radius: var(--adlaire-radius-sm);
+}
+
+:is(.adlaire-admin-session-item,
+    .adlaire-admin-device-item,
+    .adlaire-admin-access-request-item,
+    .adlaire-admin-secret-item,
+    .adlaire-admin-token-scope-item,
+    .adlaire-admin-risk-signal-item) > * {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+:is(.adlaire-admin-session-item,
+    .adlaire-admin-device-item,
+    .adlaire-admin-access-request-item,
+    .adlaire-admin-secret-item,
+    .adlaire-admin-token-scope-item,
+    .adlaire-admin-risk-signal-item) > :first-child {
+  flex: 1 1 10rem;
 }
 
 .adlaire-admin-security-score {
@@ -5029,7 +5141,12 @@
   border-color: var(--adlaire-surface-accent);
   box-shadow: var(--adlaire-shadow-focus-ring);
   color: var(--adlaire-surface-accent-strong);
-  outline: 0;
+}
+
+.adlaire-time-slot:focus-visible,
+.adlaire-option-card:focus-visible {
+  outline: 2px solid var(--adlaire-semantic-focus-color);
+  outline-offset: -2px;
 }
 
 .adlaire-resource-calendar {
@@ -6638,6 +6755,7 @@
 }
 
 .adlaire-density-option[aria-pressed="true"],
+.adlaire-selectable-list-row[aria-checked="true"],
 .adlaire-selectable-list-row[aria-selected="true"],
 .adlaire-verification-check-item[aria-checked="true"] {
   border-color: var(--adlaire-surface-accent);
@@ -7837,8 +7955,10 @@
   line-height: 1.6;
 }
 
-.adlaire-progress {
+.adlaire-progress:has(> .adlaire-progress-track) {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
   gap: 6px;
 }
 
@@ -7926,7 +8046,10 @@
     gap: 8px;
   }
 
-  .adlaire-admin-mobile-collapse,
+  .adlaire-admin-mobile-collapse {
+    grid-template-columns: 1fr;
+  }
+
   .adlaire-admin-health-item,
   .adlaire-admin-api-key-item,
   .adlaire-admin-webhook-item,
@@ -7943,7 +8066,8 @@
   .adlaire-admin-secret-item,
   .adlaire-admin-token-scope-item,
   .adlaire-admin-risk-signal-item {
-    grid-template-columns: 1fr;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .adlaire-admin-empty-state,

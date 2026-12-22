@@ -115,6 +115,7 @@ export const COMPONENTS_OPERATIONS_WORKFLOW_LAYOUT_CSS =
 }
 
 .adlaire-density-option[aria-pressed="true"],
+.adlaire-selectable-list-row[aria-checked="true"],
 .adlaire-selectable-list-row[aria-selected="true"],
 .adlaire-verification-check-item[aria-checked="true"] {
   border-color: var(--adlaire-surface-accent);

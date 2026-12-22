@@ -8,13 +8,11 @@ import {
   findBlockLocation,
   flattenBlocks,
   isRecord,
-  isSafeResource,
   jsonValue,
   normalizeBlock,
-  retainedFields,
   sameData,
   type ToolRegistry,
-  validateInlineContent,
+  validBlockData,
 } from "./document.ts";
 import {
   inspectDocument,
@@ -163,7 +161,9 @@ export function prepareRevision(
           editorError("block.locked", "Block is locked.", block.id),
         );
       }
-      block = findBlockLocation(document.blocks, block.id)?.parent ?? null;
+      block = block === location.block
+        ? location.parent
+        : findBlockLocation(document.blocks, block.id)?.parent ?? null;
     }
     if (
       ["delete-block", "move-block", "merge-block"].includes(command.type) &&
@@ -298,7 +298,7 @@ function runInsertBlock(
   for (const child of flattenBlocks({ ...document, blocks: [payload.block] })) {
     if (
       (Object.keys(child.data).length ||
-        ["image", "file", "unsupported"].includes(child.type)) &&
+        ["image", "file", "list", "unsupported"].includes(child.type)) &&
       !validUpdate(child.type, child.data)
     ) {
       return failed(
@@ -308,7 +308,7 @@ function runInsertBlock(
     }
   }
   const block = registry
-    ? normalizeBlock(payload.block, registry)
+    ? normalizeBlock(payload.block, registry, true)
     : cloneJson(payload.block);
   const ids = collectBlockIds(document.blocks);
   for (const child of flattenBlocks({ ...document, blocks: [block] })) {
@@ -410,7 +410,11 @@ function runUpdateBlock(
       editorError("block.data.invalid", "Invalid data or metadata.", target.id),
     );
   }
-  if (target.type === "unsupported" && payload.data !== undefined) {
+  // Recovery drafts can still contain the original, unregistered type.
+  if (
+    payload.data !== undefined &&
+    (target.type === "unsupported" || !registry?.has(target.type, "block"))
+  ) {
     return failed(
       document,
       editorError(
@@ -567,7 +571,10 @@ function runSplitBlock(
       ),
     );
   }
-  if (location.block.type === "unsupported") {
+  if (
+    location.block.type === "unsupported" ||
+    !registry?.has(location.block.type, "block")
+  ) {
     return failed(
       document,
       editorError(
@@ -821,6 +828,7 @@ function splitBlockData(
     };
   }
   if (
+    ["paragraph", "heading", "quote", "callout"].includes(block.type) &&
     position?.path?.length === 3 && position.path[0] === "text" &&
     typeof position.path[1] === "number" &&
     position.path[2] === "text"
@@ -898,43 +906,7 @@ function indexInRange(index: number, size: number): boolean {
   return Number.isSafeInteger(index) && index >= 0 && index <= size;
 }
 export function validUpdate(type: string, data: unknown): boolean {
-  if (!isRecord(data) || !retainedFields(type, data)) return false;
-  switch (type) {
-    case "unsupported":
-      return typeof data.originalType === "string" &&
-        isRecord(data.originalData);
-    case "code":
-      return typeof data.code === "string" &&
-        (data.language === undefined || typeof data.language === "string");
-    case "heading":
-      return typeof data.level === "number" &&
-        [1, 2, 3, 4, 5, 6].includes(data.level) &&
-        validateInlineContent(data.text);
-    case "callout":
-      return (data.tone === undefined || typeof data.tone === "string") &&
-        validateInlineContent(data.text);
-    case "paragraph":
-    case "quote":
-      return validateInlineContent(data.text);
-    case "image":
-      return isSafeResource(data.src) &&
-        (data.alt === undefined || typeof data.alt === "string");
-    case "file":
-      return isSafeResource(data.href) &&
-        (data.label === undefined || typeof data.label === "string");
-    case "list":
-      return (data.style === undefined ||
-        (typeof data.style === "string" &&
-          ["ordered", "unordered", "checklist"].includes(data.style))) &&
-        Array.isArray(data.items) &&
-        data.items.every((item) =>
-          isRecord(item) &&
-          (item.checked === undefined || typeof item.checked === "boolean") &&
-          validateInlineContent(item.content)
-        );
-    default:
-      return true;
-  }
+  return validBlockData(type, data);
 }
 
 function insertAt(
@@ -981,10 +953,12 @@ function removeBlockById(
     }
     if (!block.children) return [block];
     const childResult = removeBlockById(block.children, blockId);
-    if (childResult.block) removed = childResult.block;
-    return childResult.block
-      ? [{ ...block, children: childResult.blocks }]
-      : [block];
+    if (!childResult.block) return [block];
+    removed = childResult.block;
+    const parent = { ...block };
+    if (childResult.blocks.length) parent.children = childResult.blocks;
+    else delete parent.children;
+    return [parent];
   });
   return { blocks: next, block: removed };
 }
@@ -994,16 +968,23 @@ function updateBlockById(
   blockId: string,
   updater: (block: EditorBlock) => EditorBlock,
 ): EditorBlock[] {
-  return blocks.map((block) => {
-    if (block.id === blockId) return updater(cloneJson(block));
-    if (block.children) {
-      return {
-        ...block,
-        children: updateBlockById(block.children, blockId, updater),
-      };
+  // Rebuild only the path to this unique ID. A miss keeps the original subtree.
+  for (let i = 0; i < blocks.length; i++) {
+    const block = blocks[i];
+    let next: EditorBlock;
+    if (block.id === blockId) {
+      next = updater(cloneJson(block));
+    } else {
+      if (!block.children) continue;
+      const children = updateBlockById(block.children, blockId, updater);
+      if (children === block.children) continue;
+      next = { ...block, children };
     }
-    return block;
-  });
+    const result = blocks.slice();
+    result[i] = next;
+    return result;
+  }
+  return blocks;
 }
 
 function changed(document: EditorDocument): CommandResult {
@@ -1015,7 +996,6 @@ function failed(document: EditorDocument, error: EditorError): CommandResult {
 }
 
 function validOffset(value: unknown, length: number): number | null {
-  if (value === undefined) return length;
   if (typeof value !== "number" || !Number.isInteger(value)) return null;
   return value >= 0 && value <= length ? value : null;
 }

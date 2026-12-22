@@ -370,6 +370,7 @@ body {
 }
 
 .sample-backdrop-preview .adlaire-backdrop {
+  background-color: rgb(0 0 0 / 60%);
   position: absolute;
   z-index: 0;
 }
@@ -888,4 +889,9 @@ body {
   .sample-shell :is(.adlaire-input-group, .adlaire-card-header, .adlaire-panel-header, .adlaire-toolbar, .adlaire-card-actions) {
     flex-wrap: wrap;
   }
+}
+
+button:is([aria-checked="true"], [aria-selected="true"]) .sample-off,
+button:is([aria-checked="false"], [aria-selected="false"]) .sample-on {
+  display: none;
 }

@@ -8,7 +8,8 @@ export const CONTENT_EXTENDED_ACTIVITY_CSS = `.adlaire-audit-trail,
 .adlaire-activity-item,
 .adlaire-audit-item {
   display: grid;
-  grid-template-columns: minmax(120px, auto) minmax(0, 1fr) auto;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  overflow-wrap: anywhere;
   gap: 12px;
   align-items: start;
   padding: 12px;

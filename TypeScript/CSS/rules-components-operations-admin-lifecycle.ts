@@ -26,14 +26,32 @@ export const COMPONENTS_OPERATIONS_ADMIN_LIFECYCLE_CSS =
 .adlaire-admin-backup-item,
 .adlaire-admin-import-export-job,
 .adlaire-admin-feature-flag-item {
-  display: grid;
-  grid-template-columns: minmax(160px, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
   gap: 12px;
   align-items: center;
   padding: 12px;
   background-color: var(--adlaire-surface-soft);
   border: 1px solid var(--adlaire-surface-border);
   border-radius: var(--adlaire-radius-sm);
+}
+
+:is(.adlaire-admin-notification-item,
+    .adlaire-admin-backup-item,
+    .adlaire-admin-import-export-job,
+    .adlaire-admin-feature-flag-item) > * {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+:is(.adlaire-admin-notification-item,
+    .adlaire-admin-backup-item,
+    .adlaire-admin-import-export-job,
+    .adlaire-admin-feature-flag-item) > :first-child {
+  flex: 1 1 10rem;
 }
 
 .adlaire-admin-notification-badge,

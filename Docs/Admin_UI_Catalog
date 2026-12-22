@@ -76,3 +76,17 @@
 ## 複数の操作ボタンがある場合
 
 同じサイドバーを操作するすべてのボタンについて、開閉後、画面幅の変更後、外側の操作で閉じた後に `aria-expanded` と表示を照合する。一覧の選択や列表示の共通規則は [汎用部品](Generic_Component_Catalog) に従う。
+
+## 管理画面の行と操作欄
+
+[狭い親の中の配置（D07）](Generic_Component_Catalog#狭い親の中の配置) に従い、以下の20種類に項目名と状態を置く。操作欄がある行では、状態表示と操作部品の両方を含めて試す。
+
+| 対象クラス | 確認する内容 |
+| --- | --- |
+| `.adlaire-admin-observability-metric`、`.adlaire-admin-log-line`、`.adlaire-admin-alert-rule-item` | 指標名と値、ログと重要度、条件と有効状態が対応する。 |
+| `.adlaire-admin-usage-row`、`.adlaire-admin-retention-rule`、`.adlaire-admin-compliance-item`、`.adlaire-admin-policy-rule` | 使用量と単位、保持期間、判定結果を対応する対象と一緒に読める。 |
+| `.adlaire-admin-health-item`、`.adlaire-admin-api-key-item`、`.adlaire-admin-webhook-item` | 接続先と状態を識別でき、折り返しても別の接続先の操作と混同しない。 |
+| `.adlaire-admin-session-item`、`.adlaire-admin-device-item`、`.adlaire-admin-access-request-item`、`.adlaire-admin-secret-item`、`.adlaire-admin-token-scope-item`、`.adlaire-admin-risk-signal-item` | セッション、端末、申請、権限範囲と警告の対象を識別できる。秘匿した値は再配置後も伏せたままにする。 |
+| `.adlaire-admin-notification-item`、`.adlaire-admin-backup-item`、`.adlaire-admin-import-export-job`、`.adlaire-admin-feature-flag-item` | 通知先、処理対象、進捗、切り替え状態を対応する行に保つ。進捗の表示は [D01](Generic_Component_Catalog#進捗と入力の表示) に従う。 |
+
+同じ形式の行を2件以上並べ、親幅を狭めてから再び広げる。各行の識別子、状態、表示順を照合する。操作欄がある場合は片方の行にフォーカスを置いて試し、折り返しても同じ操作元にフォーカスが残り、隣の行の状態や選択件数が変わらないことを確認する。

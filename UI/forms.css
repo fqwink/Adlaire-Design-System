@@ -287,8 +287,21 @@ select.form-control {
 .adlaire-input-group .adlaire-form-control,
 .adlaire-composite-input .adlaire-form-control {
   min-width: 0;
+  padding-inline: min(4%, 1rem);
   flex: 1 1 auto;
   border-radius: 0;
+}
+
+.adlaire-input-group > .adlaire-input-addon {
+  padding-inline: min(4%, 10px);
+}
+
+.adlaire-input-group:has(> button) {
+  flex-wrap: wrap;
+}
+
+.adlaire-input-group:has(> button) > .adlaire-form-control {
+  flex-basis: 8rem;
 }
 
 .adlaire-input-prefix,
@@ -413,7 +426,12 @@ select.form-control {
 .adlaire-date-preset[aria-pressed="true"] {
   background-color: var(--adlaire-surface-soft);
   color: var(--adlaire-surface-accent-strong);
-  outline: 0;
+}
+
+:is(.adlaire-combobox-option, .adlaire-multi-select-option, .adlaire-segmented-option,
+    .adlaire-radio-card, .adlaire-switch-item, .adlaire-date-preset):focus-visible {
+  outline: 2px solid var(--adlaire-semantic-focus-color);
+  outline-offset: -2px;
 }
 
 .adlaire-combobox-option[hidden],
@@ -586,11 +604,16 @@ select.form-control {
 
 .adlaire-calendar-day:hover,
 .adlaire-calendar-day:focus-visible,
+.adlaire-calendar-day[aria-pressed="true"],
 .adlaire-calendar-day[aria-selected="true"] {
   background-color: var(--adlaire-semantic-selected-bg);
   border-color: var(--adlaire-semantic-selected-border);
   color: var(--adlaire-semantic-selected-text);
-  outline: 0;
+}
+
+.adlaire-calendar-day:focus-visible {
+  outline: 2px solid var(--adlaire-semantic-focus-color);
+  outline-offset: -2px;
 }
 
 .adlaire-calendar-day[aria-disabled="true"] {
@@ -678,8 +701,21 @@ select.form-control {
 }
 
 .adlaire-settings-row {
-  grid-template-columns: minmax(160px, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
   align-items: center;
+}
+
+.adlaire-settings-row > * {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.adlaire-settings-row > :first-child {
+  flex: 1 1 10rem;
 }
 
 .adlaire-toggle {
@@ -702,10 +738,12 @@ select.form-control {
   transition: transform var(--adlaire-transition-fast);
 }
 
+.adlaire-toggle.is-selected,
 .adlaire-toggle[aria-checked="true"] {
   background-color: var(--adlaire-surface-accent);
 }
 
+.adlaire-toggle.is-selected::after,
 .adlaire-toggle[aria-checked="true"]::after {
   transform: translateX(20px);
 }
@@ -807,6 +845,8 @@ select.form-control {
   display: inline-flex;
   gap: 8px;
   align-items: center;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   padding: 8px 10px;
   background-color: var(--adlaire-surface-card);
   border: 1px solid var(--adlaire-surface-border);
@@ -822,10 +862,28 @@ select.form-control {
 
 .adlaire-stepper-control {
   display: inline-grid;
-  grid-template-columns: auto minmax(64px, 1fr) auto;
+  container: adlaire-stepper / inline-size;
+  width: 100%;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 6px;
   align-items: center;
   max-width: 220px;
+}
+
+.adlaire-stepper-control > .adlaire-input-hint {
+  grid-column: 1 / -1;
+  overflow-wrap: anywhere;
+}
+
+.adlaire-stepper-control input[type="number"] {
+  padding-inline: min(4%, 0.5rem);
+}
+
+/* Keep the DOM order when the value and both buttons no longer fit. */
+@container adlaire-stepper (width < calc(80px + 5rem)) {
+  .adlaire-stepper-control > * {
+    grid-column: 1 / -1;
+  }
 }
 
 .adlaire-stepper-action {
@@ -845,25 +903,35 @@ select.form-control {
 .adlaire-stepper-action:hover,
 .adlaire-stepper-action:focus-visible {
   background-color: var(--adlaire-surface-soft);
-  outline: 0;
+}
+
+.adlaire-stepper-action:focus-visible {
+  outline: 2px solid var(--adlaire-semantic-focus-color);
+  outline-offset: 2px;
 }
 
 .adlaire-filter-builder,
 .adlaire-filter-rule {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
   gap: 10px;
   min-width: 0;
 }
 
+.adlaire-filter-rule > *,
 .adlaire-filter-builder > * {
   min-width: 0;
-  max-width: 100%;
+}
+
+.adlaire-filter-rule .adlaire-form-control {
+  padding-inline: min(4%, 1rem);
 }
 
 .adlaire-filter-rule {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
   align-items: end;
-  padding: 12px;
+  padding: 12px min(4%, 12px);
   background-color: var(--adlaire-surface-card);
   border: 1px solid var(--adlaire-surface-border);
   border-radius: var(--adlaire-radius-md);
@@ -894,7 +962,8 @@ select.form-control {
 
   .adlaire-settings-row,
   .adlaire-filter-rule {
-    grid-template-columns: 1fr;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

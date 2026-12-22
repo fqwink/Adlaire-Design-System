@@ -72,13 +72,27 @@ export const COMPONENTS_FOUNDATION_DOMAINS_DATA_CSS = `.adlaire-dataset-card,
 
 .adlaire-schema-row,
 .adlaire-score-row {
-  display: grid;
-  grid-template-columns: minmax(140px, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
   gap: 12px;
   align-items: center;
   padding: 12px;
   border-bottom: 1px solid var(--adlaire-surface-border);
   color: var(--adlaire-surface-text-muted);
+}
+
+:is(.adlaire-schema-row,
+    .adlaire-score-row) > * {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+:is(.adlaire-schema-row,
+    .adlaire-score-row) > :first-child {
+  flex: 1 1 8.75rem;
 }
 
 .adlaire-schema-row:last-child,

@@ -82,7 +82,12 @@ export const COMPONENTS_OPERATIONS_BUSINESS_PLANNING_CSS =
   border-color: var(--adlaire-surface-accent);
   box-shadow: var(--adlaire-shadow-focus-ring);
   color: var(--adlaire-surface-accent-strong);
-  outline: 0;
+}
+
+.adlaire-time-slot:focus-visible,
+.adlaire-option-card:focus-visible {
+  outline: 2px solid var(--adlaire-semantic-focus-color);
+  outline-offset: -2px;
 }
 
 .adlaire-resource-calendar {

@@ -8,8 +8,21 @@ export const FORMS_COMPOSITE_INPUT_GROUPS_CSS = `.adlaire-input-group,
 .adlaire-input-group .adlaire-form-control,
 .adlaire-composite-input .adlaire-form-control {
   min-width: 0;
+  padding-inline: min(4%, 1rem);
   flex: 1 1 auto;
   border-radius: 0;
+}
+
+.adlaire-input-group > .adlaire-input-addon {
+  padding-inline: min(4%, 10px);
+}
+
+.adlaire-input-group:has(> button) {
+  flex-wrap: wrap;
+}
+
+.adlaire-input-group:has(> button) > .adlaire-form-control {
+  flex-basis: 8rem;
 }
 
 .adlaire-input-prefix,

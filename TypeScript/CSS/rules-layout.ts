@@ -69,7 +69,7 @@ export const LAYOUT_RULE_FILE: CssRuleFile = {
 
 .adlaire-public-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--adlaire-layout-sidebar);
+  grid-template-columns: minmax(0, 1fr) minmax(0, min(40%, var(--adlaire-layout-sidebar)));
   gap: var(--adlaire-layout-gap);
   align-items: start;
 }
@@ -134,26 +134,26 @@ export const LAYOUT_RULE_FILE: CssRuleFile = {
 
 .adlaire-master-detail-layout {
   display: grid;
-  grid-template-columns: minmax(220px, 320px) minmax(0, 1fr);
+  grid-template-columns: minmax(0, min(40%, 320px)) minmax(0, 1fr);
   gap: var(--adlaire-layout-gap-compact);
   align-items: start;
 }
 
 .adlaire-workbench-layout {
   display: grid;
-  grid-template-columns: minmax(220px, 280px) minmax(0, 1fr) minmax(220px, 320px);
+  grid-template-columns: minmax(0, min(27%, 280px)) minmax(0, 1fr) minmax(0, min(28%, 320px));
   gap: var(--adlaire-layout-gap-compact);
   align-items: start;
 }
 
 @media (max-width: 1024px) {
   .adlaire-public-layout {
-    grid-template-columns: minmax(0, 1fr) var(--adlaire-layout-sidebar-compact);
+    grid-template-columns: minmax(0, 1fr) minmax(0, min(40%, var(--adlaire-layout-sidebar-compact)));
     gap: var(--adlaire-layout-gap-compact);
   }
 
   .adlaire-workbench-layout {
-    grid-template-columns: minmax(200px, 260px) minmax(0, 1fr);
+    grid-template-columns: minmax(0, min(35%, 260px)) minmax(0, 1fr);
   }
 }
 
@@ -188,7 +188,7 @@ export const LAYOUT_RULE_FILE: CssRuleFile = {
 
 .adlaire-app-shell {
   display: grid;
-  grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
+  grid-template-columns: minmax(0, min(40%, 280px)) minmax(0, 1fr);
   min-height: 100vh;
   background-color: var(--adlaire-surface-page);
 }
@@ -245,6 +245,7 @@ export const LAYOUT_RULE_FILE: CssRuleFile = {
 
 .adlaire-mobile-stack {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--adlaire-space-3);
 }
 
@@ -284,6 +285,39 @@ export const LAYOUT_RULE_FILE: CssRuleFile = {
 
   .adlaire-pane-resize-handle {
     display: none;
+  }
+}
+
+:is(.adlaire-public-layout, .adlaire-master-detail-layout, .adlaire-app-shell,
+    .adlaire-workbench-layout) {
+  container: adlaire-layout / inline-size;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+:is(.adlaire-public-layout, .adlaire-master-detail-layout, .adlaire-app-shell,
+    .adlaire-workbench-layout) > * {
+  min-width: 0;
+}
+
+@container adlaire-layout (width < 48rem) {
+  .adlaire-workbench-layout > * {
+    grid-column: 1 / -1;
+  }
+
+  .adlaire-workbench-layout > .adlaire-layout-sticky {
+    position: static;
+  }
+}
+
+@container adlaire-layout (width < 36rem) {
+  :is(.adlaire-public-layout, .adlaire-master-detail-layout, .adlaire-app-shell) > * {
+    grid-column: 1 / -1;
+  }
+
+  .adlaire-app-main,
+  .adlaire-app-sidebar {
+    padding-inline: min(5%, 20px);
   }
 }
 `,

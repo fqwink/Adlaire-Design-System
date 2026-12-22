@@ -33,20 +33,20 @@
     ]
   },
   "javaScriptSourceHashes": {
-    "TypeScript/Editor/commands.ts": "b2ac8c5d514c1e98392884ceecb5d4093cffb2fcf870beff5d1a0a505caa0cf6",
-    "TypeScript/Editor/core.ts": "3aa316048e4b2c49b88c73c2c7d22ee3330e6cf3eda9ea5b1fa189b782014717",
-    "TypeScript/Editor/document.ts": "978c05a134d4691d34848b8ad30eb12b4fcd80a40bc714ede028c9b102a6ce12",
-    "TypeScript/Editor/events.ts": "3fd5786c213733822b88fc266fd2ccfa22ebb7311690b469820fa635d8b54296",
-    "TypeScript/Editor/history.ts": "a0df7204d4014891a95e4385e8cb893721890902e1f7e65ce99d28811e2227ee",
+    "TypeScript/Editor/commands.ts": "2829f77036a18b4fb0edb53da25ff45b4b21c24f570b01f6e86b8eb0cd31320b",
+    "TypeScript/Editor/core.ts": "db21d536cb2689549e4a526fe336937f34be6c96db50444c0a757bfea02570df",
+    "TypeScript/Editor/document.ts": "4285c429395c5c722e07eb9342729aa0d93dce84adabfd2f9755b4b3a1f6e11a",
+    "TypeScript/Editor/events.ts": "7afc4db2e2e764afa6fa6859687b10f18a6c1222219b085581fbb391229d56a3",
+    "TypeScript/Editor/history.ts": "e75197237907d4f19785d2dbe2c5a6d387cd489e48bcf9bac0559f1ac4a777a2",
     "TypeScript/Editor/index.ts": "8277b67da06f4c2155e798735ceae7d615629b20cf5286c67cab0f295730491b",
-    "TypeScript/Editor/selection.ts": "f105142c6c844fef99f90caa4b776e5e30322708fed27799b16f6bdb6b5806ea",
-    "TypeScript/Editor/types.ts": "ecf1c34c5bcd141bfaa1d72c6b5c856d93fc6acdc19f5a8c74082b6846e84c73",
-    "TypeScript/Editor/validation.ts": "016b1434b3b9b34d18de87222401be31ffee51be0cbda76ea89cde988fdf0c8f",
-    "TypeScript/EditorUI/wysiwyg.ts": "826aa6893505433c36a150eb6d72e744592954f3f2f55896de23a2a22c8a0450",
-    "TypeScript/UI/components.ts": "5df4fdf848d284a64e9968d45df5f25b3eacb5910a3a7a9a8d1aeba85cbd8cf8",
-    "TypeScript/UI/content.ts": "aa42dcb7d6ba572bd22c36b71545ce49dcf41cb7479526dd9889b9c60d9e3d85",
-    "TypeScript/UI/dom.ts": "b6e10824243411d067dd4da31f092bdbe1b8408d14c265a119c53e2afc74ebca",
-    "TypeScript/UI/forms.ts": "79b24c0e5dc853518dd89a6b60ccd952e322513bfb2dbdf69e351abe46f03a0d"
+    "TypeScript/Editor/selection.ts": "e625cfcb5295503df1fb544b3ad01633da0126b93db2b2fad696ea1352c0a5a4",
+    "TypeScript/Editor/types.ts": "bafbea16995870311ee8f16c38bd9d34739fccc8f3e688aab7ff9fa3eaf4704d",
+    "TypeScript/Editor/validation.ts": "6b4d95c11a23a78ce0a5ace0a2ff5e88453423a0711e7e08e198e234fd392641",
+    "TypeScript/EditorUI/wysiwyg.ts": "00b7e95a1979f97751ccdc15b703a78b2e38c8f7dbd0b2727308ef21dc5228e2",
+    "TypeScript/UI/components.ts": "a499b6faf34d7f1996ae956ff42c3f0ef6c6b456e2b7d3af21569bc65586e065",
+    "TypeScript/UI/content.ts": "0b0bd933dc642abad689584f912d66e5050c6581b5b1e6db006a53c69fae1679",
+    "TypeScript/UI/dom.ts": "ed2d69a0f89c6d561e5e050b374c2c9321128536b41397ec4b5cec28a98a5d7b",
+    "TypeScript/UI/forms.ts": "5be7ff83c8338586bdb1efa9a774ea43c1a7543a29c1503054f06701f66ea4b3"
   },
   "generatedJavaScriptPairs": [
     {
@@ -54,8 +54,8 @@
       "source": "TypeScript/UI/components.ts",
       "generated": "UI/components.js",
       "header": "/* Adlaire-Design component interactions */",
-      "bytes": 63500,
-      "sha256": "d3144f5f55823ef6394c2c01c51a978c6ff4d2a3d3c623f80f9f8da7505564dc",
+      "bytes": 68005,
+      "sha256": "c31f8a10ea2e654ec4e49cb864dee4e32db28cda2e8acfc950a5b30a100eeeae",
       "parityTerms": [
         "data-adlaire-toggle",
         "data-adlaire-dismiss",
@@ -73,8 +73,8 @@
       "source": "TypeScript/UI/forms.ts",
       "generated": "UI/forms.js",
       "header": "/* Adlaire-Design form interactions */",
-      "bytes": 43048,
-      "sha256": "a43bd30f5074c64221dfd9a35e79e75af9e60b3ae02fadbb074a7f14d5a20c5e",
+      "bytes": 48163,
+      "sha256": "97c9985cc7587cab1c204cd4f03a9f8d46d1f9bd15fe8978977d19a82a5d9e23",
       "parityTerms": [
         "data-adlaire-filter-input",
         "data-adlaire-combobox-input",
@@ -92,8 +92,8 @@
       "source": "TypeScript/UI/content.ts",
       "generated": "UI/content.js",
       "header": "/* Adlaire-Design content interactions */",
-      "bytes": 17724,
-      "sha256": "780b39ddd4b167a1dce5378cb803f6dde381508eb049c16dc0515b988d31adc9",
+      "bytes": 19477,
+      "sha256": "664fe630660a5716f380f1fbf889ca41ac8d59ff2391c7884bad9c242124f92d",
       "parityTerms": [
         "data-adlaire-sort",
         "data-adlaire-code-copy",
@@ -109,8 +109,8 @@
       "source": "TypeScript/EditorUI/wysiwyg.ts",
       "generated": "EditorUI/wysiwyg.js",
       "header": "/* Adlaire-Design WYSIWYG editor interactions */",
-      "bytes": 16073,
-      "sha256": "2de516fce3a590ca8d7f756d987d36ee2ffff4bcf2cf543b5e4fac1491765dee",
+      "bytes": 17923,
+      "sha256": "6576d9847ccc27d4b18483a000774b0ddac8fbfd102fa766eb98e3a4faf61414",
       "parityTerms": [
         "data-adlaire-wysiwyg-mode",
         "data-adlaire-wysiwyg-toggle",
@@ -127,8 +127,8 @@
       "source": "TypeScript/Editor/index.ts",
       "generated": "EditorUI/editor.js",
       "header": "/* Adlaire-Design editor core */",
-      "bytes": 83730,
-      "sha256": "c540a5cdb5a5a82151e038120012d8b74604b3bcdcb1f243e3292b059c32f644",
+      "bytes": 90577,
+      "sha256": "6aacdfcd32a44be72b716c63f44522488f63f146da355e28ddf6508fd642bf06",
       "parityTerms": [
         "AdlaireEditor",
         "HeadlessEditorController",
@@ -142,6 +142,27 @@
     }
   ],
   "contractCoverage": {
+    "browserViewports": {
+      "widths": [
+        320,
+        321,
+        360,
+        375,
+        480,
+        481,
+        768,
+        769,
+        1024,
+        1440
+      ],
+      "reducedMotionWidth": 768,
+      "forcedColorsWidth": 1024
+    },
+    "catalogClassHashes": {
+      "Generic_Component": "852e2109cc74ee95f4a90a35919d6529a3a7deb457daf39a3ad660c66a0cdc62",
+      "Admin_UI": "8e0296fb94ed5e8bf06a32ee9427b027c7170a7bb34608cb9f8bc64714979339",
+      "WYSIWYG_Editor_UI": "b27b4ac35c7cf272344eb82043ddc4c873a35debcf7b2d70a038a713539ac380"
+    },
     "minimumComponentContractCount": 31,
     "minimumInteractionContractCount": 111,
     "additionalSampleSections": {
@@ -164,7 +185,66 @@
       "Docs/Master_Spec",
       "Docs/Document_Index",
       "Docs/Component_Contract_Matrix"
-    ]
+    ],
+    "individualInteractionHooks": [
+      "closeFormPopup",
+      "closeWysiwygSurface",
+      "componentKeyBinding",
+      "data-adlaire-bulk-selection-toggle",
+      "data-adlaire-carousel-action",
+      "data-adlaire-carousel-index",
+      "data-adlaire-character-count",
+      "data-adlaire-checkpoint-select",
+      "data-adlaire-code-copy",
+      "data-adlaire-column-toggle",
+      "data-adlaire-combobox-input",
+      "data-adlaire-combobox-option",
+      "data-adlaire-copy",
+      "data-adlaire-dark-mode-toggle",
+      "data-adlaire-date-preset",
+      "data-adlaire-dismiss",
+      "data-adlaire-environment-select",
+      "data-adlaire-file-input",
+      "data-adlaire-filter-chip",
+      "data-adlaire-filter-input",
+      "data-adlaire-option-select",
+      "data-adlaire-outage-report-select",
+      "data-adlaire-page-select",
+      "data-adlaire-preview-compare",
+      "data-adlaire-radio-card",
+      "data-adlaire-range-input",
+      "data-adlaire-record-row-toggle",
+      "data-adlaire-remove",
+      "data-adlaire-resizable-panel",
+      "data-adlaire-resize-handle",
+      "data-adlaire-saved-view-select",
+      "data-adlaire-search-input",
+      "data-adlaire-segmented-option",
+      "data-adlaire-select",
+      "data-adlaire-sidebar-toggle",
+      "data-adlaire-sort",
+      "data-adlaire-split-pane",
+      "data-adlaire-stepper-action",
+      "data-adlaire-switch-item",
+      "data-adlaire-tab",
+      "data-adlaire-time-slot",
+      "data-adlaire-toast-dismiss",
+      "data-adlaire-toggle",
+      "data-adlaire-toggle-input",
+      "data-adlaire-token-add",
+      "data-adlaire-token-remove",
+      "data-adlaire-validate",
+      "data-adlaire-validate-summary",
+      "data-adlaire-wysiwyg-mode",
+      "data-adlaire-wysiwyg-select",
+      "data-adlaire-wysiwyg-slash-item",
+      "data-adlaire-wysiwyg-suggestion",
+      "data-adlaire-wysiwyg-toggle",
+      "data-adlaire-wysiwyg-toolbar-group",
+      "sortTable"
+    ],
+    "gridRulesSha256": "ea19d302ecf2086c1cfc19cc19c76efb0c5fd35a79e1a8a73c5329781059631f",
+    "testedGridNamesSha256": "7a8b0755bb579ad3571924fec207ebc2519defe4f8d4e4d19256770a02e4af77"
   },
   "generatedCssTargets": [
     {
@@ -379,6 +459,8 @@
     }
   ],
   "assetInventory": {
+    "iconNamesSha256": "47645965b6a8d1418b5a54f2b010d0631b3e0142a6ed4bde3c00c2a7fd4767d1",
+    "sampleIconReferencesSha256": "fc2f2109fddef7c1dcb9a921bac3d1990b7776e3b48ef4e71f1b6d121fe9f8b1",
     "iconCount": 1520,
     "iconFilePattern": "^adlaire-icon-(navigation|action|status|content|editor|media|form)-.+\\.svg$",
     "requiredBrandAssets": [
@@ -1051,6 +1133,49 @@
       "captureSurface": "Samples/design/index.html",
       "viewportWidth": 1440,
       "viewportHeight": 1440,
+      "initialState": {
+        "deviceScale": 1,
+        "zoom": 1,
+        "scrollY": 0,
+        "fonts": "loaded",
+        "pendingImages": 0,
+        "brokenImages": 0,
+        "modals": 0,
+        "dialog": [
+          {
+            "component": "adlaire-dialog",
+            "role": "dialog",
+            "ariaModal": "false",
+            "visible": true
+          }
+        ],
+        "drawer": [
+          {
+            "component": "adlaire-drawer",
+            "role": "dialog",
+            "ariaModal": "false",
+            "visible": true
+          }
+        ],
+        "feedbackInOrder": true,
+        "notifications": [
+          {
+            "container": "adlaire-feedback-stack",
+            "variant": "success",
+            "visible": true
+          },
+          {
+            "container": "adlaire-feedback-stack",
+            "variant": "warning",
+            "visible": true
+          },
+          {
+            "container": "adlaire-toast-queue",
+            "variant": "default",
+            "visible": true
+          }
+        ]
+      },
       "reviewUnit": "Reference screenshot changes require the related source or contract change in the same review unit.",
       "evidenceMode": "local browser visual review"
     }

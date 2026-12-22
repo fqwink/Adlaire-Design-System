@@ -7,6 +7,7 @@ import {
   createEmptyDocument,
   findBlock,
   flattenBlocks,
+  isRecord,
   jsonValue,
   normalizeDocument,
   sameData,
@@ -58,20 +59,39 @@ const knownCommands = new Set([
   "request-publish",
 ]);
 
-function normalizeStateError(error: string, fallback: string): string {
-  const message = String(error ?? "").trim();
-  return message || fallback;
+function validContext(
+  kind: "save" | "request-publish",
+  value: unknown,
+): boolean {
+  if (!isRecord(value) || !jsonValue(value)) return false;
+  if (kind === "save") {
+    return (value.reason === "manual" || value.reason === "autosave" ||
+      value.reason === "before-publish") &&
+      (value.baseVersion === undefined ||
+        typeof value.baseVersion === "string") &&
+      Object.keys(value).every((k) => k === "reason" || k === "baseVersion");
+  }
+  return (value.reason === "manual" || value.reason === "after-save") &&
+    Object.keys(value).every((k) => k === "reason");
 }
 
-function normalizeCompletionError<T extends { error?: string }>(
-  state: T,
-  fallback: string,
-): T {
+// Never spread a caller's response into controller state. Check descriptors
+// before reading the two accepted fields, including responses from plain JS.
+function readCompletion(value: unknown) {
+  if (!isRecord(value)) return;
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) return;
+  const fields = Object.getOwnPropertyDescriptors(value);
+  for (const key of Reflect.ownKeys(fields)) {
+    if (!("value" in Reflect.get(fields, key))) return;
+  }
+  const id: unknown = fields.requestId?.value;
+  const error: unknown = fields.error?.value;
   if (
-    !Object.prototype.hasOwnProperty.call(state, "error") ||
-    state.error === undefined
-  ) return state;
-  return { ...state, error: normalizeStateError(state.error, fallback) };
+    id !== undefined && (typeof id !== "number" || !Number.isSafeInteger(id))
+  ) return;
+  if (error !== undefined && typeof error !== "string") return;
+  return { id, error };
 }
 
 type DispatchValidationMode = "single" | "batch";
@@ -91,6 +111,7 @@ export class HeadlessEditorController implements EditorController {
   #revision = 0;
   #epoch = 0;
   #busy = false;
+  #importError?: EditorError;
   #publishingRevision = -1;
   #saved: EditorDocument;
   #saving?: EditorDocument;
@@ -99,8 +120,9 @@ export class HeadlessEditorController implements EditorController {
     errors: [],
     warnings: [],
   };
-  #overlappingSave = false;
-  #overlappingPublish = false;
+  // Omitted IDs can only identify the first request of each kind.
+  #saveCount = 0;
+  #publishCount = 0;
   #saveState: SaveState = { dirty: false, saving: false };
   #publishState: PublishState = { publishing: false };
 
@@ -127,11 +149,33 @@ export class HeadlessEditorController implements EditorController {
     const issue = inspectStructure(input, this.#registry);
     if (
       issue && issue.code !== "block.id.duplicate" &&
+      issue.code !== "block.meta.invalid" &&
       issue.code !== "block.children.notAllowed"
     ) throw new TypeError(issue.message);
-    this.#document = issue || invalidContent(input)
-      ? cloneDocument(input)
-      : normalizeDocument(input, this.#registry);
+    const original = cloneDocument(input);
+    this.#document = original;
+    if (!issue && !invalidContent(original)) {
+      try {
+        const candidate = normalizeDocument(original, this.#registry);
+        if (invalidContent(candidate)) {
+          throw new TypeError("Invalid normalized data.");
+        }
+        this.#document = candidate;
+      } catch {
+        // Keep the source recoverable without publishing the rejected conversion.
+        this.#saved = original;
+        this.#importError = editorError(
+          "block.data.invalid",
+          "Unable to normalize document.",
+        );
+        this.#validation = {
+          valid: false,
+          errors: [this.#importError],
+          warnings: [],
+        };
+        return;
+      }
+    }
     this.#saved = this.#document;
     this.#emitValidation();
   }
@@ -180,11 +224,11 @@ export class HeadlessEditorController implements EditorController {
       );
       return;
     }
-    const issue = inspectStructure(document, this.#registry);
-    if (issue || !jsonValue(document)) {
-      this.#emitError(
-        issue ?? editorError("document.invalid", "Expected JSON document."),
-      );
+    const issue = jsonValue(document)
+      ? inspectStructure(document, this.#registry)
+      : editorError("document.invalid", "Expected JSON document.");
+    if (issue) {
+      this.#emitError(issue);
       return;
     }
     if (invalidContent(document)) {
@@ -225,13 +269,29 @@ export class HeadlessEditorController implements EditorController {
   }
 
   #install(candidate: EditorDocument, current: EditorValidationResult): void {
+    this.#importError = undefined;
+    this.#saving = undefined;
+    this.#publishingRevision = -1;
+    if (sameData(candidate, this.#document)) {
+      // An accepted reload invalidates in-flight requests, not the draft.
+      if (this.#saveState.saving) {
+        this.#saveState = { dirty: this.#saveState.dirty, saving: false };
+      }
+      if (this.#publishState.publishing) {
+        this.#publishState = { publishing: false };
+      }
+      if (!sameData(this.#validation, current)) {
+        this.#revision++;
+        this.#emitValidation({ current, ready: undefined });
+      }
+      return;
+    }
     const previous = this.#selection;
+    this.#selection = candidate.id === this.#document.id
+      ? normalizeSelection(candidate, previous)
+      : null;
     this.#document = candidate;
     this.#saved = candidate;
-    this.#saving = undefined;
-    this.#selection = normalizeSelection(this.#document, this.#selection);
-    this.#overlappingSave ||= this.#saveState.saving;
-    this.#overlappingPublish ||= this.#publishState.publishing;
     this.#saveState = { dirty: false, saving: false };
     this.#publishState = { publishing: false };
     this.#history.clear();
@@ -298,6 +358,8 @@ export class HeadlessEditorController implements EditorController {
         changed: false,
       };
     }
+    // A tool may hold the caller's array or a later command's payload.
+    const batch: EditorCommand[] = [];
     for (const command of commands) {
       const validation = validateDispatchCommand(
         command,
@@ -305,9 +367,10 @@ export class HeadlessEditorController implements EditorController {
         "batch",
       );
       if (!validation.ok) return this.#fail(validation.error);
+      batch.push(cloneJson(validation.command));
     }
 
-    return this.#edit(commands);
+    return this.#edit(batch);
   }
 
   #edit(commands: EditorCommand[]): EditorCommandResult {
@@ -325,6 +388,8 @@ export class HeadlessEditorController implements EditorController {
           }
           continue;
         }
+        // Only a successfully imported replacement can clear a failed conversion.
+        if (this.#importError) return this.#fail({ ...this.#importError });
         const result = prepareRevision(document, command, this.#registry);
         if (result.errors.length) return this.#fail(result.errors[0]);
         if (!result.changed) continue;
@@ -335,7 +400,11 @@ export class HeadlessEditorController implements EditorController {
           selection = { mode: "block", anchor: point, focus: point };
         } else selection = normalizeSelection(document, selection);
       }
-      const changed = !sameData(before.document, document);
+      // prepareRevision already returns the input revision for a no-op.
+      // A batch can cancel its own changes and still needs a content comparison.
+      const changed = commands.length === 1
+        ? before.document !== document
+        : !sameData(before.document, document);
       const selected = !sameSelection(before.selection, selection);
       if (changed) {
         check = inspectDocument(document, this.#registry);
@@ -388,6 +457,7 @@ export class HeadlessEditorController implements EditorController {
       return value === null ||
         normalizeSelection(this.#document, value) !== null;
     }
+    if (this.#importError) return false;
     const result = prepareRevision(this.#document, command, this.#preflight);
     if (result.errors.length) return false;
     if (!result.changed) return true;
@@ -463,69 +533,72 @@ export class HeadlessEditorController implements EditorController {
 
   undo(): EditorCommandResult {
     if (this.#busy) return this.#blocked();
-    return this.#transaction(() => this.#undo());
-  }
-  #undo(): EditorCommandResult {
-    if (this.#readOnly) {
-      return this.#error("command.readOnly", "History is read-only.");
-    }
-    const snapshot = this.#history.undo({
-      document: this.#document,
-      selection: this.#selection,
-    });
-    if (!snapshot) {
-      return {
-        document: this.getDocument(),
-        selection: this.getSelection(),
-        changed: false,
-      };
-    }
-    const previous = this.#selection;
-    this.#document = snapshot.before.document;
-    this.#selection = snapshot.before.selection;
-    this.#emitChanged(true, !sameSelection(previous, this.#selection));
-    return {
-      document: this.getDocument(),
-      selection: this.getSelection(),
-      changed: true,
-    };
+    return this.#transaction(() => this.#restore("undo"));
   }
 
   redo(): EditorCommandResult {
     if (this.#busy) return this.#blocked();
-    return this.#transaction(() => this.#redo());
+    return this.#transaction(() => this.#restore("redo"));
   }
-  #redo(): EditorCommandResult {
+
+  #restore(direction: "undo" | "redo"): EditorCommandResult {
     if (this.#readOnly) {
       return this.#error("command.readOnly", "History is read-only.");
     }
-    const snapshot = this.#history.redo({
-      document: this.#document,
-      selection: this.#selection,
+    const epoch = this.#epoch;
+    const current = { document: this.#document, selection: this.#selection };
+    let check: ReturnType<typeof inspectDocument> | undefined;
+    const snapshot = this.#history[direction](current, (candidate) => {
+      // A failed validation still allows draft recovery, never publication.
+      // Losing write access cancels the operation before either stack moves.
+      check = inspectDocument(candidate, this.#registry);
+      return !this.#readOnly && epoch === this.#epoch;
     });
-    if (!snapshot) {
-      return {
-        document: this.getDocument(),
-        selection: this.getSelection(),
-        changed: false,
-      };
+    if (!snapshot && check) {
+      return this.#error(
+        "command.readOnly",
+        "History restore was invalidated.",
+      );
     }
-    const previous = this.#selection;
-    this.#document = snapshot.after.document;
-    this.#selection = snapshot.after.selection;
-    this.#emitChanged(true, !sameSelection(previous, this.#selection));
+    if (snapshot && check) {
+      const restored = direction === "undo" ? snapshot.before : snapshot.after;
+      this.#document = restored.document;
+      this.#selection = restored.selection;
+      this.#emitChanged(
+        true,
+        !sameSelection(current.selection, this.#selection),
+        check,
+      );
+    }
     return {
       document: this.getDocument(),
       selection: this.getSelection(),
-      changed: true,
+      changed: !!snapshot,
     };
   }
 
   save(context: SaveContext = { reason: "manual" }): SaveRequest {
-    if (!jsonValue(context)) throw new TypeError("Expected JSON save context.");
+    if (this.#busy) {
+      return {
+        document: this.getDocument(),
+        context: { reason: "manual" },
+        state: {
+          saving: false,
+          dirty: this.#saveState.dirty,
+          error: "An edit is in progress.",
+        },
+      };
+    }
+    return this.#save(context);
+  }
+
+  #save(context: SaveContext = { reason: "manual" }): SaveRequest {
+    if (!validContext("save", context)) {
+      throw new TypeError("Invalid save context.");
+    }
     const document = this.getDocument();
     const detachedContext = cloneJson(context);
-    this.#overlappingSave ||= this.#saveState.saving;
+    this.#saveCount++;
     this.#saving = this.#document;
     const request: SaveRequest = {
       document,
@@ -545,65 +618,57 @@ export class HeadlessEditorController implements EditorController {
   }
 
   completeSave(state: Partial<SaveState> = {}): SaveState {
+    if (this.#busy || !this.#saveState.saving) return this.getSaveState();
+    const response = readCompletion(state);
     if (
-      !this.#saveState.saving ||
-      (state.requestId === undefined
-        ? this.#overlappingSave
-        : state.requestId !== this.#saveState.requestId)
-    ) return this.getSaveState();
-    this.#overlappingSave ||= state.requestId !== undefined;
-    const normalizedState = normalizeCompletionError(state, "Save failed.");
-    const failed =
-      Object.prototype.hasOwnProperty.call(normalizedState, "error") &&
-      normalizedState.error !== undefined;
-    if (!failed && this.#saving) this.#saved = this.#saving;
+      !response || !this.#saveState.saving ||
+      (response.id === undefined
+        ? this.#saveCount !== 1
+        : response.id !== this.#saveState.requestId)
+    ) {
+      return this.getSaveState();
+    }
+    if (response.error === undefined && this.#saving) {
+      this.#saved = this.#saving;
+    }
     this.#saving = undefined;
     this.#saveState = {
       ...this.#saveState,
-      ...normalizedState,
       dirty: !sameData(this.#saved, this.#document),
       saving: false,
     };
-    if (
-      !Object.prototype.hasOwnProperty.call(state, "error") ||
-      state.error === undefined
-    ) delete this.#saveState.error;
-    if (failed) {
-      this.#emitError(
-        editorError("save.failed", this.#saveState.error ?? "Save failed."),
-      );
+    if (response.error !== undefined) {
+      this.#saveState.error = response.error.trim() || "Save failed.";
+      this.#emitError(editorError("save.failed", this.#saveState.error));
     }
     return this.getSaveState();
   }
 
   failSave(error: string, requestId?: number): SaveState {
-    if (
-      !this.#saveState.saving ||
-      (requestId === undefined
-        ? this.#overlappingSave
-        : requestId !== this.#saveState.requestId)
-    ) return this.getSaveState();
-    this.#overlappingSave ||= requestId !== undefined;
-    this.#saving = undefined;
-    this.#saveState = {
-      ...this.#saveState,
-      dirty: !sameData(this.#saved, this.#document),
-      saving: false,
-      error: normalizeStateError(error, "Save failed."),
-    };
-    this.#emitError(
-      editorError("save.failed", this.#saveState.error ?? "Save failed."),
-    );
-    return this.getSaveState();
+    if (typeof error !== "string") return this.getSaveState();
+    return this.completeSave({ requestId, error });
   }
 
   requestPublish(
     context: PublishContext = { reason: "manual" },
   ): PublishRequest {
-    if (!jsonValue(context)) {
-      throw new TypeError("Expected JSON publish context.");
+    return this.#publish(context, this.#busy);
+  }
+
+  #publish(
+    context: PublishContext = { reason: "manual" },
+    busy = false,
+  ): PublishRequest {
+    if (!validContext("request-publish", context)) {
+      throw new TypeError("Invalid publish context.");
     }
-    const validation = cloneJson(this.#validation);
+    const validation = busy
+      ? {
+        valid: false,
+        errors: [editorError("command.busy", "An edit is in progress.")],
+        warnings: [],
+      }
+      : cloneJson(this.#validation);
     const document = this.getDocument();
     if (!validation.valid) {
       const error = validation.errors[0];
@@ -616,7 +681,7 @@ export class HeadlessEditorController implements EditorController {
       };
     }
     const detachedContext = cloneJson(context);
-    this.#overlappingPublish ||= this.#publishState.publishing;
+    this.#publishCount++;
     this.#publishingRevision = this.#revision;
     this.#publishState = {
       ...this.#publishState,
@@ -636,25 +701,21 @@ export class HeadlessEditorController implements EditorController {
   }
 
   completePublish(state: Partial<PublishState> = {}): PublishState {
+    if (this.#busy || !this.#publishState.publishing) {
+      return this.getPublishState();
+    }
+    const response = readCompletion(state);
     if (
-      !this.#publishState.publishing ||
-      (state.requestId === undefined
-        ? this.#overlappingPublish
-        : state.requestId !== this.#publishState.requestId)
-    ) return this.getPublishState();
-    this.#overlappingPublish ||= state.requestId !== undefined;
-    const normalizedState = normalizeCompletionError(state, "Publish failed.");
-    this.#publishState = {
-      ...this.#publishState,
-      ...normalizedState,
-      publishing: false,
-      lastCompletedAt: new Date().toISOString(),
-    };
-    if (
-      !Object.prototype.hasOwnProperty.call(state, "error") ||
-      state.error === undefined
-    ) delete this.#publishState.error;
-    if (this.#publishState.error !== undefined) {
+      !response || !this.#publishState.publishing ||
+      (response.id === undefined
+        ? this.#publishCount !== 1
+        : response.id !== this.#publishState.requestId)
+    ) {
+      return this.getPublishState();
+    }
+    this.#publishState = { ...this.#publishState, publishing: false };
+    if (response.error !== undefined) {
+      this.#publishState.error = response.error.trim() || "Publish failed.";
       delete this.#publishState.lastCompletedAt;
       const failure = this.getPublishState();
       this.#emitError(
@@ -669,7 +730,9 @@ export class HeadlessEditorController implements EditorController {
       });
       return this.getPublishState();
     }
-    if (this.#publishingRevision !== this.#revision) {
+    if (this.#publishingRevision === this.#revision) {
+      this.#publishState.lastCompletedAt = new Date().toISOString();
+    } else {
       delete this.#publishState.lastCompletedAt;
     }
     this.#events.emit({
@@ -680,16 +743,8 @@ export class HeadlessEditorController implements EditorController {
   }
 
   failPublish(error: string, requestId?: number): PublishState {
-    if (
-      !this.#publishState.publishing ||
-      (requestId === undefined
-        ? this.#overlappingPublish
-        : requestId !== this.#publishState.requestId)
-    ) return this.getPublishState();
-    return this.completePublish({
-      ...(requestId === undefined ? {} : { requestId }),
-      error: normalizeStateError(error, "Publish failed."),
-    });
+    if (typeof error !== "string") return this.getPublishState();
+    return this.completePublish({ requestId, error });
   }
 
   subscribe(listener: EditorEventListener): Unsubscribe {
@@ -732,7 +787,7 @@ export class HeadlessEditorController implements EditorController {
       document: this.getDocument(),
       selection: this.getSelection(),
       changed: false,
-      request: this.save(context),
+      request: this.#save(context),
     };
   }
 
@@ -744,7 +799,7 @@ export class HeadlessEditorController implements EditorController {
       document: this.getDocument(),
       selection: this.getSelection(),
       changed: false,
-      request: this.requestPublish(context),
+      request: this.#publish(context),
     };
   }
 
@@ -790,6 +845,7 @@ export class HeadlessEditorController implements EditorController {
       this.#validation = validation;
       this.#events.emit({ type: "validation:changed", validation });
       for (const error of validation.errors) {
+        if (revision !== this.#revision) return;
         if (error.code !== "validation.pending") this.#emitError(error);
       }
     };
@@ -836,6 +892,12 @@ function validateDispatchCommand(
   readOnly: boolean,
   mode: DispatchValidationMode,
 ): DispatchCommandValidation {
+  if (!jsonValue(value)) {
+    return {
+      ok: false,
+      error: editorError("command.payload.invalid", "Expected JSON command."),
+    };
+  }
   if (!isEditorCommand(value)) {
     return {
       ok: false,
@@ -845,10 +907,15 @@ function validateDispatchCommand(
       ),
     };
   }
-  if (!jsonValue(value)) {
+  if (
+    (value.type === "save" || value.type === "request-publish") &&
+    (!isRecord(value.payload) ||
+      (value.payload.context !== undefined &&
+        !validContext(value.type, value.payload.context)))
+  ) {
     return {
       ok: false,
-      error: editorError("command.payload.invalid", "Expected JSON command."),
+      error: editorError("command.payload.invalid", "Invalid request context."),
     };
   }
   if (!knownCommands.has(value.type)) {
