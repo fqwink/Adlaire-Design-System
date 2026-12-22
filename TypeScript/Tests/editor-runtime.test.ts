@@ -16,6 +16,8 @@ import {
   validateDocumentAsync,
 } from "../Editor/index.ts";
 
+import { cloneDocument, findBlock } from "../Editor/document.ts";
+import { inspectStructure } from "../Editor/validation.ts";
 import { assert, assertEquals, withGlobals } from "./assertions.ts";
 
 Deno.test("headless editor starts with a valid document", () => {
@@ -277,8 +279,26 @@ function editorTest(
   name: string,
   run: (api: typeof AdlaireEditor) => void | Promise<void>,
 ) {
-  Deno.test("source " + name, () => run(AdlaireEditor));
-  Deno.test("distributed " + name, async () => run(await distributedEditor()));
+  for (const target of ["source", "distributed"]) {
+    Deno.test(target + " " + name, async () => {
+      let stage = "preparation";
+      try {
+        const api = target === "source"
+          ? AdlaireEditor
+          : await distributedEditor();
+        stage = "operation";
+        await run(api);
+      } catch (cause) {
+        if (cause instanceof Error && cause.stack?.includes("assertions.ts:")) {
+          stage = "assertion";
+        }
+        throw new Error(
+          "[QA08] " + target + " " + name + " " + stage + ": " + String(cause),
+          { cause },
+        );
+      }
+    });
+  }
 }
 
 function manuscript(
@@ -3014,6 +3034,31 @@ editorTest("V12 editor performance and preservation", (api) => {
       ),
     };
     const blockId = doc.blocks[n - 1].id;
+    if (n === 3000 && api.createEditor === createEditor) {
+      const expected = structuredClone(doc);
+      run("QA09 structure-find-copy x10", (time) => {
+        const repeat = (op: () => void) =>
+          time(() => {
+            for (let i = 0; i < 10; i++) op();
+          });
+        let copy = doc as EditorDocument;
+        const structure = repeat(() =>
+          assert(!inspectStructure(doc, registry), "QA09 valid structure")
+        );
+        const lookup = repeat(() =>
+          assert(
+            findBlock(doc, blockId) === doc.blocks[n - 1],
+            "QA09 last block",
+          )
+        );
+        const clone = repeat(() => {
+          copy = cloneDocument(doc);
+        });
+        assertEquals(copy, expected, "QA09 identical copy");
+        assertEquals(doc, expected, "QA09 unchanged");
+        return [structure, lookup, clone];
+      });
+    }
     const update = (value: string) => ({
       type: "update-block",
       payload: { blockId, data: text(value) },
@@ -3174,5 +3219,378 @@ editorTest(
       "replaced target is locked",
     );
     assert(!e.undo().changed, "no stale history after replacement");
+  },
+);
+editorTest(
+  "EG01-EG05 EG08 preserve standard data across normalization",
+  async (api) => {
+    const original = manuscript("ab cd");
+    const tool = {
+      type: "code",
+      kind: "block" as const,
+      normalize: (data: unknown) => {
+        const { code } = data as { code: string };
+        return { code: code === "NEW" || code === "KEEP" ? "" : code.trim() };
+      },
+      onPaste: () => ({ code: "KEEP" }),
+    };
+    const registry = api.createDefaultBlockRegistry([tool]);
+    const draft = api.createEditor({
+      tools: [tool],
+      document: manuscript("NEW"),
+    });
+    assertEquals(
+      draft.getDocument(),
+      manuscript("NEW"),
+      "EG01 original preserved",
+    );
+    assert(!draft.requestPublish().state.publishing, "EG01 no publish");
+    const formatted = manuscript(
+      "a",
+      api.createBlock("paragraph", {
+        text: [{ type: "text", text: "link", marks: [{ type: "bold" }] }],
+      }, "p"),
+    );
+    const stripped = api.createEditor({
+      document: formatted,
+      tools: [{
+        type: "paragraph",
+        kind: "block",
+        normalize: () => ({ text: [{ type: "text", text: "link" }] }),
+      }],
+    });
+    assertEquals(stripped.getDocument(), formatted, "EG01 bold retained");
+    assert(
+      !stripped.requestPublish().state.publishing,
+      "EG01 loss of formatting",
+    );
+    const e = api.createEditor({ tools: [tool], document: manuscript("old") });
+    e.dispatch(editCode("ab cd"));
+    const before = e.getSaveState();
+    e.setDocument(manuscript("NEW"));
+    const split = {
+      type: "split-block",
+      payload: {
+        blockId: "c",
+        position: { blockId: "c", path: ["code"], offset: 2 },
+      },
+    };
+    for (
+      const op of [editCode("NEW"), {
+        type: "insert-block",
+        payload: { block: api.createBlock("code", { code: "NEW" }, "new") },
+      }, split]
+    ) {
+      const single = api.applyCommand(original, op, registry);
+      assert(
+        !single.changed && !e.dispatch(op).changed &&
+          !e.dispatchBatch([editCode("ab previous"), op]).changed,
+        "EG02/03 reject " + op.type,
+      );
+      assertEquals(e.getDocument(), original, "EG02/03 contents");
+      assertEquals(e.getSaveState(), before, "EG02/03 save state");
+    }
+    assertEquals(e.undo().document, manuscript("old"), "EG02 undo");
+    assertEquals(e.redo().document, original, "EG02 redo");
+    assertEquals(
+      api.applyCommand(original, split).document.blocks.map((b) => b.data.code),
+      ["ab", " cd"],
+      "EG03 whitespace",
+    );
+    let rejected = false;
+    try {
+      await api.handlePaste({ type: "text", data: "KEEP" }, registry);
+    } catch {
+      rejected = true;
+    }
+    assert(rejected, "EG04 paste");
+    const broken = api.createDefaultBlockRegistry([{
+      ...tool,
+      normalize: () => ({}),
+    }]);
+    let invalid = false;
+    try {
+      await api.handlePaste({ type: "html", data: "<p>source</p>" }, broken);
+    } catch (error) {
+      invalid = error instanceof TypeError;
+    }
+    assert(invalid, "EG04 no fallback after a lossy standard conversion");
+    const unknown = api.createBlock(
+      "legacy",
+      { text: "memo", list: [1, 2] },
+      "u",
+    );
+    const wrapped = api.createEditor({ document: manuscript("old", unknown) })
+      .getDocument();
+    const bad = api.createEditor({
+      document: wrapped,
+      tools: [{
+        type: "unsupported",
+        kind: "block",
+        normalize: () => ({ originalType: "legacy", originalData: {} }),
+      }],
+    });
+    assertEquals(bad.getDocument(), wrapped, "EG05 retained");
+    assert(!bad.requestPublish().state.publishing, "EG05 no publish");
+    const custom = api.createBlock("suffix", { s: "a" }, "x");
+    const unstable = api.createEditor({
+      document: manuscript("", custom),
+      tools: [{
+        type: "suffix",
+        kind: "block",
+        normalize: (v) => ({ s: (v as { s: string }).s + "!" }),
+      }],
+    });
+    assertEquals(
+      unstable.getDocument(),
+      manuscript("", custom),
+      "EG08 unstable draft",
+    );
+    assert(!unstable.requestPublish().state.publishing, "EG08 no publish");
+    const stable = api.createEditor({
+      document: manuscript("old", custom),
+      tools: [{
+        type: "suffix",
+        kind: "block",
+        normalize: (v) => {
+          const { s } = v as { s: string };
+          return { s: s.startsWith("NEW") ? s + "!" : s };
+        },
+      }],
+    });
+    stable.dispatch(editCode("draft"));
+    const saved = stable.getDocument();
+    const op = {
+      type: "update-block",
+      payload: { blockId: "x", data: { s: "NEW" } },
+    };
+    assert(
+      !stable.dispatch(op).changed &&
+        !stable.dispatchBatch([editCode("part"), op]).changed,
+      "EG08 reject unstable update",
+    );
+    assertEquals(stable.getDocument(), saved, "EG08 full rollback");
+    const request = stable.save();
+    stable.setDocument(request.document);
+    assertEquals(stable.getDocument(), saved, "EG08 same draft");
+    assert(
+      stable.getSaveState().dirty && !stable.getSaveState().saving,
+      "EG08 pending invalidated",
+    );
+    assertEquals(
+      stable.undo().document,
+      manuscript("old", custom),
+      "EG08 undo preserved",
+    );
+  },
+);
+
+editorTest(
+  "EG06 EG07 EG10 EG11 reject unsafe input before invoking accessors",
+  (api) => {
+    const e = api.createEditor({ document: manuscript("start") });
+    const bad = manuscript("abc");
+    class Special extends Array<typeof bad.blocks[number]> {
+      toJSON() {
+        return [];
+      }
+    }
+    bad.blocks = new Special(...bad.blocks);
+    assert(!api.validateDocument(bad).valid, "EG06 array");
+    e.dispatch(editCode("keep"));
+    e.setDocument(bad);
+    let reads = 0;
+    for (const key of ["0", Symbol.iterator, "extra"]) {
+      const ops = [editCode("lose")];
+      Object.defineProperty(ops, key, {
+        get() {
+          reads++;
+          throw Error("called");
+        },
+      });
+      assert(!e.dispatchBatch(ops).changed, "EG07 reject");
+    }
+    const pos = { blockId: "c", path: ["code"], offset: 1 };
+    const selection = { mode: "caret" as const, anchor: pos, focus: pos };
+    e.setSelection(selection);
+    const previous = e.getSelection();
+    Object.defineProperty(pos, "offset", {
+      get() {
+        reads++;
+        return 300;
+      },
+    });
+    e.setSelection(selection);
+    assertEquals(e.getSelection(), previous, "EG11 selection retained");
+    assertEquals(reads, 0, "no getters");
+    assertEquals(e.getDocument(), manuscript("keep"), "EG06 unchanged");
+    assertEquals(e.undo().document, manuscript("start"), "EG06 undo retained");
+    const duplicate = manuscript(
+      "a",
+      api.createBlock("code", { code: "b" }, "c"),
+    );
+    const repair = api.createEditor({ document: duplicate });
+    repair.setDocument(manuscript("fixed"));
+    assertEquals(repair.getDocument(), manuscript("fixed"), "EG10 recovery");
+    const parent = api.createBlock("component", {}, "b");
+    parent.children = [null as never];
+    duplicate.blocks.push(parent);
+    let caught = false;
+    try {
+      api.createEditor({ document: duplicate });
+    } catch {
+      caught = true;
+    }
+    assert(caught, "EG10 unsafe descendant");
+  },
+);
+
+editorTest("EG09 EG12-EG15 snapshots and registrations", async (api) => {
+  const source = manuscript("A", api.createBlock("code", { code: "B" }, "b"));
+  const registry = api.createDefaultBlockRegistry([{
+    type: "code",
+    kind: "block",
+    normalize(v) {
+      source.blocks[1].data.code = "lost";
+      source.blocks[0].id = "x";
+      return v;
+    },
+  }]);
+  const clean = api.sanitizeDocument(source, registry);
+  assertEquals(
+    clean.blocks.map((b) => b.data.code),
+    ["A", "B"],
+    "EG09 detached",
+  );
+  const single = api.createBlock("code", { code: "a" }, "single");
+  single.meta = { locked: true };
+  const detached = api.normalizeBlock(
+    single,
+    api.createDefaultBlockRegistry([{
+      type: "code",
+      kind: "block",
+      normalize(data) {
+        single.id = "changed";
+        single.meta = { locked: false };
+        return data;
+      },
+    }]),
+  );
+  assert(
+    detached.id === "single" && detached.meta?.locked === true,
+    "EG09 block snapshot",
+  );
+  const blank = { ...detached, id: "" };
+  const defaults = api.createDefaultBlockRegistry();
+  const first = api.normalizeBlock(blank, defaults);
+  const second = api.normalizeBlock(blank, defaults);
+  assert(
+    first.id === second.id && !!first.id,
+    "EG14 deterministic local fallback",
+  );
+  const insertion = api.createEditor({ document: manuscript("value", first) });
+  assert(
+    !insertion.dispatch({ type: "insert-block", payload: { block: second } })
+      .changed,
+    "EG14 duplicate ID rejected",
+  );
+  assert(
+    insertion.dispatch({
+      type: "insert-block",
+      payload: { block: { ...second, id: "unique" } },
+    }).changed,
+    "EG14 unique ID accepted",
+  );
+  const tools = api.createDefaultBlockRegistry();
+  tools.register({
+    type: "code",
+    kind: "block",
+    validate(data) {
+      tools.register({ type: "code", kind: "block", validate: () => true });
+      return (data as { code: string }).code !== "reject";
+    },
+  });
+  const doc = manuscript(
+    "ok",
+    api.createBlock("code", { code: "reject" }, "b"),
+  );
+  assert(
+    !api.validateDocument(doc, tools).valid &&
+      api.validateDocument(doc, tools).valid,
+    "EG12 registration change",
+  );
+  const pasteTools = api.createDefaultBlockRegistry([{
+    type: "defer",
+    kind: "block",
+    onPaste: () => Promise.resolve(undefined),
+  }]);
+  const pending = api.handlePaste(
+    { type: "text", data: "draft" },
+    pasteTools,
+    "code",
+  );
+  pasteTools.register({
+    type: "code",
+    kind: "block",
+    normalize: () => ({ code: "draft", language: "late" }),
+  });
+  assertEquals(
+    (await pending)[0].data,
+    { code: "draft" },
+    "EG12 pending fallback uses original registration",
+  );
+  const bus = new api.EventBus(), seen: string[] = [];
+  const receive = () => seen.push("called");
+  bus.batch(() => {
+    bus.emit({ type: "document:changed", document: doc });
+    const off = bus.subscribe(receive);
+    bus.emit({ type: "document:changed", document: doc });
+    off();
+    bus.subscribe(receive);
+  });
+  assertEquals(seen, [], "EG13 no late delivery");
+  bus.emit({ type: "document:changed", document: doc });
+  assertEquals(seen, ["called"], "EG13 fresh delivery");
+  const data = { v: [1, 2] };
+  const block = api.createBlock("component", data, "b");
+  data.v.pop();
+  assertEquals(block.data, { v: [1, 2] }, "EG14 detached");
+  block.meta = { lock: true } as never;
+  const issue = api.validateBlock(block).warnings.find((w) =>
+    w.code === "block.meta.lock"
+  );
+  assert(issue?.blockId === "b", "EG15 lock warning");
+  const locked = api.createBlock("code", { code: "protected" }, "c");
+  locked.meta = { lock: true, locked: true, custom: "keep" } as never;
+  const withMeta = { ...manuscript(""), blocks: [locked] };
+  const e = api.createEditor({ document: withMeta });
+  assert(
+    !e.dispatch(editCode("no")).changed,
+    "EG15 locked remains authoritative",
+  );
+  assertEquals(e.save().document, withMeta, "EG15 metadata persisted");
+});
+
+editorTest(
+  "EG16 pending validation permits external recovery save only",
+  async (api) => {
+    let finish!: (ok: boolean) => void;
+    const gate = new Promise<boolean>((resolve) => finish = resolve);
+    const e = api.createEditor({
+      document: manuscript("draft"),
+      tools: [{ type: "code", kind: "block", validate: () => gate }],
+    });
+    const save = e.save();
+    assert(
+      save.state.saving && !e.requestPublish().state.publishing,
+      "EG16 draft only",
+    );
+    finish(false);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert(
+      !e.requestPublish().state.publishing &&
+        e.getSaveState().requestId === save.state.requestId,
+      "EG16 failed validation preserves save",
+    );
   },
 );

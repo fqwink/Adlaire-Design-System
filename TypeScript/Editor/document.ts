@@ -35,7 +35,11 @@ export function createBlock(
   const initial = Object.keys(data).length === 0
     ? defaultBlockTools().find((tool) => tool.type === type)?.create?.()
     : undefined;
-  return { id, type, data: isRecord(initial) ? initial : data };
+  return {
+    id,
+    type,
+    data: isRecord(initial) ? initial : structuredClone(data),
+  };
 }
 
 export function createId(prefix = "block"): string {
@@ -184,9 +188,15 @@ async function pasteBlock(
   if (
     !isRecord(normalized) || !jsonValue(normalized) ||
     !validBlockData(tool.type, normalized)
-  ) return;
+  ) {
+    if (blockFields.has(tool.type)) {
+      throw new TypeError("Invalid normalized paste data: " + tool.type);
+    }
+    return;
+  }
   // Take a detached copy before waiting for asynchronous validation.
   const data = cloneJson(normalized);
+  preserveStandardData(tool.type, raw, data);
   if (tool.normalize) {
     const again = tool.normalize(cloneJson(data));
     if (!jsonValue(again) || !sameData(again, data)) {
@@ -227,6 +237,7 @@ export async function handlePaste(
   registry: ToolRegistry,
   defaultBlock = "paragraph",
 ): Promise<EditorBlock[]> {
+  registry = new ToolRegistry(registry.list());
   const input = structuredClone(event);
   for (const tool of registry.list()) {
     if (tool.kind !== "block" || !tool.onPaste) continue;
@@ -255,6 +266,9 @@ export function normalizeDocument(
   document: EditorDocument,
   registry: ToolRegistry,
 ): EditorDocument {
+  if (!jsonValue(document)) throw new TypeError("Expected JSON document.");
+  document = cloneDocument(document);
+  registry = new ToolRegistry(registry.list());
   return {
     id: typeof document?.id === "string" && document.id.length > 0
       ? document.id
@@ -264,7 +278,7 @@ export function normalizeDocument(
       ? document.schemaVersion
       : "1.0.0",
     blocks: Array.isArray(document?.blocks)
-      ? document.blocks.map((block) => normalizeBlock(block, registry, true))
+      ? document.blocks.map((block) => normalizeSnapshot(block, registry, true))
       : [],
     ...(document?.meta === undefined
       ? {}
@@ -276,6 +290,18 @@ export function normalizeBlock(
   block: EditorBlock,
   registry: ToolRegistry,
   checkPaste = false,
+): EditorBlock {
+  if (!jsonValue(block)) throw new TypeError("Expected JSON block.");
+  // A leaf resolves its only tool before the callback. Freeze the registry
+  // once when later child lookups can observe re-registration.
+  if (block.children?.length) registry = new ToolRegistry(registry.list());
+  return normalizeSnapshot(cloneJson(block), registry, checkPaste);
+}
+
+function normalizeSnapshot(
+  block: EditorBlock,
+  registry: ToolRegistry,
+  checkPaste: boolean,
 ): EditorBlock {
   const rawType = typeof block?.type === "string" && block.type.length > 0
     ? block.type
@@ -297,6 +323,18 @@ export function normalizeBlock(
   if (!isRecord(data) || !jsonValue(data)) {
     throw new TypeError("Invalid normalization result: " + type);
   }
+  if (type === rawType) {
+    preserveStandardData(type, block.data, data);
+    if (
+      checkPaste && !blockFields.has(type) && tool?.normalize &&
+      !sameData(data, block.data)
+    ) {
+      const next = tool.normalize(cloneJson(data));
+      if (!jsonValue(next) || !sameData(next, data)) {
+        throw new TypeError("Unstable normalization: " + type);
+      }
+    }
+  }
   // The tool may have changed since handlePaste validated its output.
   // The ID only adds a check. It never skips normalization or validation.
   if (
@@ -316,7 +354,7 @@ export function normalizeBlock(
   };
   if (Array.isArray(block?.children) && block.children.length > 0) {
     normalized.children = block.children.map((child) =>
-      normalizeBlock(child, registry, checkPaste)
+      normalizeSnapshot(child, registry, checkPaste)
     );
   }
   return normalized;
@@ -445,6 +483,22 @@ const blockFields = new Map<string, string[]>([
   ["divider", []],
   ["unsupported", ["originalType", "originalData"]],
 ]);
+// Compare the canonical meaning of valid standard inputs. Display-only
+// sanitization of malformed drafts still follows the existing recovery rules.
+const standardNormalizers = new Map(
+  defaultBlockTools().map((t) => [t.type, t.normalize]),
+);
+function preserveStandardData(type: string, raw: unknown, changed: unknown) {
+  if (
+    !blockFields.has(type) || sameData(raw, changed) ||
+    !validBlockData(type, raw)
+  ) return;
+  const normalize = standardNormalizers.get(type);
+  if (
+    !normalize || !validBlockData(type, changed) ||
+    !sameData(normalize(raw), normalize(changed))
+  ) throw new TypeError("Lossy standard block conversion: " + type);
+}
 export function retainedFields(
   type: string,
   data: Record<string, unknown>,
@@ -766,6 +820,9 @@ export function jsonValue(value: unknown, depth = 0): boolean {
     !Array.isArray(value) &&
     Object.getPrototypeOf(value) !== Object.prototype &&
     Object.getPrototypeOf(value) !== null
+  ) return false;
+  if (
+    Array.isArray(value) && Object.getPrototypeOf(value) !== Array.prototype
   ) return false;
   const keys = Object.keys(value);
   if (

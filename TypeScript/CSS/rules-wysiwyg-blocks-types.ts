@@ -57,6 +57,9 @@ export const WYSIWYG_BLOCKS_TYPES_CSS =
 .adlaire-wysiwyg-block-label {
   display: inline-flex;
   width: fit-content;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  box-sizing: border-box;
   overflow-wrap: anywhere;
   align-items: center;
   padding: 6px 10px;

@@ -33,20 +33,20 @@
     ]
   },
   "javaScriptSourceHashes": {
-    "TypeScript/Editor/commands.ts": "039bcc85c36b7bd859c2cedbfa31534fe6e05be76e04d14b2cd0e852003415c0",
-    "TypeScript/Editor/core.ts": "2fab29c5e76e054d220edbbf79560d8d3c0237a32084ed3b73fbdc914125cf0d",
-    "TypeScript/Editor/document.ts": "eb94c1e87a8ac44513b18a2fdd605cb63e01a857df4facf1e56b80001b4edf87",
-    "TypeScript/Editor/events.ts": "df8e86fe6f9cbe1bcd684d0c0838a61fb8a7d309a14a32be9742389b408e6576",
+    "TypeScript/Editor/commands.ts": "09b871216b27ce8c930d545cac72ff629c5d8860d0ee6c2f6ae63ef516cefe74",
+    "TypeScript/Editor/core.ts": "02568d46be6f26d806bf375ea2a109201a34f02840257b1c8b41e5c7aa51896e",
+    "TypeScript/Editor/document.ts": "57320bd111e2fb0fd2ee546a63252f289e298c68c68ce7509c5c826b8bdabe4b",
+    "TypeScript/Editor/events.ts": "c0c85dac54b7d03fe035d16a9998df2ec877b2ffc9e44c5d020f19328c32460e",
     "TypeScript/Editor/history.ts": "e75197237907d4f19785d2dbe2c5a6d387cd489e48bcf9bac0559f1ac4a777a2",
     "TypeScript/Editor/index.ts": "8277b67da06f4c2155e798735ceae7d615629b20cf5286c67cab0f295730491b",
     "TypeScript/Editor/selection.ts": "97d429da9343c6fc2406b00586c7a1ab7ae2019b420363c2ff52356140cf9ed1",
     "TypeScript/Editor/types.ts": "bafbea16995870311ee8f16c38bd9d34739fccc8f3e688aab7ff9fa3eaf4704d",
-    "TypeScript/Editor/validation.ts": "9a7568d7f063727f7e75b02cd5fddb2ebcde603796d478a3734c614abd80dd19",
-    "TypeScript/EditorUI/wysiwyg.ts": "671d984de567e75a83ccebec7bfa7d1807e08f21e2a06927ec4fe88577bb33b0",
-    "TypeScript/UI/components.ts": "111df7d2cc3ad4630a5def474268d21ff3b120f42dc71c4b3bcb849b08460e69",
-    "TypeScript/UI/content.ts": "4e5b15c8f19973e0b03b1c15089598c3729b17f7aa993d2d6c337a4b12177375",
-    "TypeScript/UI/dom.ts": "8e0e2dac87d51915bc3ddfd3fbbd95bc3c565623c2095292aaa65a3552206887",
-    "TypeScript/UI/forms.ts": "e2919e8c165cbcf9fe7ab334faf47d834ee58aaa04a280b229e56462766d55a0"
+    "TypeScript/Editor/validation.ts": "96b1b25a1484fde63c8ee1717ac8b2963de733b43dc4c9af26d4ac59a126a2b4",
+    "TypeScript/EditorUI/wysiwyg.ts": "d8e1a4abe7e776ea6ddcdea0822569ba94b5feab8af453bd736fa160dcb6d4e1",
+    "TypeScript/UI/components.ts": "7ea39cabcc1d2c30f6a0df65c57d3591c2da6ff84b13a89fa1387cba1d189941",
+    "TypeScript/UI/content.ts": "314dd197455943e6e9ae6c24b63422999ffa945dff0575e1c464ebfc76c2eafd",
+    "TypeScript/UI/dom.ts": "7e58cbb983b39ef4748cb36fec8e82ff5d4a85e15dde4ff3e9230cc407aab7d8",
+    "TypeScript/UI/forms.ts": "71df6fc9ea994148a599703e1213fd9a6d61f23fe68a8862a294da76a87deb7e"
   },
   "generatedJavaScriptPairs": [
     {
@@ -54,8 +54,8 @@
       "source": "TypeScript/UI/components.ts",
       "generated": "UI/components.js",
       "header": "/* Adlaire-Design component interactions */",
-      "bytes": 70546,
-      "sha256": "743db4845e229b2be22b8323a5de07e5d73d73a0452418e88965da02b64024bc",
+      "bytes": 71428,
+      "sha256": "7022020ccd767699ae8f435a57099c3d1f91851673007105c4d5c8fef34de2d7",
       "parityTerms": [
         "data-adlaire-toggle",
         "data-adlaire-dismiss",
@@ -73,8 +73,8 @@
       "source": "TypeScript/UI/forms.ts",
       "generated": "UI/forms.js",
       "header": "/* Adlaire-Design form interactions */",
-      "bytes": 56535,
-      "sha256": "f6abe8144aeb0e73c1d7894ddc77d6137fd0d262ace48a216e5b2918eed96550",
+      "bytes": 59069,
+      "sha256": "17e3c4cf8244b2ed5a98190b369ca149cce3474b6caa3296b969a41c71d69701",
       "parityTerms": [
         "data-adlaire-filter-input",
         "data-adlaire-combobox-input",
@@ -92,8 +92,8 @@
       "source": "TypeScript/UI/content.ts",
       "generated": "UI/content.js",
       "header": "/* Adlaire-Design content interactions */",
-      "bytes": 19624,
-      "sha256": "2311d1e5a0fc336c262a5dbf1a14adaaf0f1dd75f2a3d8c9506a6079efbc8dda",
+      "bytes": 20510,
+      "sha256": "e544de82d78690fa340b6834b8368a7d1e0deff1a9b2f8fbe2dabc72d80f08fb",
       "parityTerms": [
         "data-adlaire-sort",
         "data-adlaire-code-copy",
@@ -109,8 +109,8 @@
       "source": "TypeScript/EditorUI/wysiwyg.ts",
       "generated": "EditorUI/wysiwyg.js",
       "header": "/* Adlaire-Design WYSIWYG editor interactions */",
-      "bytes": 19204,
-      "sha256": "47167b6a03d54a662cdbcf8220ee2c021a8e970e378bf24d694c358a5ca7f061",
+      "bytes": 21127,
+      "sha256": "268fb35253cf5319454101bb26b497602259dc8f63a39df0beba7085deac74b2",
       "parityTerms": [
         "data-adlaire-wysiwyg-mode",
         "data-adlaire-wysiwyg-toggle",
@@ -127,8 +127,8 @@
       "source": "TypeScript/Editor/index.ts",
       "generated": "EditorUI/editor.js",
       "header": "/* Adlaire-Design editor core */",
-      "bytes": 92730,
-      "sha256": "2811dc0e1cf6572ad60f94986720e3b960e2f53bed5771e34d04315fc99a8673",
+      "bytes": 95447,
+      "sha256": "1b1f882439c3579d0ee7c06e53fc0bfa73de398951fa624e7254d81cf0a9391c",
       "parityTerms": [
         "AdlaireEditor",
         "HeadlessEditorController",

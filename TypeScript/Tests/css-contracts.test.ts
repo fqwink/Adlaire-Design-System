@@ -15,6 +15,9 @@ import {
 } from "../JavaScript/generate.ts";
 import {
   assertReadable,
+  contract,
+  contractBytes,
+  contractPath,
   generationLock,
   pendingPath,
   recoveryPath,
@@ -22,6 +25,12 @@ import {
 import { assert, assertEquals, unique, withGlobals } from "./assertions.ts";
 
 Deno.test("V10 responsive conditions use the approved inclusive breakpoints", () => {
+  assert(
+    Deno.readTextFileSync("EditorUI/wysiwyg.css").includes(
+      "@container adlaire-editor (max-width: 150px)",
+    ),
+    "WE06 independent parent width",
+  );
   const widths = { sm: 480, md: 768, lg: 1024, xl: 1200 };
   const tokens = Deno.readTextFileSync("Tokens/breakpoints.css");
   assertEquals(
@@ -45,7 +54,10 @@ Deno.test("V10 responsive conditions use the approved inclusive breakpoints", ()
   };
   for (const [path, limits] of Object.entries(expected)) {
     const declarations = [
-      ...Deno.readTextFileSync(path).matchAll(
+      ...Deno.readTextFileSync(path).replace(
+        /@container adlaire-editor \(max-width: 150px\)/g,
+        "",
+      ).matchAll(
         /\((min|max)-width:\s*(\d+)px\)/g,
       ),
     ];
@@ -300,6 +312,10 @@ Deno.test("G01 G06 G07 placement, recovery and verification across failures", as
     let count = 0, injected = false;
     const read = (p: string) => overlay.get(p) ?? deno.readFileSync(p);
     const io = {
+      mkdir() {},
+      readDirSync() {
+        return [];
+      },
       version: deno.version,
       build: deno.build,
       errors: deno.errors,
@@ -368,7 +384,10 @@ Deno.test("G01 G06 G07 placement, recovery and verification across failures", as
         assert(overlay.delete(p), "unexpected cleanup " + p);
       },
     };
-    await withGlobals({ Deno: io }, async () => {
+    await withGlobals({
+      Deno: io,
+      console: { ...console, log() {/* isolated placement paths */} },
+    }, async () => {
       const inputs = new Map([[input, read(input)]]);
       if (fault === "input") overlay.set(input, outside);
       const run = () =>
@@ -410,7 +429,7 @@ Deno.test("G01 G06 G07 placement, recovery and verification across failures", as
         await refused(() => generateSafely("recover"), /Concurrent change/);
         if (fault === "duringLink") {
           const previous = [...overlay.keys()].find((p) =>
-            p.endsWith(".previous")
+            !p.startsWith("Work/") && p.endsWith(".previous")
           );
           assert(previous, "retain displaced file");
           assertEquals(read(previous), originals.get(first), "same bytes");
@@ -441,7 +460,9 @@ Deno.test("G01 G06 G07 placement, recovery and verification across failures", as
         await generateSafely("recover");
       }
       assert(
-        !overlay.has(generationLock) && overlay.size === names.length,
+        !overlay.has(generationLock) &&
+          [...overlay.keys()].filter((p) => !p.startsWith("Work/")).length ===
+            names.length,
         "journal, lock or temporary file leaked",
       );
       for (
@@ -477,5 +498,157 @@ Deno.test("Q14 grid inventory separates conditions, units and alternate fixtures
         gridRules("x", css).join(),
       "detect " + change,
     );
+  }
+});
+Deno.test("GN01 GN02 GN03 real files retain concurrent writes across all placement paths", async () => {
+  const deno = Deno,
+    cwd = deno.cwd(),
+    base = await deno.makeTempDir({ dir: "/tmp" });
+  const css = contract.repositoryInventory.generatedCss,
+    js = [...contract.repositoryInventory.generatedJavaScript, contractPath];
+  const enc = new TextEncoder();
+  try {
+    for (
+      const [mode, names] of [["generate-css", css], ["generate-js", js], [
+        "generate-all",
+        [...css, ...js],
+      ]] as const
+    ) {
+      for (const pos of [0, Math.floor(names.length / 2), names.length - 1]) {
+        for (const fault of ["before", "append", "unlink", "repeat", "ok"]) {
+          const root = await deno.makeTempDir({ dir: base });
+          deno.chdir(root);
+          for (const dir of ["Tokens", "UI", "EditorUI", "Tools/check"]) {
+            deno.mkdirSync(dir, { recursive: true });
+          }
+          deno.writeFileSync(contractPath, contractBytes);
+          const originals = new Map(
+            names.map((path) =>
+              [
+                path,
+                path === contractPath
+                  ? contractBytes
+                  : enc.encode("old" + path),
+              ] as const
+            ),
+          );
+          for (const [path, bytes] of originals) {
+            deno.writeFileSync(path, bytes);
+          }
+          const target = names[pos], files = new Map(originals);
+          // Reach the fault after real preceding writes, including a JSON
+          // placement when the contract is the final JavaScript target.
+          for (const path of names) files.set(path, enc.encode("new " + path));
+          let hits = 0;
+          const handle = deno.openSync(target, { append: true });
+          const io = Object.create(deno);
+          io.remove = async (path: string) => {
+            if (path.startsWith(target + ".") && path.endsWith(".previous")) {
+              hits++;
+              if (hits === 1 && fault === "append") {
+                handle.writeSync(enc.encode("!"));
+                handle.syncSync();
+              }
+              if (fault === "repeat" || (fault === "unlink" && hits === 1)) {
+                throw Error("unlink failure");
+              }
+            }
+            await deno.remove(path);
+          };
+          io.rename = async (from: string, to: string) => {
+            if (fault === "before" && from === target) {
+              const proc = await new deno.Command(deno.execPath(), {
+                args: [
+                  "eval",
+                  "Deno.writeTextFileSync(Deno.args[0],'!',{append:true})",
+                  from,
+                ],
+              }).output();
+              assert(proc.success, "GN03 writer");
+            }
+            await deno.rename(from, to);
+          };
+          try {
+            await withGlobals({
+              Deno: io,
+              console: { ...console, log() {/* isolated placement paths */} },
+            }, async () => {
+              const run = () =>
+                install(
+                  mode,
+                  files,
+                  originals,
+                  new Map(),
+                  () => Promise.resolve(),
+                );
+              if (fault === "ok") await run();
+              else await refused(run, /Concurrent change|unlink failure/);
+            });
+          } finally {
+            handle.close();
+          }
+          const label = [mode, pos, fault].join(" ");
+          for (const [path, original] of originals) {
+            const expected = fault === "ok"
+              ? files.get(path)
+              : path === target && fault === "before"
+              ? new Uint8Array([...original, 33])
+              : original;
+            assertEquals(deno.readFileSync(path), expected, label + " " + path);
+          }
+          if (fault === "append") {
+            const backups = Array.from(deno.readDirSync("Work"));
+            assert(
+              backups.some((b) =>
+                deno.readTextFileSync("Work/" + b.name) ===
+                  new TextDecoder().decode(originals.get(target)) + "!"
+              ),
+              label + " recover append",
+            );
+          }
+          if (fault === "repeat") {
+            assert(deno.statSync(recoveryPath).isFile, label + " keep journal");
+            // A correct hash and matching inode do not establish ownership.
+            const other = target + "." + crypto.randomUUID() + ".tmp.previous";
+            const link = "Work/" + other.replaceAll("/", "_");
+            deno.writeFileSync(other, originals.get(target)!);
+            deno.linkSync(other, link);
+            await refused(
+              () => generateSafely("recover"),
+              /Unknown displaced file/,
+            );
+            assertEquals(
+              deno.readFileSync(other),
+              originals.get(target),
+              label + " unknown retained",
+            );
+            deno.removeSync(other);
+            await generateSafely("recover");
+            assertEquals(
+              deno.readFileSync(link),
+              originals.get(target),
+              label + " unchanged link",
+            );
+            deno.linkSync(link, other);
+            await refused(() => assertReadable(), /recovery pending/);
+            deno.removeSync(other);
+          }
+          if (fault === "unlink" || fault === "ok" || fault === "repeat") {
+            await assertReadable();
+            for (const dir of ["Tokens", "UI", "EditorUI", "Tools/check"]) {
+              assert(
+                !Array.from(deno.readDirSync(dir)).some((f) =>
+                  f.name.includes(".tmp")
+                ),
+                label + " no temporary aliases",
+              );
+            }
+          }
+        }
+      }
+    }
+  } finally {
+    deno.chdir(cwd);
+    await deno.remove(base, { recursive: true });
   }
 });

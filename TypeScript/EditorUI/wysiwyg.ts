@@ -1,10 +1,10 @@
 /// <reference lib="dom" />
 import {
+  controlledTarget,
   eventSourceElement,
   isAvailableItem,
   isDisabledInteraction,
   isNativeInteractive,
-  safeDocumentQuery,
   safeScopedQueryAll,
   setBooleanAttribute,
   setOpenState,
@@ -68,6 +68,12 @@ import {
       root && editorRoot(item) === editorRoot(root)
     );
   }
+  function childControl(source: Element | null, parent: Element | null) {
+    const control = source?.closest(
+      "button,a[href],input,select,textarea,[contenteditable=true],[role=button]",
+    );
+    return !!control && control !== parent && parent?.contains(control);
+  }
   function editingText(source: Element | null) {
     return source?.closest("input,textarea,select") ||
       (source instanceof HTMLElement
@@ -86,7 +92,9 @@ import {
     for (const item of items) item.tabIndex = item === entry ? 0 : -1;
   }
   function setMode(root: Element, mode: string): void {
-    root.setAttribute("data-adlaire-wysiwyg-mode", mode);
+    if (root.getAttribute("data-adlaire-wysiwyg-mode") !== mode) {
+      root.setAttribute("data-adlaire-wysiwyg-mode", mode);
+    }
     editorItems(root, "[data-adlaire-wysiwyg-mode]").forEach(
       (trigger) => {
         const selected =
@@ -99,16 +107,8 @@ import {
   }
 
   function targetFor(trigger: Element): HTMLElement | null {
-    const selector = trigger.getAttribute("data-adlaire-wysiwyg-target") ??
-      trigger.getAttribute("aria-controls");
-    if (!selector) return null;
-    const root = editorRoot(trigger);
-    const id = document.getElementById(
-      selector.startsWith("#") ? selector.slice(1) : selector,
-    );
-    if (id && editorRoot(id) === root) return id;
-    if (root) return editorItems(root, selector)[0] ?? null;
-    return safeDocumentQuery(selector);
+    const target = controlledTarget(trigger, "data-adlaire-wysiwyg-target");
+    return target && editorRoot(target) === editorRoot(trigger) ? target : null;
   }
 
   const wysiwygPrimaryClickBindings: readonly WysiwygClickBinding[] = [
@@ -133,6 +133,7 @@ import {
     const match = closestBoundTrigger(source, bindings);
     if (!match) return false;
     const [trigger, binding] = match;
+    if (childControl(source, trigger)) return false;
     binding.handle(trigger);
     return true;
   }
@@ -327,7 +328,9 @@ import {
     const item = source?.closest(
       "[data-adlaire-wysiwyg-slash-item], [data-adlaire-wysiwyg-suggestion], .adlaire-wysiwyg-slash-item, .adlaire-wysiwyg-suggestion, .adlaire-wysiwyg-assist-suggestion",
     );
-    if (!(item instanceof HTMLElement)) return false;
+    if (!(item instanceof HTMLElement) || childControl(source, item)) {
+      return false;
+    }
 
     const owner =
       ".adlaire-wysiwyg-mobile-sheet, .adlaire-wysiwyg-slash-menu, .adlaire-wysiwyg-suggestion-card, .adlaire-wysiwyg-assist-panel";
@@ -373,7 +376,8 @@ import {
       "[data-adlaire-wysiwyg-mode], [data-adlaire-wysiwyg-toolbar-group], [data-adlaire-wysiwyg-select]",
     );
     if (
-      !(item instanceof HTMLElement) || item.matches(".adlaire-wysiwyg") ||
+      !(item instanceof HTMLElement) || childControl(source, item) ||
+      item.matches(".adlaire-wysiwyg") ||
       isDisabledInteraction(item) ||
       isWysiwygDisabled(item)
     ) return false;
@@ -424,11 +428,21 @@ import {
   function initializeCompositeState(
     rootSelector: string,
     itemSelector: string,
+    scope: Element | Document = document,
   ): void {
-    safeScopedQueryAll(document, rootSelector).forEach((root) => {
-      const items = editorItems(root, itemSelector).filter((item) =>
-        item.closest(rootSelector) === root && isAvailableItem(item)
+    safeScopedQueryAll(scope, rootSelector).forEach((root) => {
+      const owned = editorItems(root, itemSelector).filter((item) =>
+        item.closest(rootSelector) === root
       );
+      const items = owned.filter(isAvailableItem);
+      for (const item of owned) {
+        if (!items.includes(item)) {
+          item.tabIndex = -1;
+          setBooleanAttribute(item, "aria-selected", false);
+          item.classList.toggle("is-selected", false);
+          item.classList.toggle("adlaire-wysiwyg-command-active", false);
+        }
+      }
       const selected = items.find((item) =>
         item.getAttribute("aria-selected") === "true" ||
         item.classList.contains("is-selected")
@@ -439,6 +453,34 @@ import {
     });
   }
 
+  function syncEntries(root: Element) {
+    const mode = root.getAttribute("data-adlaire-wysiwyg-mode");
+    if (mode) setMode(root, mode);
+    else syncModeEntry(root);
+    for (
+      const [selector, attribute] of [[
+        "[data-adlaire-wysiwyg-select]",
+        "aria-selected",
+      ], ["[data-adlaire-wysiwyg-toolbar-group]", "aria-pressed"]]
+    ) {
+      const items = editorItems(root, selector);
+      const available = items.filter(isAvailableItem);
+      const entry = available.find((item) =>
+        item.getAttribute(attribute) === "true"
+      ) ?? available[0];
+      for (const item of items) item.tabIndex = item === entry ? 0 : -1;
+    }
+    initializeCompositeState(
+      ".adlaire-wysiwyg-slash-menu, .adlaire-wysiwyg-mobile-sheet",
+      "[data-adlaire-wysiwyg-slash-item], .adlaire-wysiwyg-slash-item",
+      root,
+    );
+    initializeCompositeState(
+      ".adlaire-wysiwyg-suggestion-card, .adlaire-wysiwyg-assist-panel",
+      "[data-adlaire-wysiwyg-suggestion], .adlaire-wysiwyg-suggestion, .adlaire-wysiwyg-assist-suggestion",
+      root,
+    );
+  }
   function initializeWysiwygState(): void {
     safeScopedQueryAll(document, ".adlaire-wysiwyg").forEach((root) => {
       if (root.matches(".adlaire-wysiwyg-readonly,.adlaire-wysiwyg-locked")) {
@@ -462,6 +504,7 @@ import {
         "[data-adlaire-wysiwyg-select][aria-selected='true'], .adlaire-wysiwyg-block-selected",
       )[0];
       if (selectedBlock) selectBlock(selectedBlock);
+      syncEntries(root);
     });
   }
 
@@ -483,7 +526,7 @@ import {
         }
       }
     }
-    for (const root of roots) syncModeEntry(root);
+    for (const root of roots) syncEntries(root);
   }).observe(document, {
     subtree: true,
     childList: true,

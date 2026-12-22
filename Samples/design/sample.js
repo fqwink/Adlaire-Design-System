@@ -28,6 +28,20 @@
     syncDark();
   }
 
+  var nav = document.querySelector('.sample-showcase-nav');
+  function updateNavigationOffset() {
+    var height = getComputedStyle(nav).position === 'sticky' ? Math.ceil(nav.getBoundingClientRect().height) : 0;
+    nav.querySelectorAll('a[href^="#"]').forEach(function (link) {
+      var heading = document.getElementById(link.hash.slice(1));
+      if (heading) heading.style.scrollMarginBlockStart = height + 'px';
+    });
+  }
+  if (nav) {
+    updateNavigationOffset();
+    new ResizeObserver(updateNavigationOffset).observe(nav);
+    window.addEventListener('resize', updateNavigationOffset);
+  }
+
   var navLinks = document.querySelectorAll('.sample-showcase-nav a');
   function syncLocation() {
     navLinks.forEach(function (link) {

@@ -58,7 +58,7 @@ Use pull requests and merge commits for `main`. After merging, verify remote bra
 sh Tools/check/check-adlaire-design.sh --release-check
 ```
 
-If a check fails, use the bracketed check name, file and expected value to locate the cause. Fix it and rerun the same check. The [release criteria](Master_Spec#検査結果の判定) require zero known check failures and zero unresolved bugs.
+If a check fails, use the bracketed check name, file and expected value to locate the cause. Fix it and rerun the same check. The [release criteria](Master_Spec#検査結果の判定) require zero known check failures and zero unresolved bugs. Keep the release decision pending if external or visual evidence is missing. Each release check saves a separate Markdown record under `Work/`.
 
 ## Visual review and data integrity
 

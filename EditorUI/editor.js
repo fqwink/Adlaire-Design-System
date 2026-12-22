@@ -20,7 +20,7 @@ function createBlock(type, data = {}, id = createId(type)) {
   return {
     id,
     type,
-    data: isRecord(initial) ? initial : data
+    data: isRecord(initial) ? initial : structuredClone(data)
   };
 }
 function createId(prefix = "block") {
@@ -147,9 +147,15 @@ async function pasteBlock(tool, raw, fallback) {
   if (!isRecord(raw) || !jsonValue(raw)) return;
   if (blockFields.has(tool.type) && !validBlockData(tool.type, raw)) throw new TypeError("Invalid paste data: " + tool.type);
   const normalized = tool.normalize ? tool.normalize(cloneJson(raw)) : raw;
-  if (!isRecord(normalized) || !jsonValue(normalized) || !validBlockData(tool.type, normalized)) return;
+  if (!isRecord(normalized) || !jsonValue(normalized) || !validBlockData(tool.type, normalized)) {
+    if (blockFields.has(tool.type)) {
+      throw new TypeError("Invalid normalized paste data: " + tool.type);
+    }
+    return;
+  }
   // Take a detached copy before waiting for asynchronous validation.
   const data = cloneJson(normalized);
+  preserveStandardData(tool.type, raw, data);
   if (tool.normalize) {
     const again = tool.normalize(cloneJson(data));
     if (!jsonValue(again) || !sameData(again, data)) {
@@ -188,6 +194,7 @@ function preservesPasteText(type, data, text) {
   return !blockFields.has(type) && containsText(data);
 }
 async function handlePaste(event, registry, defaultBlock = "paragraph") {
+  registry = new ToolRegistry(registry.list());
   const input = structuredClone(event);
   for (const tool of registry.list()){
     if (tool.kind !== "block" || !tool.onPaste) continue;
@@ -222,16 +229,26 @@ async function handlePaste(event, registry, defaultBlock = "paragraph") {
   ];
 }
 function normalizeDocument(document, registry) {
+  if (!jsonValue(document)) throw new TypeError("Expected JSON document.");
+  document = cloneDocument(document);
+  registry = new ToolRegistry(registry.list());
   return {
     id: typeof document?.id === "string" && document.id.length > 0 ? document.id : "document",
     schemaVersion: typeof document?.schemaVersion === "string" && document.schemaVersion.length > 0 ? document.schemaVersion : "1.0.0",
-    blocks: Array.isArray(document?.blocks) ? document.blocks.map((block)=>normalizeBlock(block, registry, true)) : [],
+    blocks: Array.isArray(document?.blocks) ? document.blocks.map((block)=>normalizeSnapshot(block, registry, true)) : [],
     ...document?.meta === undefined ? {} : {
       meta: cloneJson(asRecord(document.meta))
     }
   };
 }
 function normalizeBlock(block, registry, checkPaste = false) {
+  if (!jsonValue(block)) throw new TypeError("Expected JSON block.");
+  // A leaf resolves its only tool before the callback. Freeze the registry
+  // once when later child lookups can observe re-registration.
+  if (block.children?.length) registry = new ToolRegistry(registry.list());
+  return normalizeSnapshot(cloneJson(block), registry, checkPaste);
+}
+function normalizeSnapshot(block, registry, checkPaste) {
   const rawType = typeof block?.type === "string" && block.type.length > 0 ? block.type : "unsupported";
   const type = registry.has(rawType, "block") ? rawType : "unsupported";
   const rawData = asRecord(cloneJson(block?.data ?? {}));
@@ -245,6 +262,15 @@ function normalizeBlock(block, registry, checkPaste = false) {
   } : tool?.normalize ? tool.normalize(rawData) : rawData;
   if (!isRecord(data) || !jsonValue(data)) {
     throw new TypeError("Invalid normalization result: " + type);
+  }
+  if (type === rawType) {
+    preserveStandardData(type, block.data, data);
+    if (checkPaste && !blockFields.has(type) && tool?.normalize && !sameData(data, block.data)) {
+      const next = tool.normalize(cloneJson(data));
+      if (!jsonValue(next) || !sameData(next, data)) {
+        throw new TypeError("Unstable normalization: " + type);
+      }
+    }
   }
   // The tool may have changed since handlePaste validated its output.
   // The ID only adds a check. It never skips normalization or validation.
@@ -260,7 +286,7 @@ function normalizeBlock(block, registry, checkPaste = false) {
     }
   };
   if (Array.isArray(block?.children) && block.children.length > 0) {
-    normalized.children = block.children.map((child)=>normalizeBlock(child, registry, checkPaste));
+    normalized.children = block.children.map((child)=>normalizeSnapshot(child, registry, checkPaste));
   }
   return normalized;
 }
@@ -430,6 +456,17 @@ const blockFields = new Map([
     ]
   ]
 ]);
+// Compare the canonical meaning of valid standard inputs. Display-only
+// sanitization of malformed drafts still follows the existing recovery rules.
+const standardNormalizers = new Map(defaultBlockTools().map((t)=>[
+    t.type,
+    t.normalize
+  ]));
+function preserveStandardData(type, raw, changed) {
+  if (!blockFields.has(type) || sameData(raw, changed) || !validBlockData(type, raw)) return;
+  const normalize = standardNormalizers.get(type);
+  if (!normalize || !validBlockData(type, changed) || !sameData(normalize(raw), normalize(changed))) throw new TypeError("Lossy standard block conversion: " + type);
+}
 function retainedFields(type, data) {
   const fields = blockFields.get(type);
   if (fields && Object.keys(data).some((key)=>!fields.includes(key))) {
@@ -707,6 +744,7 @@ function jsonValue(value, depth = 0) {
   if (typeof value === "number") return Number.isFinite(value);
   if (!isContainer(value)) return false;
   if (!Array.isArray(value) && Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null) return false;
+  if (Array.isArray(value) && Object.getPrototypeOf(value) !== Array.prototype) return false;
   const keys = Object.keys(value);
   if (Array.isArray(value) && (keys.length !== value.length || keys.some((key, i)=>key !== String(i)))) return false;
   if (Reflect.ownKeys(value).length !== keys.length + (Array.isArray(value) ? 1 : 0)) return false;
@@ -855,10 +893,15 @@ return { isValidPosition, isValidSelection, normalizeSelection, getFirstBlockPos
 })();
 const module_events = (() => {
 class EventBus {
-  #listeners = new Set();
+  #listeners = new Map();
   subscribe(listener) {
-    this.#listeners.add(listener);
-    return ()=>this.#listeners.delete(listener);
+    const key = this.#listeners.get(listener) ?? Symbol();
+    this.#listeners.set(listener, key);
+    return ()=>{
+      if (this.#listeners.get(listener) === key) {
+        this.#listeners.delete(listener);
+      }
+    };
   }
   #queue = [];
   #generation = 0;
@@ -881,14 +924,16 @@ class EventBus {
   emit(event, current = ()=>true) {
     const generation = this.#generation;
     // With no listeners an unobserved document need not be cloned.
-    if (!this.#listeners.size && !this.#draining) return;
-    const queued = event.type === "document:changed" && !this.#listeners.size ? event : structuredClone(event);
-    this.batch(()=>this.#queue.push(()=>this.#deliver(queued, ()=>generation === this.#generation && current())));
-  }
-  #deliver(event, current) {
-    for (const listener of [
+    if (!this.#listeners.size) return;
+    const listeners = [
       ...this.#listeners
-    ]){
+    ];
+    const queued = structuredClone(event);
+    this.batch(()=>this.#queue.push(()=>this.#deliver(queued, listeners, ()=>generation === this.#generation && current())));
+  }
+  #deliver(event, listeners, current) {
+    for (const [listener, key] of listeners){
+      if (this.#listeners.get(listener) !== key) continue;
       if (!current()) break;
       try {
         listener(structuredClone(event));
@@ -917,10 +962,13 @@ function editorError(code, message, blockId, path) {
 return { EventBus, editorError };
 })();
 const module_validation = (() => {
-const { cloneJson, createDefaultBlockRegistry, isRecord, isSafeHref, isSafeResource, jsonValue, normalizeBlock, validBlockData } = module_document;
+const { cloneJson, createDefaultBlockRegistry, isRecord, isSafeHref, isSafeResource, jsonValue, normalizeBlock, ToolRegistry, validBlockData } = module_document;
 const { isValidSelection } = module_selection;
 const { editorError } = module_events;
 function sanitizeDocument(document, registry) {
+  if (!jsonValue(document)) throw new TypeError("Expected JSON document.");
+  document = cloneJson(document);
+  if (registry) registry = new ToolRegistry(registry.list());
   return {
     ...document,
     ...document.meta ? {
@@ -993,6 +1041,7 @@ function inspectStructure(document, registry) {
   if (document.meta !== undefined && !isRecord(document.meta)) {
     return editorError("document.meta.invalid", "Invalid document metadata.");
   }
+  let recoverable;
   const ids = new Set();
   function visit(blocks, path) {
     for (const [index, block] of blocks.entries()){
@@ -1010,10 +1059,10 @@ function inspectStructure(document, registry) {
         return editorError("block.invalid", "Invalid block, ID, type or data.", undefined, at());
       }
       if (block.meta !== undefined && !validBlockMeta(block.meta)) {
-        return editorError("block.meta.invalid", "Invalid block metadata.", block.id, at());
+        recoverable ??= editorError("block.meta.invalid", "Invalid block metadata.", block.id, at());
       }
       if (ids.has(block.id)) {
-        return editorError("block.id.duplicate", "Duplicate block ID.", block.id, at());
+        recoverable ??= editorError("block.id.duplicate", "Duplicate block ID.", block.id, at());
       }
       ids.add(block.id);
       if (block.children !== undefined) {
@@ -1026,14 +1075,14 @@ function inspectStructure(document, registry) {
         ]);
         if (error) return error;
         if (block.children.length && registry && !registry.get(block.type, "block")?.allowsChildren) {
-          return editorError("block.children.notAllowed", "Nested blocks not allowed.", block.id, at());
+          recoverable ??= editorError("block.children.notAllowed", "Nested blocks not allowed.", block.id, at());
         }
       }
     }
   }
   return visit(document.blocks, [
     "blocks"
-  ]);
+  ]) ?? recoverable;
 }
 function inspectDocument(document, registry, selection) {
   const errors = [], warnings = [], pending = [];
@@ -1045,6 +1094,12 @@ function inspectDocument(document, registry, selection) {
       for (const block of blocks){
         if (block.type === "unsupported" || !registry?.has(block.type, "block")) {
           warnings.push(editorError("block.unsupported", "Unsupported block is preserved.", block.id));
+        }
+        if (block.meta && Object.hasOwn(block.meta, "lock")) {
+          warnings.push(editorError("block.meta.lock", "Only meta.locked protects a block.", block.id, [
+            "meta",
+            "lock"
+          ]));
         }
         const validFields = validBlockData(block.type, block.data);
         if (!validFields) {
@@ -1097,7 +1152,7 @@ function inspectInput(document, registry, selection) {
       ready: undefined
     };
   }
-  return inspectDocument(cloneJson(document), registry, cloneJson(selection));
+  return inspectDocument(cloneJson(document), registry && new ToolRegistry(registry.list()), cloneJson(selection));
 }
 function validateDocument(document, registry, selection) {
   return inspectInput(document, registry, selection).current;
@@ -1141,7 +1196,7 @@ function sanitizeValue(value) {
 return { sanitizeDocument, sanitizeBlock, validBlockMeta, inspectStructure, inspectDocument, validateDocument, validateDocumentAsync, validateBlock };
 })();
 const module_commands = (() => {
-const { asRecord, cloneJson, collectBlockIds, createDefaultBlockRegistry, createEmptyDocument, findBlock, findBlockLocation, flattenBlocks, isRecord, jsonValue, normalizeBlock, sameData, validBlockData } = module_document;
+const { asRecord, cloneJson, collectBlockIds, createDefaultBlockRegistry, createEmptyDocument, findBlock, findBlockLocation, flattenBlocks, isRecord, jsonValue, normalizeBlock, sameData, ToolRegistry, validBlockData } = module_document;
 const { inspectDocument, inspectStructure, validBlockMeta } = module_validation;
 const { isValidPosition } = module_selection;
 const { editorError } = module_events;
@@ -1165,6 +1220,7 @@ function applyCommand(document, command, registry) {
     return failed(copy, editorError("document.invalid", "Expected a JSON document."));
   }
   const original = cloneJson(document);
+  if (registry) registry = new ToolRegistry(registry.list());
   const result = prepareRevision(original, command, registry);
   if (result.changed) {
     const error = inspectDocument(result.document, registry).current.errors.find((e)=>e.code !== "validation.pending");
@@ -1398,7 +1454,7 @@ function runUpdateBlock(document, payload, registry) {
       // Changing the parent must never re-run normalization on its children.
       const { children, ...single } = next;
       return {
-        ...normalizeBlock(single, registry),
+        ...normalizeBlock(single, registry, true),
         ...children ? {
           children
         } : {}
@@ -2055,7 +2111,7 @@ class HeadlessEditorController {
     }
     let candidate;
     try {
-      candidate = normalizeDocument(cloneDocument(document), this.#registry);
+      candidate = normalizeDocument(document, this.#registry);
     } catch  {
       this.#emitError(editorError("block.data.invalid", "Unable to normalize document."));
       return;
@@ -2164,7 +2220,7 @@ class HeadlessEditorController {
     return this.#transaction(()=>this.#dispatchBatch(commands));
   }
   #dispatchBatch(commands) {
-    if (!Array.isArray(commands)) {
+    if (!Array.isArray(commands) || !jsonValue(commands)) {
       return this.#error("command.batch.invalid", "Batch payload must be an array of commands.");
     }
     if (commands.length === 0) {
@@ -2176,10 +2232,10 @@ class HeadlessEditorController {
     }
     // A tool may hold the caller's array or a later command's payload.
     const batch = [];
-    for (const command of commands){
+    for (const command of cloneJson(commands)){
       const validation = validateDispatchCommand(command, this.#readOnly, "batch");
       if (!validation.ok) return this.#fail(validation.error);
-      batch.push(cloneJson(validation.command));
+      batch.push(validation.command);
     }
     return this.#edit(batch);
   }
@@ -2577,7 +2633,7 @@ class HeadlessEditorController {
     }
   }
   #setSelection(selection) {
-    const normalized = normalizeSelection(this.#document, selection);
+    const normalized = jsonValue(selection) ? normalizeSelection(this.#document, cloneJson(selection)) : null;
     if (selection !== null && normalized === null) {
       return this.#error("selection.invalid", "Selection must reference valid document positions.");
     }

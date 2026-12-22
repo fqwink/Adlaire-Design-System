@@ -1,6 +1,8 @@
 export const WYSIWYG_BLOCKS_CORE_CSS = `
 .adlaire-wysiwyg-canvas {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  container: adlaire-editor / inline-size;
   gap: 12px;
   min-height: 320px;
   padding: 24px;
@@ -24,6 +26,12 @@ export const WYSIWYG_BLOCKS_CORE_CSS = `
 /* Keep the mobile single-column rule at the same specificity. */
 .adlaire-wysiwyg-block:where(:has(> .adlaire-wysiwyg-block-label:first-child)) {
   grid-template-columns: fit-content(45%) minmax(0, 1fr);
+}
+
+@container adlaire-editor (max-width: 150px) {
+  .adlaire-wysiwyg-block {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .adlaire-wysiwyg-block:hover,

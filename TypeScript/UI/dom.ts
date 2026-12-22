@@ -93,6 +93,27 @@ export function isNativeInteractive(target: Element): boolean {
     target instanceof HTMLTextAreaElement;
 }
 
+// aria-controls names one ID here. Only explicit data targets can use
+// selector syntax. Simultaneous references must resolve to the same node.
+export function controlledTarget(
+  trigger: Element,
+  ...attributes: string[]
+): HTMLElement | null {
+  let resolved: HTMLElement | null = null;
+  for (const name of [...attributes, "aria-controls"]) {
+    const value = trigger.getAttribute(name)?.trim();
+    if (!value) continue;
+    const selector = name !== "aria-controls" && /^[.\[]/.test(value)
+      ? value
+      : "#" +
+        CSS.escape(name === "aria-controls" ? value : value.replace(/^#/, ""));
+    const nodes = safeDocumentQueryAll(selector);
+    if (nodes.length !== 1 || resolved && nodes[0] !== resolved) return null;
+    resolved = nodes[0];
+  }
+  return resolved;
+}
+
 export function safeDocumentQuery(
   selector: string | null | undefined,
 ): HTMLElement | null {
@@ -110,7 +131,9 @@ export function safeScopedQuery<T extends Element = HTMLElement>(
 ): T | null {
   if (!root || !selector) return null;
   try {
-    return root.querySelector(selector) as T | null;
+    return root instanceof HTMLFormElement
+      ? Element.prototype.querySelector.call(root, selector) as T | null
+      : root.querySelector(selector) as T | null;
   } catch {
     return null;
   }
@@ -122,7 +145,11 @@ export function safeScopedQueryAll<T extends Element = HTMLElement>(
 ): T[] {
   if (!root || !selector) return [];
   try {
-    return Array.from(root.querySelectorAll(selector)) as T[];
+    return Array.from(
+      root instanceof HTMLFormElement
+        ? Element.prototype.querySelectorAll.call(root, selector)
+        : root.querySelectorAll(selector),
+    ) as T[];
   } catch {
     return [];
   }

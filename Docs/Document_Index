@@ -87,6 +87,18 @@
 | Interaction audit contract | `Docs/Master_Spec` | `TypeScript/UI/interaction-contracts.ts`、`UI_INTERACTION_CONTRACTS`、監査記録 |
 | Validation mode contract | `Docs/Master_Spec` | 通常検査、リリース検査、Docker、残存ブランチ、分類ごとの診断 |
 
+### 改訂別の受け入れ条件
+
+全体仕様に [rev.164 の64件と判定方法](Master_Spec#rev164-の受け入れ条件) と [rev.163 の66件](Master_Spec#rev163-の受け入れ条件) をまとめる。個別の試験条件は次の担当箇所で確認する。
+
+| rev.164 の ID | 試験条件と合格条件の所在 |
+| --- | --- |
+| GN・JS | [生成中の外部変更と再開](Master_Spec#生成中の外部変更と再開) · [宣言と文字列の区別](Master_Spec#宣言と文字列の区別) |
+| EG | [原稿の取り込みと編集結果の保全](Editor_Master_Spec#原稿の取り込みと編集結果の保全) · [復旧と検証時の版の一致](Editor_Master_Spec#復旧と検証時の版の一致) |
+| FM・UX | [送信値と所属の保全](Generic_Component_Catalog#送信値と所属の保全) · [入力と表示の対応](Generic_Component_Catalog#入力と表示の対応) · [操作対象とフォーカスの分離](Generic_Component_Catalog#操作対象とフォーカスの分離) |
+| WE | [編集画面と見本の操作範囲](WYSIWYG_Editor_UI_Catalog#編集画面と見本の操作範囲) |
+| QA | [検査の対象と根拠](Master_Spec#検査の対象と根拠) |
+
 ### 検査の受け入れ条件と担当
 
 [共通の判定方法](Master_Spec#検査の受け入れ条件) を確認し、下表から対象の試験条件と合格条件を参照する。
