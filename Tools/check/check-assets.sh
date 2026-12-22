@@ -42,7 +42,14 @@ unless inventory_hash(names) == expected_names_hash
   end
   abort("[Icon names] public filename set changed; review additions and removals")
 end
-groups = icons.group_by { |file| Digest::SHA256.file(file).hexdigest }.values.select { |group| group.size > 1 }
+# V01: a permutation of artwork leaves both counts and the alias list intact.
+approved = asset_inventory.fetch("iconSha256")
+actual = icons.map { |file| [File.basename(file), Digest::SHA256.file(file).hexdigest] }.to_h
+mismatch = (approved.keys | actual.keys).select { |name| approved[name] != actual[name] }
+unless mismatch.empty?
+  abort("[V01] " + mismatch.map { |name| "#{name} expected=#{approved[name].inspect} actual=#{actual[name].inspect}" }.join(", "))
+end
+groups = icons.group_by { |file| actual.fetch(File.basename(file)) }.values.select { |group| group.size > 1 }
 shared = groups.map { |group| group.map { |file| File.basename(file) }.sort }.sort
 expected = asset_inventory.fetch("sharedIconFiles")
 abort("[Icon aliases] changed groups: #{((shared - expected) + (expected - shared)).inspect}") unless shared == expected

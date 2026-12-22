@@ -335,6 +335,26 @@ body {
   flex-wrap: wrap;
 }
 
+.adlaire-column-resize-handle:not([tabindex]) {
+  cursor: default;
+  pointer-events: none;
+}
+
+.sample-overlay-grid [hidden],
+[data-sample-editor-state] [hidden] {
+  display: none;
+}
+
+[data-adlaire-stepper] .adlaire-stepper-action {
+  scroll-margin-block: 6px;
+}
+
+.sample-overlay-stack .adlaire-toast-queue {
+  position: static;
+  width: 100%;
+  max-height: none;
+}
+
 .sample-overlay-stack {
   display: grid;
   gap: 12px;

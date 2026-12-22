@@ -407,7 +407,7 @@
       <div class="adlaire-action-row" aria-label="Overlay sample controls">
         <button class="adlaire-button adlaire-button-secondary" type="button" data-sample-toggle-hidden="[data-sample-dialog]" data-sample-state-output="[data-sample-overlay-state]">Toggle dialog</button>
         <button class="adlaire-button adlaire-button-secondary" type="button" data-sample-toggle-hidden="[data-sample-drawer]" data-sample-state-output="[data-sample-overlay-state]">Toggle drawer</button>
-        <button class="adlaire-button adlaire-button-secondary" type="button" data-sample-toggle-class="[data-sample-popover]|is-open">Toggle popover</button>
+        <button class="adlaire-button adlaire-button-secondary" type="button" data-sample-toggle-hidden="[data-sample-popover]" data-sample-state-output="[data-sample-overlay-state]">Toggle popover</button>
         <span class="adlaire-status-pill" data-sample-overlay-state>overlay states ready</span>
       </div>
       <div class="sample-overlay-grid">
@@ -423,10 +423,10 @@
           </div>
         </article>
 
-        <article class="adlaire-drawer is-open" role="dialog" aria-modal="false" data-sample-drawer>
+        <article class="adlaire-drawer is-open" role="dialog" aria-modal="false" aria-labelledby="review-drawer-title" data-sample-drawer>
           <div class="adlaire-drawer-panel">
             <div class="adlaire-drawer-header">
-              <h3 class="adlaire-drawer-title">Review drawer</h3>
+              <h3 id="review-drawer-title" class="adlaire-drawer-title">Review drawer</h3>
               <button class="adlaire-drawer-close" type="button" aria-label="Close drawer" data-sample-toggle-hidden="[data-sample-drawer]" data-sample-state-output="[data-sample-overlay-state]">x</button>
             </div>
             <div class="adlaire-drawer-body">サンプル上では静的に表示し、実運用では状態制御で開閉する。</div>
@@ -434,7 +434,7 @@
         </article>
 
         <div class="sample-overlay-stack">
-          <div class="adlaire-popover is-open" role="dialog" aria-label="Popover sample" data-placement="bottom" data-sample-popover>
+          <div class="adlaire-popover is-open" role="dialog" aria-label="Popover sample" data-placement="bottom" aria-modal="false" tabindex="-1" data-sample-popover>
             <strong class="adlaire-popover-title">Popover</strong>
             <span class="adlaire-popover-body">短い補助情報や選択肢を面として表示。</span>
           </div>
@@ -443,11 +443,11 @@
             <span class="adlaire-tooltip-content">補助説明</span>
           </span>
           <div class="adlaire-feedback-stack">
-            <div class="adlaire-toast adlaire-toast-success"><span class="adlaire-toast-title">Saved</span><button class="adlaire-toast-dismiss" data-adlaire-toast-dismiss type="button">x</button></div>
-            <div class="adlaire-toast adlaire-toast-warning"><span class="adlaire-toast-body">Review required</span><button class="adlaire-toast-dismiss" data-adlaire-toast-dismiss type="button">x</button></div>
+            <div class="adlaire-toast adlaire-toast-success"><span class="adlaire-toast-title">Saved</span><button class="adlaire-toast-dismiss" data-adlaire-toast-dismiss type="button" aria-label="Dismiss saved confirmation">x</button></div>
+            <div class="adlaire-toast adlaire-toast-warning"><span class="adlaire-toast-body">Review required</span><button class="adlaire-toast-dismiss" data-adlaire-toast-dismiss type="button" aria-label="Dismiss review warning">x</button></div>
           </div>
           <div class="adlaire-toast-queue" aria-live="polite">
-            <span class="adlaire-focus-sentry" tabindex="0">focus boundary</span>
+            <span class="adlaire-focus-sentry" aria-hidden="true" tabindex="-1">focus boundary</span>
             <div class="adlaire-toast"><span class="adlaire-toast-body">Queued notification</span><button class="adlaire-touch-target adlaire-toast-dismiss" data-adlaire-toast-dismiss type="button" aria-label="Dismiss queued notification">x</button></div>
           </div>
         </div>
@@ -559,8 +559,8 @@
             </div>
           </div>
           <div class="adlaire-multi-select" data-adlaire-multi-select data-adlaire-multi-select-output="[data-sample-multi-select-output]" data-adlaire-multi-select-empty="No surfaces selected">
-            <span class="adlaire-input-hint">Surfaces</span>
-            <div class="adlaire-multi-select-list" role="listbox" aria-multiselectable="true">
+            <span id="surfaces-label" class="adlaire-input-hint">Surfaces</span>
+            <div class="adlaire-multi-select-list" role="listbox" aria-labelledby="surfaces-label" aria-multiselectable="true">
               <button class="adlaire-multi-select-option" type="button" role="option" aria-selected="true" data-adlaire-multi-select-option="Desktop">Desktop</button>
               <button class="adlaire-multi-select-option" type="button" role="option" aria-selected="true" data-adlaire-multi-select-option="Mobile">Mobile</button>
               <button class="adlaire-multi-select-option" type="button" role="option" aria-selected="false" data-adlaire-multi-select-option="Editor">Editor</button>
@@ -645,7 +645,7 @@
             </div>
             <div class="adlaire-data-grid-scroll">
               <table class="adlaire-data-grid-table">
-                <thead><tr><th class="adlaire-row-selection-cell">Select</th><th data-adlaire-column="name">Name <span class="adlaire-column-resize-handle" role="separator" aria-orientation="vertical" tabindex="0"></span></th><th data-adlaire-column="family">Family</th><th>State</th></tr></thead>
+                <thead><tr><th class="adlaire-row-selection-cell">Select</th><th data-adlaire-column="name">Name <span class="adlaire-column-resize-handle" role="separator" aria-orientation="vertical"></span></th><th data-adlaire-column="family">Family</th><th>State</th></tr></thead>
                 <tbody>
                   <tr class="adlaire-data-grid-row-selected" aria-selected="true"><td class="adlaire-row-selection-cell"><button class="adlaire-icon-button" type="button" role="checkbox" aria-checked="true" data-adlaire-record-row-toggle data-adlaire-selection-item aria-label="Select Combobox"><span class="sample-on" aria-hidden="true">✓</span></button></td><td data-adlaire-column="name">Combobox</td><td data-adlaire-column="family">Forms</td><td><span class="adlaire-cell-status" data-state="valid">Ready</span></td></tr>
                   <tr><td class="adlaire-row-selection-cell"><button class="adlaire-icon-button" type="button" role="checkbox" aria-checked="false" data-adlaire-record-row-toggle data-adlaire-selection-item aria-label="Select Tree view"><span class="sample-on" aria-hidden="true">✓</span></button></td><td data-adlaire-column="name">Tree view</td><td data-adlaire-column="family">Structure</td><td><span class="adlaire-cell-status" data-state="changed">Changed</span></td></tr>
@@ -2955,9 +2955,9 @@
           <div class="adlaire-wysiwyg-status">draft</div>
         </div>
         <div class="adlaire-wysiwyg-toolbar">
-          <button class="adlaire-wysiwyg-tool" type="button" aria-pressed="true" data-adlaire-wysiwyg-mode="edit">B</button>
-          <button class="adlaire-wysiwyg-tool" type="button" aria-pressed="false" data-adlaire-wysiwyg-mode="review">I</button>
-          <button class="adlaire-wysiwyg-tool" type="button" aria-pressed="false" data-adlaire-wysiwyg-mode="outline">H</button>
+          <button class="adlaire-wysiwyg-tool" type="button" aria-pressed="true" data-adlaire-wysiwyg-mode="edit" aria-label="Edit mode">Edit</button>
+          <button class="adlaire-wysiwyg-tool" type="button" aria-pressed="false" data-adlaire-wysiwyg-mode="review" aria-label="Review mode">Review</button>
+          <button class="adlaire-wysiwyg-tool" type="button" aria-pressed="false" data-adlaire-wysiwyg-mode="outline" aria-label="Outline mode">Outline</button>
           <button class="adlaire-wysiwyg-tool" type="button" aria-pressed="true" data-adlaire-wysiwyg-toolbar-group="inline">Inline</button>
           <button class="adlaire-wysiwyg-tool" type="button" aria-pressed="false" data-adlaire-wysiwyg-toolbar-group="insert">Insert</button>
         </div>
@@ -3010,7 +3010,7 @@
         <div class="adlaire-wysiwyg-disabled">Editor controls are disabled during sync.</div>
         <div class="adlaire-wysiwyg-publish-check">Publish check: all required fields are complete.</div>
         <div class="adlaire-wysiwyg-save-banner" data-sample-save-state>Saved locally</div>
-        <div class="adlaire-wysiwyg-lock-banner">Locked by reviewer</div>
+        <div class="adlaire-wysiwyg-lock-banner" hidden>Locked by reviewer</div>
         <div class="adlaire-action-row" aria-label="Editor sample state controls">
           <button class="adlaire-wysiwyg-mobile-action" type="button" data-sample-toggle-class="[data-sample-editor-state]|adlaire-wysiwyg-readonly">Toggle readonly</button>
           <button class="adlaire-wysiwyg-mobile-action" type="button" data-sample-toggle-class="[data-sample-editor-state]|adlaire-wysiwyg-locked">Toggle lock</button>

@@ -25,6 +25,9 @@ viewport_plan() {
 contract = JSON.parse(File.read("Tools/check/adlaire-design-contracts.json"))
 plan = contract.fetch("contractCoverage").fetch("browserViewports")
 widths = plan.fetch("widths")
+approved_widths = [320, 321, 360, 375, 480, 481, 768, 769, 1024, 1440]
+abort("[V07] expected #{approved_widths.inspect} with reduced=768 forced=1024, got #{plan.inspect}") unless
+  widths.eql?(approved_widths) && plan.values_at("reducedMotionWidth", "forcedColorsWidth").eql?([768,1024])
 reduced, forced = plan.values_at("reducedMotionWidth", "forcedColorsWidth")
 abort("[Browser check] invalid viewport widths: #{widths.inspect}") unless
   widths.is_a?(Array) && widths.size == 10 && widths.all? { |w| w.is_a?(Integer) && w.positive? } &&
@@ -186,6 +189,9 @@ dir = ARGV.fetch(0)
 files = Dir.glob("Icons/*.svg").sort
 inventory = JSON.parse(File.read("Tools/check/adlaire-design-contracts.json")).fetch("assetInventory")
 names = files.map { |path| File.basename(path) }
+approved = inventory.fetch("iconSha256")
+changed = files.select { |path| approved[File.basename(path)] != Digest::SHA256.file(path).hexdigest }
+abort("[V01] icon digest mismatch: #{changed.inspect}") unless changed.empty? && approved.keys.sort == names
 abort("[Icon drawing] unexpected file set") unless Digest::SHA256.hexdigest(names.join("\n")) == inventory.fetch("iconNamesSha256")
 File.write(File.join(dir,"icons.json"), JSON.generate(names))
 images = files.map { |path| Base64.strict_encode64(File.binread(path)) }
@@ -225,12 +231,16 @@ end
 puts "icon-drawing-ok #{names.size} pixels=#{counts.min}..#{counts.max}"
 RUBY
 
-while read -r width reduced forced height; do
-  printf '<!doctype html><iframe width="%s" height="%s" src="test.html"></iframe><script>window.onmessage=e=>{if(e.source===document.querySelector("iframe").contentWindow){const out=document.createElement("pre");out.id="results";out.textContent=JSON.stringify({report:e.data,reduced:matchMedia("(prefers-reduced-motion: reduce)").matches,forced:matchMedia("(forced-colors: active)").matches});document.body.appendChild(out)}}</script>' "$width" "$height" >"$tmp/frame.html"
+render_frame() {
+  printf '<!doctype html><iframe width="%s" height="%s" src="test.html%s"></iframe><script>window.onmessage=e=>{if(e.source===document.querySelector("iframe").contentWindow){const out=document.createElement("pre");out.id="results";out.textContent=JSON.stringify({report:e.data,reduced:matchMedia("(prefers-reduced-motion: reduce)").matches,forced:matchMedia("(forced-colors: active)").matches});document.body.appendChild(out)}}</script>' "$width" "$height" "$1" >"$tmp/frame.html"
   set --
   if [ "$reduced" = true ]; then set -- --force-prefers-reduced-motion; fi
   if [ "$forced" = true ]; then set -- --force-high-contrast; fi
   run_browser "$width" "$@" </dev/null
+}
+
+while read -r width reduced forced height; do
+  render_frame ""
   ruby -rjson -rcgi -rdigest - "$tmp/result.html" "$width" "$reduced" "$forced" "$tmp/observed" <<'RUBY'
     payloads=File.read(ARGV[0]).scan(/<pre id="results">(.*?)<\/pre>/m).flatten
     abort("[Browser check] expected one report") unless payloads.size == 1
@@ -245,7 +255,7 @@ while read -r width reduced forced height; do
       data.fetch("width").eql?(Integer(ARGV[1]))
     contract = JSON.parse(File.read("Tools/check/adlaire-design-contracts.json"))
     procedure = contract.fetch("visualBaseline").fetch("procedure")
-    if data.fetch("width") == procedure.fetch("viewportWidth")
+    def verify_display(data, procedure)
       capture = data["capture"]
       abort("[D08] missing or invalid capture") unless capture.is_a?(Hash)
       required = procedure.fetch("initialState").merge(
@@ -261,7 +271,7 @@ while read -r width reduced forced height; do
           problems << "#{field}: expected #{expected.inspect}, got #{capture[field].inspect}"
         end
       end
-      abort("[D08] #{problems.join("; ")}") unless problems.empty?
+      abort("[D08 V03 V04 V05] #{problems.join("; ")}") unless problems.empty?
       client = capture["clientWidth"]
       abort("[D08] invalid clientWidth: #{client.inspect}") unless
         client.is_a?(Integer) && client.between?(1, capture["width"])
@@ -275,7 +285,9 @@ while read -r width reduced forced height; do
           position.is_a?(Numeric) && position.finite? && position > 0 && position >= previous
         previous = position
       end
+      capture
     end
+    capture = verify_display(data, procedure) if data.fetch("width") == procedure.fetch("viewportWidth")
     abort(data.fetch("errors").inspect) unless data.fetch("errors")==[]
     # Derive expectations independently from the declaration and reviewed assignments.
     coverage = contract.fetch("contractCoverage")
@@ -305,6 +317,9 @@ while read -r width reduced forced height; do
     puts "states #{ARGV[1]} #{states.join(",")}"
     if capture
       puts "visual-display observed=#{capture.to_json} comparison=manual"
+      # The CSS family list and the visual viewport scale do not identify the
+      # actual fonts, browser page zoom or environment of an earlier screenshot.
+      puts "V09 保存画像 #{contract.fetch("visualBaseline").fetch("sha256")} の撮影時 SHA・実フォント・ページ倍率・撮影範囲・初期状態は未照合。目視判定は保留。"
       puts "events #{measured.join(",")} remaining #{untested.join(",")}"
     end
     puts "browser-ok #{ARGV[1]}px elements=#{data.fetch("layoutCount")} grids=#{data.fetch("gridCount")} events=#{measured.size} remaining=#{untested.size} reduced-motion=#{result.fetch("reduced")} forced-colors=#{result.fetch("forced")}"
@@ -313,8 +328,34 @@ done <"$tmp/viewports"
 
 viewport_plan "$tmp/observed"
 
+# V08: compare modes at the same dimensions separately from the ten contracted reports.
+while read -r width height reduced forced; do
+  render_frame "#operation"
+  ruby -rjson -rcgi - "$tmp/result.html" "$width" "$height" "$reduced" "$forced" <<'RUBY'
+records = File.read(ARGV[0]).scan(/<pre id="results">(.*?)<\/pre>/m).flatten
+abort("[V08] expected one operation report, got #{records.size}") unless records.size == 1
+result = JSON.parse(CGI.unescapeHTML(records.first))
+report = result.fetch("report")
+expected = [ARGV[1].to_i, ARGV[2].to_i, ARGV[3]=="true", ARGV[4]=="true"]
+point = report.fetch("point")
+abort("[V08] expected #{expected.inspect} with decrement and reverse focus, got #{result.inspect}") unless
+  report.values_at("width","height","reduced","forced").eql?(expected) &&
+  result.values_at("reduced","forced") == expected.last(2) && report.fetch("errors") == [] &&
+  point.fetch("client").between?(1,expected.first) && point.fetch("hit") == "decrement" && point.fetch("focus") == "sample-tab-overview"
+puts "operation-ok #{expected.join(" ")} client=#{point["client"]} hit=#{point["hit"]} focus=#{point["focus"]}"
+RUBY
+done <<'PLAN'
+768 1440 false false
+768 1440 true false
+1024 1440 false false
+1024 1440 false true
+320 568 false false
+667 375 false false
+1025 1440 false false
+PLAN
+
 final_state=$(sh Tools/check/generate.sh --inspect-contract)
 if [ "$initial_state" != "$final_state" ]; then
-  echo "[Browser check] Sources, contract or outputs changed during validation." >&2
+  echo "[V02] Repository inputs changed during browser validation. Expected $initial_state, got $final_state." >&2
   exit 1
 fi

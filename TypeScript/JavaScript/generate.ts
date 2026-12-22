@@ -6,6 +6,7 @@ import {
   contractPath,
   generationLock,
   parseUniqueJson,
+  pendingPath,
   readContract,
   recoveryPath,
 } from "./manifest.ts";
@@ -166,6 +167,7 @@ export async function generateSafely(
     if (expectedContract && await hash(contractBytes) !== expectedContract) {
       throw Error("Contract changed since Docker startup");
     }
+    assertAbsent(pendingPath);
     if (mode === "recover") {
       await recover();
       return;
@@ -193,13 +195,17 @@ export async function generateSafely(
   }
 }
 function assertNoRecovery() {
+  assertAbsent(recoveryPath);
+  assertAbsent(pendingPath);
+}
+function assertAbsent(path: string) {
   try {
-    Deno.lstatSync(recoveryPath);
+    Deno.lstatSync(path);
   } catch (error) {
     if (error instanceof Deno.errors.NotFound) return;
     throw error;
   }
-  throw Error("Recovery pending: " + recoveryPath);
+  throw Error("Recovery pending: " + path);
 }
 
 if (import.meta.main) {
@@ -387,7 +393,7 @@ async function compile(inputs: Bytes): Promise<Bytes> {
             visit(dep);
             if (!/^(\w+, )*\w+$/.test(names)) {
               throw Error(
-                "Unsupported import: " + names,
+                "Unsupported import in " + name + ".ts: " + names,
               );
             }
             return "const { " + names + " } = module_" + dep + ";";
@@ -402,9 +408,7 @@ async function compile(inputs: Bytes): Promise<Bytes> {
             return decl;
           },
         );
-      if (/^(?:export|import)\b/m.test(source)) {
-        throw Error("Unsupported module syntax: " + name);
-      }
+      rejectModuleSyntax("Editor", "TypeScript/Editor/" + name + ".ts", source);
       modules.set(
         name,
         "const module_" + name + " = (() => {\n" + source + "\nreturn { " +
@@ -491,12 +495,25 @@ async function hash(bytes: Uint8Array) {
   ).join("");
 }
 
+// Report the residual statement in compiler output, not a misleading TypeScript line number.
+function rejectModuleSyntax(kind: string, path: string, code: string) {
+  const lines = code.split("\n");
+  const index = lines.findIndex((line) => /^\s*(?:import|export)\b/.test(line));
+  if (index !== -1) {
+    throw Error(
+      `[R06] Unsupported ${kind} module syntax: ${path} (generated line ${
+        index + 1
+      }) ${lines[index].trim().slice(0, 120)}`,
+    );
+  }
+}
+
 // Inline shared helpers in each classic script without adding browser globals.
 export function interaction(path: string, source: string, shared: string) {
   const dependency =
     /^import \{ ([\w, ]+) \} from "(?:\.|\.\.\/UI)\/dom\.ts";$/m;
   if (!dependency.test(source)) {
-    throw Error("Expected shared DOM import: " + path);
+    throw Error("[R06] Expected shared DOM import: " + path + " (dom.ts)");
   }
   const local = source.replace(dependency, "").replace(
     /^\/\/\/ <reference lib="dom" \/>\s*/,
@@ -510,7 +527,11 @@ export function interaction(path: string, source: string, shared: string) {
   if (
     !required.every((n) => /^\w+$/.test(n)) ||
     new Set(required).size !== required.length
-  ) throw Error("Unsupported DOM import: " + path);
+  ) {
+    throw Error(
+      "[R06] Unsupported DOM import: " + path + " " + required.join(", "),
+    );
+  }
   const needsClipboard = path === "TypeScript/UI/components.ts" ||
     path === "TypeScript/UI/content.ts";
   if (needsClipboard !== required.includes("writeClipboardText")) {
@@ -524,7 +545,8 @@ export function interaction(path: string, source: string, shared: string) {
     !groups[0].includes("function writeClipboardText(")
   ) {
     throw Error(
-      "Invalid clipboard helper boundaries",
+      "[R06] Invalid clipboard helper boundaries: TypeScript/UI/dom.ts writeClipboardText for " +
+        path,
     );
   }
   if (!required.includes("writeClipboardText")) {
@@ -536,17 +558,18 @@ export function interaction(path: string, source: string, shared: string) {
       "",
     );
     if (helpers.includes("function closestBoundTrigger(")) {
-      throw Error("Unknown shared trigger boundary");
+      throw Error("Unknown shared trigger boundary: " + path);
     }
   }
   for (const name of required) {
     if (helpers.split("function " + name + "(").length !== 2) {
-      throw Error("Missing or duplicate DOM dependency: " + name);
+      throw Error(
+        "Missing or duplicate DOM dependency: " + name + " in " + path,
+      );
     }
   }
-  if (/^(?:import|export)\b/m.test(local + "\n" + helpers)) {
-    throw Error("Unsupported UI module syntax: " + path);
-  }
+  rejectModuleSyntax("UI", path, local);
+  rejectModuleSyntax("UI", "TypeScript/UI/dom.ts", helpers);
   return '(() => {\n"use strict";\n' + helpers + "\n" + local + "\n})();";
 }
 
@@ -591,10 +614,17 @@ async function record(mode: Mode, files: Bytes, originals: Bytes) {
   const payload = { mode, entries };
   const checksum = await hash(encoder.encode(JSON.stringify(payload)));
   const data = encoder.encode(JSON.stringify({ ...payload, checksum }));
-  // Never truncate or replace a prior recovery record.
-  await Deno.writeFile(recoveryPath, data, { createNew: true, mode: 0o600 });
-  verify(new Map([[recoveryPath, data]]));
+  await publishJournal(data);
   return data;
+}
+
+// A failed or incomplete write stays separate and blocks the next writer.
+async function publishJournal(data: Uint8Array) {
+  await Deno.writeFile(pendingPath, data, { createNew: true, mode: 0o600 });
+  verify(new Map([[pendingPath, data]]));
+  await Deno.link(pendingPath, recoveryPath);
+  verify(new Map([[recoveryPath, data], [pendingPath, data]]));
+  await Deno.remove(pendingPath);
 }
 
 // Validate the entire record before touching any target. Never take paths from
@@ -641,7 +671,7 @@ async function loadRecovery(data: Uint8Array) {
 async function replace(path: string, expected: Uint8Array, bytes: Uint8Array) {
   const temp = path + "." + crypto.randomUUID() + ".tmp";
   const file = await Deno.open(temp, { createNew: true, write: true });
-  let renamed = false;
+  const displaced = temp + ".previous";
   try {
     try {
       let offset = 0;
@@ -654,10 +684,29 @@ async function replace(path: string, expected: Uint8Array, bytes: Uint8Array) {
       file.close();
     }
     verify(new Map([[temp, bytes], [path, expected]]));
-    await Deno.rename(temp, path);
-    renamed = true;
+    // Move the actual directory entry aside before checking it. Linking
+    // into the vacant name is exclusive, so a competing creation wins.
+    await Deno.rename(path, displaced);
+    try {
+      verify(new Map([[displaced, expected]]));
+      await Deno.link(temp, path);
+    } catch (error) {
+      try {
+        await Deno.link(displaced, path);
+        await Deno.remove(displaced);
+      } catch (restore) {
+        throw new AggregateError(
+          [error, restore],
+          "Conflict at " + path + ", displaced file retained at " + displaced +
+            ": " + error,
+        );
+      }
+      throw error;
+    }
+    verify(new Map([[path, bytes], [displaced, expected]]));
+    await Deno.remove(displaced);
   } finally {
-    if (!renamed) await Deno.remove(temp);
+    await Deno.remove(temp);
   }
 }
 
@@ -687,12 +736,19 @@ async function rollback(
       "Recovery pending in " + recoveryPath + ": " + failures.join(", "),
     );
   }
-  await forget(journal);
+  await forget(journal, originals);
 }
 
-async function forget(journal: Uint8Array) {
+async function forget(journal: Uint8Array, final: Bytes) {
   verify(new Map([[recoveryPath, journal]]));
+  verify(final);
   await Deno.remove(recoveryPath);
+  try {
+    verify(final);
+  } catch (error) {
+    await publishJournal(journal);
+    throw error;
+  }
 }
 
 async function recover() {
@@ -742,11 +798,12 @@ export async function install(
     verify(expected);
     await postcheck();
     verify(expected);
-    if (journal) await forget(journal);
+    if (journal) await forget(journal, expected);
   } catch (error) {
     const failures = [error];
     if (journal) {
       try {
+        verify(new Map([[recoveryPath, journal]]));
         await rollback(originals, installed, journal);
       } catch (failure) {
         failures.push(failure);

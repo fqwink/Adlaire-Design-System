@@ -296,6 +296,332 @@ function editCode(code: string) {
   return { type: "update-block", payload: { blockId: "c", data: { code } } };
 }
 
+editorTest("E01 E02 E03 E14 detach before running a tool", async (api) => {
+  const block = api.createBlock("custom", {}, "x");
+  const source = manuscript("abc");
+  source.blocks.unshift(block);
+  source.meta = { n: 1 };
+  const edit = {
+    type: "insert-block",
+    payload: { block: { ...block, id: "y" }, select: true },
+  };
+  const tool = {
+    type: "custom",
+    kind: "block" as const,
+    normalize: (data: unknown) => {
+      source.blocks[1].data.code = "changed";
+      source.meta!.n = 23;
+      edit.payload.block.id = "gone";
+      return data;
+    },
+  };
+  const e = api.createEditor({ tools: [tool] });
+  e.setDocument(source);
+  assertEquals(
+    [
+      e.getDocument().blocks[1].data.code,
+      e.getDocument().meta,
+      e.getSaveState().dirty,
+    ],
+    ["abc", { n: 1 }, false],
+    "E01 replacement",
+  );
+  edit.payload.block.id = "y";
+  assert(e.dispatch(edit).changed, "E03 insert");
+  assertEquals(e.getSelection()?.focus.blockId, "y", "E03 selected");
+  assert(
+    e.undo().changed && e.redo().changed &&
+      e.getSelection()?.anchor.blockId === "y",
+    "E03 restore",
+  );
+  const original = manuscript("before");
+  const registry = api.createDefaultBlockRegistry([{
+    type: "custom",
+    kind: "block",
+    validate() {
+      original.blocks[0].data.code = 12;
+      return true;
+    },
+  }]);
+  for (
+    const apply of api === AdlaireEditor
+      ? [api.applyCommand, prepareCommand]
+      : [api.applyCommand]
+  ) {
+    original.blocks[0].data.code = "before";
+    const r = apply(
+      original,
+      { type: "insert-block", payload: { block } },
+      registry,
+    );
+    assert(
+      r.changed && api.validateDocument(r.document, registry).valid,
+      "E02 valid result",
+    );
+    assertEquals(
+      r.document.blocks[0].data.code,
+      "before",
+      "E02 previous unchanged",
+    );
+  }
+  original.blocks.splice(
+    0,
+    1,
+    block,
+    api.createBlock("code", { code: "safe" }, "last"),
+  );
+  const late = api.createDefaultBlockRegistry([{
+    type: "custom",
+    kind: "block",
+    validate() {
+      original.blocks[1].data.code = false;
+      return true;
+    },
+  }]);
+  for (const validate of [api.validateDocument, api.validateDocumentAsync]) {
+    original.blocks[1].data.code = "safe";
+    assert(
+      (await validate(original, late)).valid &&
+        !(await validate(original, late)).valid,
+      "E14 one revision",
+    );
+  }
+});
+
+editorTest("E04 E05 E06 E10 reject lossy standard data", async (api) => {
+  const registry = api.createDefaultBlockRegistry();
+  const left = api.createBlock("code", { code: "a" }, "c");
+  for (
+    const raw of [{ text: "abc" }, {
+      text: [{ type: "text", text: "a", marks: [{ type: "bold" }] }, {
+        type: "unknown",
+        text: "b",
+      }],
+    }]
+  ) {
+    registry.register({
+      ...registry.get("paragraph", "block")!,
+      onPaste: () => raw,
+    });
+    let rejected = false;
+    try {
+      await api.handlePaste({ type: "text", data: "ab" }, registry);
+    } catch {
+      rejected = true;
+    }
+    assert(rejected, "E04 reject invalid standard paste");
+  }
+  for (const merge of [(l: unknown) => l, () => ({ code: "ba" })]) {
+    const before = manuscript("a", api.createBlock("code", { code: "b" }, "b"));
+    const e = api.createEditor({
+      document: before,
+      tools: [{ ...registry.get("code", "block")!, merge }],
+    });
+    assert(
+      !e.dispatch({
+        type: "merge-block",
+        payload: { targetBlockId: "c", sourceBlockId: "b" },
+      }).changed,
+      "E05 refuse",
+    );
+    assertEquals(e.getDocument(), before, "E05 both preserved");
+  }
+  const paragraph = (id: string, bold: boolean) =>
+    api.createBlock("paragraph", {
+      text: [{
+        type: "text",
+        text: id,
+        ...(bold ? { marks: [{ type: "bold" }] } : {}),
+      }],
+    }, id);
+  const marked = {
+    ...manuscript(""),
+    blocks: [paragraph("a", true), paragraph("b", false)],
+  };
+  const op = {
+    type: "merge-block",
+    payload: { targetBlockId: "a", sourceBlockId: "b" },
+  };
+  const plain = api.createEditor({ document: marked });
+  const merged = plain.dispatch(op);
+  assert(
+    merged.changed && merged.document.blocks.length === 1,
+    "E05 standard merge",
+  );
+  assertEquals(
+    merged.document.blocks[0].data.text,
+    marked.blocks.flatMap((b) => b.data.text),
+    "E05 preserve marks",
+  );
+  const lossy = api.createEditor({
+    document: marked,
+    tools: [{
+      ...registry.get("paragraph", "block")!,
+      merge: () => ({ text: [{ type: "text", text: "ab" }] }),
+    }],
+  });
+  assert(!lossy.dispatch(op).changed, "E05 lost formatting");
+  assertEquals(lossy.getDocument(), marked, "E05 marks retained");
+  const text = [{ type: "text", text: "A\ud83d" }, {
+    type: "text",
+    text: "\ude00B",
+    marks: [{ type: "bold" }],
+  }];
+  const bad = {
+    ...manuscript(""),
+    blocks: [api.createBlock("paragraph", { text }, "p")],
+  };
+  const draft = api.createEditor({ document: bad });
+  assert(
+    !draft.dispatch({
+      type: "split-block",
+      payload: {
+        blockId: "p",
+        position: { blockId: "p", path: ["text", 0, "text"], offset: 2 },
+      },
+    }).changed && !draft.requestPublish().state.publishing,
+    "E06 invalid UTF16",
+  );
+  assertEquals(draft.getDocument(), bad, "E06 original");
+  for (
+    const type of ["code", "paragraph", "heading", "list", "quote", "callout"]
+  ) {
+    const e = api.createEditor();
+    const insert = {
+      type: "insert-block",
+      payload: { block: { ...left, type, data: {} } },
+    };
+    assert(
+      !e.canDispatch(insert) && !e.dispatch(insert).changed &&
+        !e.dispatchBatch([insert]).changed,
+      "E10 " + type,
+    );
+    assert(
+      e.dispatch({
+        type: "insert-block",
+        payload: { block: api.createBlock(type) },
+      }).changed,
+      "E10 create " + type,
+    );
+  }
+});
+
+editorTest("E07 E08 E09 ordered notifications and responses", (api) => {
+  const e = api.createEditor({ document: manuscript("a") });
+  const received: string[] = [];
+  e.subscribe((event) => {
+    if (event.type === "document:changed") {
+      e.checkpoint("before").label = "after";
+      e.dispatch({ type: "delete-block", payload: { blockId: "missing" } })
+        .errors![0].message = "changed";
+    }
+    if (event.type === "history:checkpoint") {
+      received.push(event.checkpoint.label);
+    }
+    if (event.type === "error") received.push(event.error.message);
+  });
+  e.dispatch(editCode("b"));
+  assert(
+    received.length === 2 && received[0] === "before" &&
+      received[1] !== "changed",
+    "E07 stable queued values",
+  );
+  const pub = api.createEditor();
+  const order: string[] = [];
+  pub.subscribe((event) => {
+    order.push(event.type);
+    if (event.type === "error") {
+      if (event.error.code === "publish.failed") pub.requestPublish();
+      else pub.save();
+    }
+  });
+  const first = pub.requestPublish();
+  const failed = pub.failPublish("retry", first.state.requestId);
+  assertEquals(order, [
+    "publish:requested",
+    "error",
+    "publish:failed",
+    "publish:requested",
+  ], "E08 order");
+  assert(
+    !failed.publishing && pub.getPublishState().publishing,
+    "E08 publish response",
+  );
+  const save = pub.save();
+  assert(
+    !pub.failSave("retry", save.state.requestId).saving &&
+      pub.getSaveState().saving,
+    "E08 save response",
+  );
+  let reject = false;
+  const editor = api.createEditor({
+    document: manuscript("old"),
+    tools: [{ type: "code", kind: "block", validate: () => !reject }],
+  });
+  editor.dispatch(editCode("new"));
+  let stale = 0;
+  editor.subscribe((event) => {
+    if (event.type === "validation:changed" && !event.validation.valid) {
+      reject = false;
+      editor.setDocument(manuscript("fresh"));
+    }
+    if (event.type === "error") stale++;
+  });
+  reject = true;
+  editor.undo();
+  assertEquals(
+    [editor.getDocument().blocks[0].data.code, stale],
+    ["fresh", 0],
+    "E09 old error suppressed",
+  );
+});
+
+editorTest(
+  "E11 E12 E13 reuse, version names and caret identity",
+  async (api) => {
+    for (const schemaVersion of ["1", "1.0.0", "custom", "99.0.0"]) {
+      const e = api.createEditor({
+        document: { ...manuscript("draft"), schemaVersion },
+      });
+      assertEquals(
+        e.getDocument().schemaVersion,
+        schemaVersion,
+        "E12 preserved",
+      );
+      let changes = 0;
+      e.subscribe((v) => {
+        if (v.type === "selection:changed") changes++;
+      });
+      for (const p of [{}, { path: [] }]) {
+        const point = { blockId: "c", offset: 1, ...p };
+        e.setSelection({ mode: "caret", anchor: point, focus: point });
+      }
+      assert(changes === 1 && !e.getSaveState().dirty, "E13 same selection");
+      e.dispatch(editCode("revision"));
+      const s = e.save(), p = e.requestPublish();
+      e.destroy();
+      e.completeSave({ requestId: s.state.requestId });
+      e.completePublish({ requestId: p.state.requestId });
+      assert(
+        e.getSaveState().dirty && !e.getPublishState().lastCompletedAt &&
+          e.undo().changed,
+        "E11 retain history",
+      );
+    }
+    const gate = Promise.withResolvers<boolean>();
+    const asyncEditor = api.createEditor({
+      document: manuscript("async"),
+      tools: [{ kind: "block", type: "code", validate: () => gate.promise }],
+    });
+    asyncEditor.destroy();
+    let notifications = 0;
+    asyncEditor.subscribe(() => notifications++);
+    gate.resolve(false);
+    await new Promise((r) => setTimeout(r, 0));
+    assert(notifications === 0, "E11 old async results");
+  },
+);
+
 editorTest(
   "A01 incomplete lists preserve drafts, selection and history",
   (api) => {
@@ -2651,6 +2977,160 @@ editorTest(
     assertEquals(e.getDocument(), doc, "unchanged");
   },
 );
+
+// V12 / Q19: keep timings diagnostic. Only content and state are assertions.
+editorTest("V12 editor performance and preservation", (api) => {
+  const run = (
+    scenario: string,
+    trial: (time: (op: () => void) => number) => number[],
+  ) => {
+    const measure = (op: () => void) => {
+      const start = performance.now();
+      op();
+      return performance.now() - start;
+    };
+    trial(measure);
+    const samples = Array.from({ length: 3 }, () => trial(measure));
+    const median = samples[0].map((_, i) =>
+      samples.map((s) => s[i]).sort((a, b) => a - b)[1]
+    );
+    console.log(
+      "V12",
+      JSON.stringify(
+        { scenario, samples, median },
+        (_key, v) => typeof v === "number" ? Number(v.toFixed(3)) : v,
+      ),
+    );
+  };
+  const text = (value: string) => ({ text: [{ type: "text", text: value }] });
+  const registry = api.createDefaultToolRegistry();
+  for (const n of [100, 1000, 3000]) {
+    const doc = {
+      id: "flat",
+      schemaVersion: "1",
+      blocks: Array.from(
+        { length: n },
+        (_, i) => api.createBlock("paragraph", text("abc"), "p" + i),
+      ),
+    };
+    const blockId = doc.blocks[n - 1].id;
+    const update = (value: string) => ({
+      type: "update-block",
+      payload: { blockId, data: text(value) },
+    });
+    run("flat-" + n, (time) => {
+      let normalized: EditorDocument | undefined;
+      const norm = time(() => {
+        normalized = {
+          ...doc,
+          blocks: doc.blocks.map((b) => api.normalizeBlock(b, registry)),
+        };
+      });
+      assertEquals(normalized, doc, "V12 normalization");
+      const e = api.createEditor({ document: doc });
+      const cmd = update("x");
+      const can = time(() => {
+        for (let i = 0; i < 100; i++) {
+          assert(e.canDispatch(cmd), "V12 preflight");
+        }
+      });
+      assertEquals(e.getDocument(), doc, "V12 same after preflight");
+      assert(
+        !e.checkpoint("preflight").canUndo && !e.getSaveState().dirty,
+        "V12 preflight history",
+      );
+      let edit = 0;
+      for (let i = 0; i < 10; i++) {
+        const value = i % 2 ? "y" : "x";
+        edit += time(() => {
+          assert(e.dispatch(update(value)).changed, "V12 edit");
+        });
+        assertEquals(e.getDocument(), {
+          ...doc,
+          blocks: [
+            ...doc.blocks.slice(0, -1),
+            api.createBlock("paragraph", text(value), blockId),
+          ],
+        }, "V12 tail only");
+      }
+      return [norm, can, edit];
+    });
+  }
+  run("depth-24", (time) => {
+    const nested = (code: string) => {
+      let leaf = manuscript(code).blocks[0];
+      for (let i = 1; i < 24; i++) {
+        leaf = {
+          ...api.createBlock("component", {}, "node" + i),
+          children: [leaf],
+        };
+      }
+      return { id: "nested", schemaVersion: "1", blocks: [leaf] };
+    };
+    const e = api.createEditor({ document: nested("a") });
+    const point = { blockId: "c", offset: 1 };
+    e.setSelection({ mode: "caret", anchor: point, focus: point });
+    const sel = e.getSelection();
+    assert(sel, "V12 selection");
+    const verify = (code: string) => {
+      assertEquals(e.getDocument(), nested(code), "V12 parents");
+      assertEquals(e.getSelection(), sel, "V12 selection retained");
+      assertEquals(e.getSaveState().dirty, code !== "a", "V12 saved version");
+    };
+    const edit = time(() => {
+      e.dispatch(editCode("b"));
+    });
+    verify("b");
+    const undo = time(() => {
+      e.undo();
+    });
+    verify("a");
+    const redo = time(() => {
+      e.redo();
+    });
+    verify("b");
+    return [edit, undo, redo];
+  });
+  run("recovery-10", (time) => {
+    const doc = manuscript(
+      "",
+      api.createBlock("vendor", { original: ["raw", 1] }, "unknown"),
+    );
+    doc.blocks[0].data = {};
+    doc.blocks.reverse();
+    const expected = structuredClone(doc);
+    expected.blocks[1].data = { code: "fixed" };
+    const e = api.createEditor({ document: doc });
+    let total = 0;
+    for (let i = 0; i < 10; i++) {
+      total += time(() => {
+        e.dispatch(editCode("fixed"));
+      });
+      assertEquals(e.getDocument(), expected, "V12 keep unknown");
+      total += time(() => {
+        e.undo();
+      });
+      assertEquals(e.getDocument(), doc, "V12 repair undone");
+    }
+    return [total];
+  });
+  run("history-1", (time) => {
+    const e = api.createEditor({ document: manuscript("a"), historyLimit: 1 });
+    const edits = time(() => {
+      e.dispatch(editCode("b"));
+      e.dispatch(editCode("c"));
+    });
+    const undos = time(() => {
+      assert(e.undo().changed && !e.undo().changed, "V12 bounded");
+    });
+    assertEquals(e.getDocument(), manuscript("b"), "V12 undo");
+    const redo = time(() => {
+      assert(e.redo().changed, "V12 redo");
+    });
+    assertEquals(e.getDocument(), manuscript("c"), "V12 restored");
+    return [edits, undos, redo];
+  });
+});
 
 editorTest(
   "Q19 repeated lookup preserves replacement, locks and bounded history",

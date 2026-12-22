@@ -20,14 +20,53 @@ case "${1:-}" in
     ;;
 esac
 
+# V13: keep the exit code separate from the release decision.
+release_record() {
+  result=$1
+  [ "$RUN_RELEASE_CHECK" -eq 1 ] || return 0
+  decision=保留
+  if [ "$result" -ne 0 ]; then decision=配布不可; fi
+  cat <<MARKDOWN
+
+## Adlaire-Design-System リリース検査
+
+対象コミット $RELEASE_SHA
+
+| 項目 | 判定 |
+| --- | --- |
+| 検査の終了値 | $result |
+| 通常検査 | $normal |
+| ブラウザ検査 | $browser_status |
+| main と backup/main の同期・作業ツリー・Git 設定 | $sync_status |
+| PR のマージと対象 SHA | 保留。GitHub で同一 SHA の確認が必要 |
+| GitHub の保護設定 | 保留。設定の照合記録が必要 |
+| D08 目視比較 | 保留。画像の照合値、撮影時の版、実フォント、倍率、撮影範囲、初期状態を確認 |
+| 既知の未解決不具合 | 未確認。件数と根拠を記録 |
+| 未検証範囲 | 実機、支援技術、外部連携を含む検査対象外の環境 |
+| 配布可否 | ${decision}。全項目の根拠を同一 SHA で確認するまで配布しない |
+MARKDOWN
+}
+finish_check() {
+  result=$?
+  trap - EXIT
+  if [ -n "${TMP_DIR:-}" ]; then rm -rf "$TMP_DIR"; fi
+  release_record "$result"
+  exit "$result"
+}
+TMP_DIR=
+trap finish_check EXIT
+trap 'exit 1' HUP INT TERM
+normal=失敗
+browser_status=未実施
+sync_status=未確認
 initial_state=$(sh "$TOOL_DIR/generate.sh" --inspect-contract)
 check_generation_state() {
   final_state=$(sh "$TOOL_DIR/generate.sh" --inspect-contract)
-  [ "$initial_state" = "$final_state" ] || fail "Generation" "Sources, contract or outputs changed during validation."
+  [ "$initial_state" = "$final_state" ] || fail "V02" "Repository inputs changed during validation. Expected $initial_state, got $final_state."
 }
 
 TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/adlaire-design-check.XXXXXXXX")
-trap 'rm -rf "$TMP_DIR"' EXIT HUP INT TERM
+
 
 fail() {
   family=$1
@@ -3322,6 +3361,9 @@ visible = rendered.transform_values { |text| markdown_body(text) }
 # Q12: check both published lists against the contract, independently of the run.
 viewports = manifest.fetch("contractCoverage").fetch("browserViewports")
 widths = viewports.fetch("widths")
+approved_widths = [320, 321, 360, 375, 480, 481, 768, 769, 1024, 1440]
+abort("[V07] expected #{approved_widths.inspect} with reduced=768 forced=1024, got #{viewports.inspect}") unless
+  widths.eql?(approved_widths) && viewports.values_at("reducedMotionWidth", "forcedColorsWidth").eql?([768,1024])
 unless widths.is_a?(Array) && widths.size == 10 && widths.all? { |w| w.is_a?(Integer) && w.positive? } &&
     widths.uniq == widths
   abort("[Browser widths] expected ten distinct positive integers, got #{widths.inspect}")
@@ -3357,18 +3399,32 @@ abort("[D08] expected one comparison procedure and manual review instructions") 
   %w[visual-file-ok visual-display comparison=manual].all? { |term| guide.include?(term) }
 def require_d08_row(section, label, *terms)
   rows = section.scan(/^\| #{Regexp.escape(label)} \| ([^|\n]+) \|$/).flatten
-  abort("[D08] missing or duplicate row: #{label}") unless rows.size == 1
+  abort("[V06 D08] #{label}: expected one row, got #{rows.size}") unless rows.size == 1
   missing = terms.reject { |term| rows.first.include?(term) }
-  abort("[D08] #{label} missing #{missing.inspect}") unless missing.empty?
+  abort("[V06 D08] #{label} missing #{missing.inspect}, got #{rows.first.inspect}") unless missing.empty?
 end
-require_d08_row(section, "表示領域と実効幅", "表示領域は #{width} × #{height} CSS px", "実効幅は 0 より大きく表示領域の幅以下", "スクロールバー")
+require_d08_row(section, "表示領域と実効幅", "表示領域は #{width} × #{height} CSS px", "実効幅は 0 より大きく表示領域の幅以下で、両者の差をスクロールバーの幅として記録する。")
 require_d08_row(section, "倍率", "デバイス倍率", "visualViewport.scale", "いずれも 1。")
-require_d08_row(section, "初期位置と読み込み", "`scrollY` が 0）", "モーダルは 0 件", "指定フォントの一覧",
-  "フォントと初期表示画像の読み込みが完了", "読み込み失敗は 0 件")
-require_d08_row(section, "静的なパネル", "data-sample-dialog", "data-sample-drawer", "各 1 件", "両方が表示", 'role="dialog"', 'aria-modal="false"')
-require_d08_row(section, "通知", ".sample-overlay-stack", "合計 3 件", "すべて表示", ".adlaire-feedback-stack",
-  "成功、警告の順で各 1 件", "その後の待機列（`.adlaire-toast-queue`）内に 1 件")
-require_d08_row(section, "上部の配置", "0 ＜ 冒頭の背景下端 ≦ 上部ナビの上端 ≦ 製品紹介の上端")
+require_d08_row(section, "初期位置と読み込み", "`scrollY` が 0）", "表示中のモーダルは 0 件。", "指定フォントの一覧",
+  "フォントと初期表示画像の読み込みが完了している。", "読み込み失敗は 0 件。")
+require_d08_row(section, "静的なパネル", "data-sample-dialog", "data-sample-drawer", "が各 1 件あり、両方が表示されている。", 'どちらも `role="dialog"`、`aria-modal="false"` である。')
+require_d08_row(section, "通知", ".sample-overlay-stack", "合計 3 件あり、すべて表示されている。", ".adlaire-feedback-stack",
+  "成功、警告の順で各 1 件", "その後の待機列（`.adlaire-toast-queue`）内に 1 件ある。")
+require_d08_row(section, "上部の配置", "0 ＜ 冒頭の背景下端 ≦ 上部ナビの上端 ≦ 製品紹介の上端を満たす。")
+# Test each decision in its own instruction, ignoring incidental occurrences elsewhere.
+manual = section.split("**同条件での目視比較**", -1)
+abort("[V06] expected one D08 manual procedure") unless manual.length == 2
+[
+  ["1", "実際に使用したフォント", "撮影範囲（CSS px）", "ページ倍率はブラウザで 100% に設定し、表示領域の倍率とは別に確認する。"],
+  ["2", "縦横別に割り、実効倍率を確認する。"],
+  ["3", "すべての差を意図した変更として説明できる場合に合格とする。", "意図しない差が確認できた場合は不合格とする。", "撮影条件や差の理由を確認できない場合は目視判定を保留する。"]
+].each do |num, *terms|
+  lines = manual.last.lines.grep(/^#{num}\. /)
+  abort("[V06] D08 step #{num} expected #{terms.inspect}, got #{lines.inspect}") unless
+    lines.size == 1 && terms.all? { |term| lines.first.scan(term).size == 1 }
+end
+abort("[V06] missing baseline preservation condition") unless
+  manual.last.include?("不合格または保留の場合は保存画像と契約の照合値を維持する。")
 panel = {"role" => "dialog", "ariaModal" => "false", "visible" => true}
 expected = {
   "deviceScale" => 1, "zoom" => 1, "scrollY" => 0, "fonts" => "loaded",
@@ -3568,12 +3624,19 @@ check_release_repository() {
 }
 
 if [ "$RUN_RELEASE_CHECK" -eq 1 ]; then
+  normal=合格
+  sync_status=失敗
   check_release_repository
+  sync_status=開始時一致
   echo "[Release readiness] $RELEASE_SHA normal checks passed"
+  browser_status=失敗
   if ! DOCKER_BIN="$DOCKER_BIN" sh "$TOOL_DIR/check-browser.sh"; then
     fail "Release readiness" "$RELEASE_SHA browser checks failed"
   fi
+  browser_status=合格
+  sync_status=終了時の再確認に失敗
   check_release_repository
+  sync_status=開始時と終了時に一致
   echo "[Release readiness] $RELEASE_SHA browser checks passed. Record known bugs and untested environments before release."
   check_generation_state
   echo "adlaire-design-release-check-ok"

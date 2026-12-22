@@ -26,7 +26,7 @@ import {
   function restoreFocus(target: Element) {
     surfaces = surfaces.filter((item) => item !== target && item.isConnected);
     const opener = openers.get(target);
-    if (opener?.isConnected && !isDisabledInteraction(opener)) opener.focus();
+    if (opener?.isConnected && isAvailableItem(opener)) opener.focus();
     openers.delete(target);
   }
   const overlaySelector =
@@ -36,15 +36,20 @@ import {
   ).join(", ");
   const background = new Set<HTMLElement>();
   const layers = new Map<HTMLElement, string>();
+  function visibleModal(el: HTMLElement) {
+    return el.matches(openOverlaySelector) && isRenderedItem(el);
+  }
   function activeModal() {
     return surfaces.findLast((item) =>
-      item.isConnected && item.matches(openOverlaySelector)
-    ) ?? safeDocumentQueryAll(openOverlaySelector).at(-1);
+      item.isConnected && visibleModal(item)
+    ) ?? safeDocumentQueryAll(openOverlaySelector).filter(visibleModal).at(-1);
   }
   function syncOverlayRootState(): void {
     for (const item of background) item.inert = false;
     background.clear();
-    const openOverlays = safeDocumentQueryAll(openOverlaySelector);
+    const openOverlays = safeDocumentQueryAll(openOverlaySelector).filter(
+      visibleModal,
+    );
     for (
       let layer = activeModal();
       layer?.parentElement && layer !== document.body;
@@ -60,15 +65,22 @@ import {
         }
       }
     }
-    for (const [panel, z] of layers) panel.style.zIndex = z;
-    layers.clear();
     const ordered = [
       ...openOverlays.filter((panel) => !surfaces.includes(panel)),
       ...surfaces.filter((panel) => openOverlays.includes(panel)),
     ];
+    for (const [panel, z] of layers) {
+      if (!ordered.includes(panel)) {
+        panel.style.zIndex = z;
+        layers.delete(panel);
+      }
+    }
+    const originals = new Map(layers);
+    layers.clear();
     ordered.forEach((panel, index) => {
-      layers.set(panel, panel.style.zIndex);
-      panel.style.zIndex = "calc(var(--adlaire-layer-modal) + " + index + ")";
+      layers.set(panel, originals.get(panel) ?? panel.style.zIndex);
+      const z = "calc(var(--adlaire-layer-modal) + " + index + ")";
+      if (panel.style.zIndex !== z) panel.style.zIndex = z;
     });
     const open = openOverlays.length > 0;
     document.documentElement.classList.toggle("adlaire-overlay-open", open);
@@ -88,16 +100,11 @@ import {
     }
   }
 
-  // Handle externally hidden panels like removed ones, without observing our inert/z-index writes.
-  new MutationObserver((records) => {
-    if (
-      !layers.size || !records.some((record) =>
-        record.type === "childList" ||
-        (record.target instanceof HTMLElement && layers.has(record.target))
-      )
-    ) return;
+  // Reconcile lost surfaces after DOM or responsive visibility changes.
+  function reconcileOverlays() {
+    if (!layers.size) return;
     const removed = [...layers.keys()].filter((panel) =>
-      !panel.isConnected || panel.hidden
+      !panel.isConnected || !visibleModal(panel)
     );
     const top = [...layers.keys()].at(-1);
     syncOverlayRootState();
@@ -114,10 +121,21 @@ import {
     }
     const modal = activeModal();
     if (modal && !modal.contains(document.activeElement)) focusFirst(modal);
+  }
+  globalThis.addEventListener("resize", reconcileOverlays);
+  new MutationObserver((records) => {
+    if (
+      layers.size && records.some((record) =>
+        record.type === "childList" ||
+        [...layers.keys()].some((panel) =>
+          record.target.contains(panel) && !visibleModal(panel)
+        )
+      )
+    ) reconcileOverlays();
   }).observe(document, {
     childList: true,
     subtree: true,
-    attributeFilter: ["hidden"],
+    attributeFilter: ["hidden", "class", "style", "aria-hidden", "aria-modal"],
   });
 
   function getTarget(trigger: Element): HTMLElement | null {
@@ -196,7 +214,10 @@ import {
       target,
       "button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])",
     )
-      .filter((item) => item.tabIndex >= 0 && isAvailableItem(item));
+      .filter((item) =>
+        item.tabIndex >= 0 && !item.closest(".adlaire-focus-sentry") &&
+        isAvailableItem(item)
+      );
   }
 
   function focusFirst(target: HTMLElement): void {
@@ -384,7 +405,7 @@ import {
 
   function closeOpenSurfaces(event: KeyboardEvent): boolean {
     const open = safeDocumentQueryAll(
-      `${openOverlaySelector}, .adlaire-popover.is-open, .adlaire-dropdown-menu.is-open, .adlaire-context-menu.is-open, .adlaire-overflow-toolbar-menu.is-open`,
+      `${openOverlaySelector}, .adlaire-popover.is-open:not([aria-modal=false]), .adlaire-dropdown-menu.is-open, .adlaire-context-menu.is-open, .adlaire-overflow-toolbar-menu.is-open`,
     );
     const target = surfaces.findLast((item) => open.includes(item)) ??
       open.at(-1);
@@ -453,7 +474,7 @@ import {
     const group = tab.getAttribute("data-adlaire-group");
     const tabs = safeScopedQueryAll(root, hookSelector(attribute))
       .filter((item) =>
-        isAvailableItem(item) &&
+        isAvailableItem(item) && hasTabPanel(item, attribute) &&
         item.getAttribute("data-adlaire-group") === group &&
         (item.closest(
             ".adlaire-tabs, .adlaire-tab-workspace, [role=tablist]",
@@ -1041,8 +1062,18 @@ import {
       getFocusable(parent).find((el) => !toast.contains(el));
     toast.remove();
     if (focused && parent) {
-      const target = next ?? parent;
-      if (!next && !target.hasAttribute("tabindex")) target.tabIndex = -1;
+      const opener = triggersForTarget(toast).find((el): el is HTMLElement =>
+        el instanceof HTMLElement && isAvailableItem(el)
+      );
+      const nearby = parent.parentElement &&
+        getFocusable(parent.parentElement).find((el) => !parent.contains(el));
+      const fallback = !next && !opener && !nearby
+        ? getFocusable(activeModal() ?? document.body)[0]
+        : undefined;
+      const target = next ?? opener ?? nearby ?? fallback ?? parent;
+      if (target === parent && !target.hasAttribute("tabindex")) {
+        target.tabIndex = -1;
+      }
       target.focus();
     }
   }
@@ -1061,6 +1092,10 @@ import {
   }
 
   function selectGenericTab(trigger: Element): void {
+    if (
+      !hasTabPanel(trigger, "data-adlaire-tab") ||
+      trigger.closest("[aria-hidden=true]")
+    ) return;
     const root = trigger.closest(
       ".adlaire-tabs, .adlaire-tab-workspace, [role=tablist]",
     ) ?? document;
@@ -1172,6 +1207,10 @@ import {
   }
 
   function selectWorkspaceTab(trigger: Element): void {
+    if (
+      !hasTabPanel(trigger, "data-adlaire-workspace-tab") ||
+      trigger.closest("[aria-hidden=true]")
+    ) return;
     const root = trigger.closest(
       ".adlaire-tabs, .adlaire-tab-workspace, [role=tablist]",
     ) ?? document;
@@ -1359,12 +1398,21 @@ import {
     return trigger.closest("[data-adlaire-column-manager]") ??
       trigger.closest("table") ?? document;
   }
+  function ownsColumn(root: Element | Document, cell: Element) {
+    if (root instanceof HTMLTableElement) return cell.closest("table") === root;
+    const owner = cell.closest("[data-adlaire-column-manager]");
+    if (owner && root !== owner && root.contains(owner)) return false;
+    const nested = cell.closest("table")?.parentElement?.closest("table");
+    return !nested || !root.contains(nested);
+  }
   function setColumnVisibility(trigger: Element, visible: boolean): void {
     const column = trigger.getAttribute("data-adlaire-column-toggle");
     const root = columnRoot(trigger);
     if (!column || !root) return;
     const cells = safeScopedQueryAll(root, "[data-adlaire-column]").filter(
-      (cell) => cell.getAttribute("data-adlaire-column") === column,
+      (cell) =>
+        cell.getAttribute("data-adlaire-column") === column &&
+        ownsColumn(root, cell),
     );
     // Reject layouts that require a two-dimensional mapping before changing any cell.
     for (const cell of cells) {
@@ -1387,7 +1435,10 @@ import {
       const owner = columnRoot(control);
       if (
         owner !== root &&
-        (!owner || !cells.some((cell) => owner.contains(cell)))
+        (!owner ||
+          !cells.some((cell) =>
+            owner.contains(cell) && ownsColumn(owner, cell)
+          ))
       ) continue;
       setBooleanAttribute(control, "aria-checked", visible);
       control.classList.toggle("is-selected", visible);
@@ -1551,6 +1602,12 @@ import {
       }
       : undefined;
   });
+  function hasTabPanel(item: Element, attribute: string) {
+    return !(item.getAttribute(attribute) ||
+      item.getAttribute("aria-controls") ||
+      item.getAttribute("data-adlaire-target")) ||
+      !!queryReferencedTarget(item, attribute);
+  }
   function initializeTabState(attribute: string) {
     const currentPanels = new Set<HTMLElement>();
     const seen = new Set<Element>();
@@ -1566,7 +1623,8 @@ import {
       // A temporary modal background lock must not change tab selection.
       const available = items.filter((item) =>
         !item.matches(":disabled,[disabled]") &&
-        !item.closest("[aria-disabled=true]") && isRenderedItem(item)
+        !item.closest("[aria-disabled=true]") && isRenderedItem(item) &&
+        hasTabPanel(item, attribute)
       );
       const active = available.find((t) =>
         t.getAttribute("aria-selected") === "true"
@@ -1831,18 +1889,31 @@ import {
       const attribute of ["data-adlaire-tab", "data-adlaire-workspace-tab"]
     ) {
       const selector = hookSelector(attribute);
+      for (const record of records) {
+        const target = record.target;
+        if (
+          record.attributeName === attribute && target instanceof HTMLElement &&
+          !target.matches(selector)
+        ) {
+          target.tabIndex = -1;
+          setBooleanAttribute(target, "aria-selected", false);
+        }
+      }
       if (
         records.some((record) =>
           record.type === "attributes"
             ? record.target instanceof Element &&
-              (record.target.matches(selector) ||
+              (record.attributeName === attribute ||
+                record.attributeName === "id" ||
+                record.target.matches(selector) ||
                 record.target.querySelector(selector) !== null)
             : [
               ...Array.from(record.addedNodes),
               ...Array.from(record.removedNodes),
             ].some((node) =>
               node instanceof Element &&
-              (node.matches(selector) || node.querySelector(selector))
+              (node.id || node.matches(selector) ||
+                node.querySelector("[id]," + selector))
             )
         )
       ) {
@@ -1859,6 +1930,10 @@ import {
       "disabled",
       "style",
       "class",
+      "id",
+      "aria-hidden",
+      "data-adlaire-target",
+      "data-adlaire-group",
       "data-adlaire-tab",
       "data-adlaire-workspace-tab",
       "aria-controls",
@@ -1902,7 +1977,15 @@ import {
     if (!(form instanceof HTMLFormElement)) return;
     globalThis.setTimeout(() => {
       if (event.defaultPrevented) return;
-      for (const field of Array.from(form.elements)) {
+      for (
+        const field of Array.from(
+          Reflect.get(
+            HTMLFormElement.prototype,
+            "elements",
+            form,
+          ) as HTMLFormControlsCollection,
+        )
+      ) {
         if (
           field instanceof HTMLInputElement &&
           field.hasAttribute("data-adlaire-preview-compare")

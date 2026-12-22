@@ -333,6 +333,9 @@
     checkEditorFocus();
     await checkFormTransitions();
     await checkFormOwnership();
+    await checkResetOrder();
+    await checkSurfaceChanges();
+    await checkFieldChanges();
     await checkSharedControls();
     const search = get<HTMLInputElement>("#test-search input");
     search.value = "beta";
@@ -592,6 +595,25 @@
       "B09 all controls removed",
     );
     panel.before(open, alias);
+
+    const heading = get(
+      ".adlaire-wysiwyg-canvas .adlaire-wysiwyg-block-selected",
+    );
+    const error = get(".adlaire-wysiwyg-canvas .adlaire-wysiwyg-block-error");
+    const before = [heading.cloneNode(true), error.cloneNode(true)];
+    heading.focus();
+    key(heading, "ArrowDown");
+    check(
+      document.activeElement === error && error.ariaSelected === "true" &&
+        heading.ariaSelected === "false" && error.tabIndex === 0,
+      "editor block selection",
+    );
+    key(error, "ArrowUp");
+    check(
+      document.activeElement === heading && heading.isEqualNode(before[0]) &&
+        error.isEqualNode(before[1]),
+      "editor block selection restored",
+    );
   }
 
   async function checkFormTransitions() {
@@ -891,6 +913,441 @@
     check(tokyo.hidden && active() === osaka.id && !osaka.hidden, "C15 search");
     key(city, "Enter");
     check(String(city.value) === "27", "C15 reselect");
+  }
+
+  async function checkResetOrder() {
+    const fixture = document.createElement("div");
+    const parsed = new DOMParser().parseFromString(
+      `<form id="reset-owner"><div data-adlaire-token-input id="token-pairs">
+      <input id="entry-a"><button type="button" data-adlaire-token-add data-adlaire-token-input="#entry-a" data-adlaire-token-list="#list-a">A</button>
+      <div id="list-a" class="adlaire-token-list"><button type="button" class="adlaire-token" data-adlaire-token-remove="a">a</button></div>
+      <input id="entry-b"><button type="button" data-adlaire-token-add data-adlaire-token-input="#entry-b" data-adlaire-token-list="#list-b">B</button>
+      <div id="list-b" class="adlaire-token-list"></div></div></form>
+      <form id="destination"><div data-adlaire-token-input><input><div class="adlaire-token-list"><button type="button" class="adlaire-token">z</button></div></div></form>
+      <div data-adlaire-switch-group><button id="external-switch" type="button" form="reset-owner" data-adlaire-switch-item="A" aria-checked="false">A</button></div>`,
+      "text/html",
+    );
+    fixture.append(...Array.from(parsed.body.children));
+    document.body.append(fixture);
+    const wait = () => new Promise((resolve) => setTimeout(resolve, 10));
+    await wait();
+    const owner = get<HTMLFormElement>("#reset-owner"),
+      a = get<HTMLInputElement>("#entry-a"),
+      b = get<HTMLInputElement>("#entry-b"),
+      one = get("#list-a"),
+      two = get("#list-b"),
+      other = get("#destination .adlaire-token-list"),
+      sw = get("#external-switch");
+    const changes: string[] = [];
+    for (const el of [a, b]) {
+      for (const name of ["input", "change"]) {
+        el.addEventListener(name, () => changes.push(el.id + name));
+      }
+    }
+    owner.reset();
+    owner.reset();
+    a.value = "memo";
+    get("#entry-a + button").click();
+    sw.click();
+    await wait();
+    check(
+      one.textContent === "amemo" && sw.ariaChecked === "true" &&
+        changes.join() === "entry-ainput,entry-achange",
+      "F01 reset then add",
+    );
+    b.value = "Beta";
+    get("#entry-b + button").click();
+    changes.length = 0;
+    b.readOnly = true;
+    get("#list-b button").click();
+    check(two.textContent === "Beta" && !changes.length, "F03 protected");
+    b.readOnly = false;
+    a.readOnly = true;
+    get("#list-b button").click();
+    check(
+      !two.childElementCount && changes.join() === "entry-binput,entry-bchange",
+      "F03 notify B",
+    );
+    b.value = "again";
+    get("#entry-b + button").click();
+    other.append(get("#list-a button"));
+    await wait();
+    check(
+      other.parentElement?.dataset.adlaireTokenCountValue === "2" &&
+        get("#token-pairs").dataset.adlaireTokenCountValue === "2",
+      "F02 transfer count",
+    );
+    owner.addEventListener("reset", (e) => e.preventDefault(), { once: true });
+    owner.reset();
+    await wait();
+    check(
+      sw.ariaChecked === "true" && two.childElementCount === 1,
+      "F04 canceled",
+    );
+    owner.reset();
+    await wait();
+    check(
+      !one.childElementCount && !two.childElementCount &&
+        other.textContent === "za" &&
+        get("#token-pairs").dataset.adlaireTokenCountValue === "0",
+      "F02 F03 restore own tokens",
+    );
+    check(
+      String(sw.ariaChecked) === "false" &&
+        !sw.classList.contains("is-selected"),
+      "F04 external reset",
+    );
+    fixture.remove();
+  }
+
+  async function checkFieldChanges() {
+    const fixture = document.createElement("div");
+    fixture.append(...Array.from(
+      new DOMParser().parseFromString(
+        `
+    <form id="dynamic-owner"><input name="elements"><input name="reset"><output id="owner-errors" data-adlaire-validate-summary></output></form>
+    <div class="adlaire-field"><input id="remote-required" required form="dynamic-owner" data-adlaire-validate></div>
+    <input type="radio" required name="pair" id="radio-test" data-adlaire-validate><input type="radio" name="pair" checked id="radio-peer">
+    <select required data-adlaire-validate id="replaced"><option value="x">X</option></select>
+    <div data-adlaire-range><input id="reflected" type="range" value="2" data-adlaire-range-input></div>
+    <div class="adlaire-field" id="two-fields"><input id="one-field"><input id="two-field"></div>
+    <div class="adlaire-field" id="one-choice"><select><option value=x>X</option><option value=x>Y</option></select></div>
+    <div data-adlaire-stepper><input id="any-step" type="number" step="ANY" value="3"><button id="any-less" data-adlaire-stepper-action="decrement">-</button></div>
+    <div data-adlaire-date-picker><input id="stamp-a" type="date"><input id="stamp-b" type="date"><input id="memo" value="memo">
+    <button id="far-future" data-adlaire-date-preset data-adlaire-date-start="#stamp-a" data-adlaire-date-end="#stamp-b" data-adlaire-date-start-value="9999-12-31" data-adlaire-date-end-value="10000-01-01">date</button></div>
+    <div data-adlaire-combobox id="variants"><input data-adlaire-combobox-input><div role="listbox"><button data-adlaire-combobox-option="tok">tok</button><button data-adlaire-combobox-option="TOK">TOK</button></div></div>
+    <div data-adlaire-multi-select data-adlaire-multi-select-output="#outer-value"><button id="ma" data-adlaire-multi-select-option="A">A</button>
+    <div data-adlaire-multi-select data-adlaire-multi-select-output="#inner-value"><button id="mb" data-adlaire-multi-select-option="B">B</button></div></div><output id="outer-value"></output><output id="inner-value"></output>
+    <div data-adlaire-radio-card-group><button aria-checked="true" id="picked" data-adlaire-radio-card="A">A</button><button id="free" data-adlaire-radio-card="B">B</button></div>`,
+        "text/html",
+      ).body.children,
+    ));
+    document.body.append(fixture);
+    const wait = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const input = (el: HTMLInputElement, value: string) => {
+      el.value = value;
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    await wait();
+    const owner = get("#dynamic-owner"),
+      summary = get("#owner-errors"),
+      remote = get<HTMLInputElement>("#remote-required");
+    input(remote, "ok");
+    check(
+      summary.hidden && remote.ariaInvalid === "false",
+      "F05 shadowed form",
+    );
+    input(remote, "");
+    check(!summary.hidden, "F05 summary");
+    owner.id = "renamed-owner";
+    await wait();
+    check(summary.hidden, "F09 old owner");
+    owner.id = "dynamic-owner";
+    await wait();
+    check(!summary.hidden, "F09 restore owner");
+    remote.removeAttribute("data-adlaire-validate");
+    await wait();
+    check(
+      summary.hidden && !remote.hasAttribute("aria-invalid"),
+      "F10 remove validation",
+    );
+    const radio = get<HTMLInputElement>("#radio-test");
+    radio.name = "other";
+    await wait();
+    check(radio.ariaInvalid === "true", "F06 rename");
+    radio.name = "pair";
+    await wait();
+    check(radio.getAttribute("aria-invalid") === "false", "F06 rejoin");
+    get("#radio-peer").remove();
+    await wait();
+    check(radio.ariaInvalid === "true", "F06 remove");
+    const choice = get<HTMLSelectElement>("#replaced");
+    choice.replaceChildren(new Option("none", ""));
+    await wait();
+    check(choice.ariaInvalid === "true", "F07 replace");
+    choice.replaceChildren(new Option("X", "x"));
+    await wait();
+    check(choice.ariaInvalid === "false", "F07 recover");
+    const range = get<HTMLInputElement>("#reflected");
+    range.setAttribute("value", "8");
+    await wait();
+    check(range.ariaValueNow === "8", "F08 reflected");
+    input(range, "9");
+    range.setAttribute("value", "7");
+    await wait();
+    check(range.value === "9" && range.ariaValueNow === "9", "F08 edited");
+    const one = get<HTMLInputElement>("#one-field"),
+      two = get<HTMLInputElement>("#two-field");
+    input(one, "a");
+    input(two, "b");
+    input(one, "");
+    check(
+      get("#two-fields").dataset.adlaireFieldDirty === "true",
+      "F11 shared dirty",
+    );
+    input(two, "");
+    check(
+      get("#two-fields").dataset.adlaireFieldDirty === "false",
+      "F11 shared restored",
+    );
+    const moved = document.createElement("div");
+    moved.className = "adlaire-field";
+    fixture.append(moved);
+    input(one, "moved");
+    moved.append(one);
+    await wait();
+    check(
+      get("#two-fields").dataset.adlaireFieldDirty === "false" &&
+        moved.dataset.adlaireFieldDirty === "true",
+      "F11 moved field",
+    );
+    const same = get<HTMLSelectElement>("#one-choice select");
+    same.selectedIndex = 1;
+    same.dispatchEvent(new Event("change", { bubbles: true }));
+    check(
+      get("#one-choice").dataset.adlaireFieldDirty === "false" &&
+        same.selectedOptions[0].text === "Y",
+      "F12 same value",
+    );
+    const step = get<HTMLInputElement>("#any-step");
+    for (const spelling of ["any", "ANY", "AnY"]) {
+      step.step = spelling;
+      get("#any-less").click();
+    }
+    check(step.value === "0", "F13 step any");
+    const preset = get("#far-future"), end = get<HTMLInputElement>("#stamp-b");
+    preset.click();
+    check(end.value === "10000-01-01", "F14 date order");
+    preset.dataset.adlaireDateStart = "#memo";
+    preset.dataset.adlaireDateEndValue = "10001-01-01";
+    preset.click();
+    check(
+      get<HTMLInputElement>("#memo").value === "memo" &&
+        end.value === "10000-01-01",
+      "F15 invalid target",
+    );
+    const search = get<HTMLInputElement>("#variants input"),
+      opts = Array.from(
+        fixture.querySelectorAll<HTMLElement>("#variants button"),
+      );
+    input(search, "to");
+    opts[0].hidden = true;
+    await wait();
+    check(
+      search.getAttribute("aria-activedescendant") === opts[1].id &&
+        opts[0].hidden,
+      "F16 hidden choice",
+    );
+    opts[1].hidden = true;
+    await wait();
+    check(
+      search.ariaExpanded === "false" &&
+        !search.hasAttribute("aria-activedescendant"),
+      "F16 none",
+    );
+    opts.forEach((el) => el.hidden = false);
+    input(search, "tok");
+    check(
+      opts.every((el) => el.ariaSelected === "false"),
+      "F17 search is not a selection",
+    );
+    key(search, "Enter");
+    check(
+      search.value === "tok" &&
+        opts.filter((el) => el.ariaSelected === "true").length === 1,
+      "F17 unique",
+    );
+    opts[1].setAttribute("data-adlaire-combobox-option", "tok");
+    key(search, "ArrowDown");
+    key(search, "ArrowDown");
+    key(search, "Enter");
+    check(
+      opts[0].ariaSelected === "false" && opts[1].ariaSelected === "true",
+      "F17 identical values",
+    );
+    get("#ma").click();
+    get("#mb").click();
+    check(
+      get("#outer-value").textContent === "A" &&
+        get("#inner-value").textContent === "B",
+      "F18 isolated",
+    );
+    const picked = get<HTMLButtonElement>("#picked"),
+      free = get<HTMLButtonElement>("#free");
+    picked.disabled = true;
+    await wait();
+    check(
+      picked.ariaChecked === "true" && picked.tabIndex === -1 &&
+        free.tabIndex === 0,
+      "F19 fallback",
+    );
+    free.disabled = true;
+    await wait();
+    check(free.tabIndex === -1, "F19 none");
+    free.disabled = false;
+    await wait();
+    check(free.tabIndex === 0, "F19 recover");
+    fixture.remove();
+  }
+
+  async function checkSurfaceChanges() {
+    const fixture = document.createElement("div");
+    fixture.append(...Array.from(
+      new DOMParser().parseFromString(
+        `
+      <button id="surface-open" data-adlaire-toggle data-adlaire-target="#surface">Open</button>
+      <button id="surface-alias" data-adlaire-toggle data-adlaire-target="#surface">Other</button>
+      <div id="mask"><div hidden id="surface" role="dialog" aria-modal="true" class="adlaire-dialog"><button>inside</button></div></div>
+      <div role="tablist"><button id="ta" data-adlaire-tab="#pa">A</button><button id="tb" data-adlaire-tab="#pb">B</button></div>
+      <div id="pa">A</div><div id="pb">B</div>
+      <div data-adlaire-column-manager><button id="ct1" data-adlaire-column-toggle="x" aria-checked="true">x</button>
+      <table><thead><tr><th id="col1" data-adlaire-column="x">x</th></tr></thead></table>
+      <div data-adlaire-column-manager><button id="ct2" data-adlaire-column-toggle="x" aria-checked="true">x</button>
+      <table><thead><tr><th id="col2" data-adlaire-column="x">x</th></tr></thead></table></div></div>
+      <table id="mixed"><thead><tr><th data-adlaire-sort="text"><button data-adlaire-sort="number">sort</button></th></tr></thead><tbody><tr><td>10</td></tr><tr><td>2</td></tr></tbody></table>
+      <div class="adlaire-wysiwyg" data-adlaire-wysiwyg-mode="edit"><button id="edit-one" disabled data-adlaire-wysiwyg-mode="edit">Edit</button><button id="edit-two" data-adlaire-wysiwyg-mode="review">Review</button></div>
+      <div><span class="adlaire-focus-sentry" tabindex="0"></span><div class="adlaire-toast"><button id="first-dismiss" data-adlaire-toast-dismiss>dismiss</button></div><div class="adlaire-toast"><button id="next-dismiss" data-adlaire-toast-dismiss>dismiss</button></div></div>`,
+        "text/html",
+      ).body.children,
+    ));
+    document.body.append(fixture);
+    const wait = () => new Promise((resolve) => setTimeout(resolve, 0));
+    await wait();
+    const opener = get("#surface-open"),
+      alias = get("#surface-alias"),
+      panel = get("#surface"),
+      mask = get("#mask");
+    for (const reason of ["hidden", "style", "class"]) {
+      opener.click();
+      check(!panel.hidden && opener.inert, "U01 modal open " + reason);
+      if (reason === "hidden") mask.hidden = true;
+      else if (reason === "style") mask.style.display = "none";
+      else panel.classList.remove("is-open");
+      await wait();
+      check(
+        !opener.inert && panel.hidden && alias.ariaExpanded === "false" &&
+          document.activeElement === opener,
+        "U01 release " + reason,
+      );
+      mask.hidden = false;
+      mask.style.display = "";
+      alias.click();
+      check(!panel.hidden && opener.ariaExpanded === "true", "U02 reopen");
+      key(get("#surface button"), "Escape");
+      check(document.activeElement === alias, "U02 focus");
+      await wait();
+    }
+    const tab = get("#ta"),
+      other = get("#tb"),
+      replacement = document.createElement("div");
+    replacement.id = "pa";
+    replacement.hidden = true;
+    replacement.textContent = "replacement";
+    get("#pa").replaceWith(replacement);
+    await wait();
+    check(!replacement.hidden && get("#pb").hidden, "U03 replace");
+    tab.removeAttribute("data-adlaire-tab");
+    await wait();
+    check(
+      tab.tabIndex === -1 && tab.ariaSelected === "false" &&
+        replacement.hidden && other.tabIndex === 0,
+      "U04 remove hook",
+    );
+    tab.dataset.adlaireTab = "#pa";
+    other.ariaHidden = "true";
+    await wait();
+    check(tab.tabIndex === 0 && other.tabIndex === -1, "U04 hide");
+    other.ariaHidden = "false";
+    replacement.id = "old-panel";
+    await wait();
+    check(
+      tab.tabIndex === -1 && other.tabIndex === 0 && replacement.hidden,
+      "U03 lost reference",
+    );
+    get("#ct1").click();
+    check(
+      get("#col1").hidden && !get("#col2").hidden &&
+        get("#ct2").ariaChecked === "true",
+      "U05 outer",
+    );
+    get("#ct2").click();
+    get("#ct1").click();
+    check(!get("#col1").hidden && get("#col2").hidden, "U05 inner");
+    const sort = get("#mixed button"), header = get("#mixed th");
+    sort.click();
+    check(
+      get("#mixed tbody").textContent === "102" &&
+        !header.hasAttribute("aria-sort"),
+      "U06 ambiguous sort",
+    );
+    header.dataset.adlaireSort = "number";
+    sort.click();
+    check(get("#mixed tbody").textContent === "210", "U06 numeric sort");
+    const edit = get<HTMLButtonElement>("#edit-one"),
+      review = get<HTMLButtonElement>("#edit-two");
+    check(edit.tabIndex === -1 && review.tabIndex === 0, "U07 disabled");
+    review.disabled = true;
+    await wait();
+    check(review.tabIndex === -1, "U07 all disabled");
+    edit.disabled = review.disabled = false;
+    await wait();
+    check(edit.tabIndex === 0 && review.tabIndex === -1, "U07 recover");
+    key(edit, "ArrowRight");
+    check(
+      review.ariaPressed === "true" && review.tabIndex === 0,
+      "U07 navigate",
+    );
+    get("#first-dismiss").focus();
+    get("#first-dismiss").click();
+    check(document.activeElement === get("#next-dismiss"), "U08 toast focus");
+    fixture.remove();
+    const toggle = get('[data-sample-toggle-hidden="[data-sample-popover]"]'),
+      pop = get("[data-sample-popover]");
+    if (!pop.hidden) toggle.click();
+    check(
+      !pop.getClientRects().length && toggle.ariaExpanded === "false",
+      "U10 close",
+    );
+    toggle.click();
+    pop.focus();
+    key(pop, "Escape");
+    check(pop.hidden && document.activeElement === toggle, "U10 escape");
+    toggle.click();
+    const show = get('[data-sample-toggle-hidden="[data-sample-dialog]"]'),
+      dialog = get("[data-sample-dialog]");
+    show.click();
+    check(dialog.hidden, "U11 external");
+    for (const close of dialog.querySelectorAll<HTMLElement>("button")) {
+      show.click();
+      close.click();
+      check(
+        dialog.hidden && show.ariaExpanded === "false" &&
+          document.activeElement === show &&
+          get("[data-sample-overlay-state]").textContent ===
+            "sample target hidden",
+        "U11 internal",
+      );
+    }
+    show.click();
+    const lock = get("[data-sample-toggle-class*=wysiwyg-locked]"),
+      banner = get("[data-sample-editor-state] .adlaire-wysiwyg-lock-banner");
+    lock.click();
+    check(!banner.hidden, "U12 locked");
+    lock.click();
+    check(banner.hidden, "U12 unlocked");
+    for (
+      const item of document.querySelectorAll<HTMLElement>(
+        "[data-sample-drawer],.adlaire-multi-select-list[role=listbox],.sample-overlay-stack [data-adlaire-toast-dismiss],.adlaire-wysiwyg-tool[data-adlaire-wysiwyg-mode]",
+      )
+    ) {
+      check(
+        !!(item.ariaLabel ||
+          document.getElementById(item.getAttribute("aria-labelledby") ?? "")
+            ?.textContent?.trim()),
+        "U13 " + item.className,
+      );
+    }
+    check(get(".adlaire-column-resize-handle").tabIndex < 0, "U14 separator");
   }
 
   async function checkFormOwnership() {
@@ -1877,6 +2334,87 @@
     }
   }
 
+  function checkEditorBlocks(standard: boolean) {
+    const blocks = Array.from(document.querySelectorAll<HTMLElement>(
+      ".adlaire-wysiwyg-canvas > .adlaire-wysiwyg-block",
+    ));
+    const inspect = (block: HTMLElement, name: string, singleLine: boolean) => {
+      const [leading, content] = block.children;
+      const first = leading.getBoundingClientRect();
+      const body = content.getBoundingClientRect();
+      const bounds = block.getBoundingClientRect();
+      check(
+        innerWidth <= 480 ? first.bottom <= body.top : first.right <= body.left,
+        name + " block layout",
+      );
+      for (const part of [leading, content]) {
+        const box = part.getBoundingClientRect();
+        check(
+          box.width > 0 && box.height > 0 &&
+            box.left >= bounds.left && box.right <= bounds.right &&
+            box.top >= bounds.top && box.bottom <= bounds.bottom,
+          name + " bounds " + part.className,
+        );
+        if (part.classList.contains("adlaire-wysiwyg-block-handle")) {
+          check(box.width === 32 && box.height === 32, name + " handle size");
+          continue;
+        }
+        const range = document.createRange();
+        range.selectNodeContents(part);
+        const rects = Array.from(range.getClientRects());
+        check(
+          rects.length > 0 && rects.every((r) =>
+            r.width > 0 && r.height > 0 &&
+            r.left >= box.left - 1 && r.right <= box.right + 1 &&
+            r.top >= box.top - 1 && r.bottom <= box.bottom + 1
+          ),
+          name + " clipped text " + part.className,
+        );
+        if (part === leading && singleLine) {
+          const lines = new Set(rects.map((r) => r.top)).size;
+          check(lines === 1, name + " label lines " + lines);
+        }
+      }
+    };
+
+    for (const text of ["Heading", "Error"]) {
+      const block = blocks.find((node) =>
+        node.querySelector(".adlaire-wysiwyg-block-label")?.textContent === text
+      );
+      if (!block) throw Error("Missing editor label " + text);
+      inspect(block, text, standard);
+    }
+
+    if (![375, 1440].includes(innerWidth)) return;
+    // Test the distributed skin without the sample shell's inherited word wrapping.
+    const copy = blocks[0].cloneNode(true) as HTMLElement;
+    const [lead, body] = copy.children;
+    body.textContent = "本文 " + "Item123".repeat(6);
+    document.body.append(copy);
+    try {
+      for (const width of [150, 200, 280]) {
+        copy.style.width = width + "px";
+        for (const text of ["見出し".repeat(8), "Section123".repeat(4), ""]) {
+          lead.className = text
+            ? "adlaire-wysiwyg-block-label"
+            : "adlaire-wysiwyg-block-handle";
+          lead.textContent = text;
+          const id = text.slice(0, 3) || "handle";
+          inspect(copy, "editor " + width + "px " + id, false);
+        }
+      }
+      copy.classList.add("adlaire-wysiwyg-block-code");
+      check(
+        getComputedStyle(body).overflowX === "auto" &&
+          body.scrollWidth > body.clientWidth &&
+          copy.scrollWidth <= copy.clientWidth + 1,
+        "code scrolls inside its block",
+      );
+    } finally {
+      copy.remove();
+    }
+  }
+
   function checkLayout() {
     const layouts = (globalThis as typeof globalThis & {
       adlaireTestLayouts: {
@@ -1900,6 +2438,7 @@
       const label = size || "normal";
       checkMetersAndInputs();
       checkNarrowParents();
+      checkEditorBlocks(size === normal);
       check(
         root.scrollWidth <= width,
         "page overflow " + label + " " + root.scrollWidth + "/" + width,
@@ -1925,7 +2464,20 @@
               );
               continue;
             }
-            const decoration = selector === ".adlaire-range-meter";
+            if (
+              el.matches(
+                "[data-sample-editor-state] .adlaire-wysiwyg-lock-banner",
+              )
+            ) {
+              check(
+                el.hidden && !el.getClientRects().length &&
+                  !el.closest(".adlaire-wysiwyg-locked"),
+                "U12 initial unlocked",
+              );
+              continue;
+            }
+            const decoration = selector === ".adlaire-range-meter" ||
+              el.matches(".adlaire-focus-sentry");
             check(
               !el.closest("[hidden],[inert]") &&
                 (decoration
@@ -1946,7 +2498,7 @@
             const box = el.getBoundingClientRect();
             if (el.matches(".adlaire-focus-sentry")) {
               check(
-                style.clipPath !== "none" && el.tabIndex === 0,
+                style.clipPath !== "none" && el.tabIndex === -1,
                 "focus boundary",
               );
             }
@@ -2169,15 +2721,111 @@
 
   // D08: measure the sample before any interaction or text resizing. The
   // receiver selects the reference viewport and compares against the contract.
+  // D08: use document coordinates. Being below the fold is not clipping.
+  function visible(el: HTMLElement) {
+    if (
+      el.closest("[hidden],[aria-hidden=true]") ||
+      !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+    ) return false;
+    const rect = el.getBoundingClientRect();
+    let { top, bottom, left, right } = rect;
+    for (let node: HTMLElement | null = el; node; node = node.parentElement) {
+      const style = getComputedStyle(node);
+      const b = node.getBoundingClientRect();
+      const inset = /^inset\(([^)]+)\)/.exec(style.clipPath);
+      if (inset) {
+        const parts = inset[1].split(" round ")[0].trim().split(/\s+/);
+        const [a, r = a, c = a, l = r] = parts;
+        const px = (v: string, extent: number) =>
+          parseFloat(v) * (v.endsWith("%") ? extent / 100 : 1);
+        top = Math.max(top, b.top + px(a, b.height));
+        bottom = Math.min(bottom, b.bottom - px(c, b.height));
+        left = Math.max(left, b.left + px(l, b.width));
+        right = Math.min(right, b.right - px(r, b.width));
+      }
+      if (style.overflowX === "clip" || style.overflowX === "hidden") {
+        left = Math.max(left, b.left);
+        right = Math.min(right, b.right);
+      }
+      if (style.overflowY === "clip" || style.overflowY === "hidden") {
+        top = Math.max(top, b.top);
+        bottom = Math.min(bottom, b.bottom);
+      }
+    }
+    return bottom > top && right > left;
+  }
+  function toastContent(toast: HTMLElement) {
+    const walker = document.createTreeWalker(toast, NodeFilter.SHOW_TEXT);
+    for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+      const el = text.parentElement;
+      if (
+        !el ||
+        el.closest(
+          "button,[data-adlaire-toast-dismiss],.adlaire-focus-sentry",
+        ) || !/[\p{L}\p{N}\p{So}]/u.test(text.nodeValue ?? "") || !visible(el)
+      ) continue;
+      const style = getComputedStyle(el);
+      if (
+        style.color === "rgba(0, 0, 0, 0)" ||
+        style.webkitTextFillColor === "rgba(0, 0, 0, 0)" ||
+        parseFloat(style.fontSize) === 0
+      ) continue;
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      if (
+        Array.from(range.getClientRects()).some((r) =>
+          r.width > 0 && r.height > 0
+        )
+      ) return true;
+    }
+    return false;
+  }
+  function visibleModals() {
+    return Array.from(
+      document.querySelectorAll<HTMLElement>("[aria-modal=true],dialog:modal"),
+    ).filter(visible).length;
+  }
+  function checkDisplayMeasurement() {
+    const root = document.createElement("div");
+    document.body.append(root);
+    const item = document.createElement("div"),
+      label = document.createElement("span"),
+      dismiss = document.createElement("button");
+    root.append(item);
+    item.append(label, dismiss);
+    label.textContent = "要確認";
+    dismiss.textContent = "Close";
+    root.style.clipPath = "inset(100%)";
+    check(!visible(item) && !toastContent(item), "V03 clipped ancestor");
+    root.style.clipPath = "";
+    item.style.clipPath = "inset(50%)";
+    check(!visible(item), "V03 clipped body");
+    item.style.clipPath = "";
+    label.hidden = true;
+    check(!toastContent(item), "V04 hidden");
+    label.hidden = false;
+    label.textContent = "";
+    check(!toastContent(item), "V04 empty");
+    label.textContent = "要確認";
+    check(toastContent(item), "V04 translated");
+    item.ariaModal = "true";
+    root.hidden = true;
+    check(visibleModals() === 0, "V05 hidden ancestor");
+    root.hidden = false;
+    check(visibleModals() === 1, "V05 visible");
+    const dialog = document.createElement("dialog");
+    root.append(dialog);
+    dialog.ariaModal = "true";
+    dialog.textContent = "nested";
+    dialog.showModal();
+    check(visibleModals() === 2, "V05 native once");
+    dialog.close();
+    root.remove();
+    check(visibleModals() === 0, "V05 closed");
+  }
   function measureInitialDisplay() {
     const box = (selector: string) => get(selector).getBoundingClientRect();
     const overlay = get('main section[aria-labelledby="overlay-title"]');
-    const visible = (el: HTMLElement) => {
-      const bounds = el.getBoundingClientRect();
-      return bounds.width > 0 && bounds.height > 0 &&
-        !el.closest("[hidden],[inert],[aria-hidden=true]") &&
-        el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
-    };
     const matchingClasses = (el: HTMLElement, ...names: string[]) =>
       names.filter((name) => el.classList.contains(name)).join(" ");
     const panels = (selector: string) =>
@@ -2190,7 +2838,7 @@
     const toasts = overlay.querySelectorAll<HTMLElement>(
       ".sample-overlay-stack .adlaire-toast",
     );
-    // The queue is fixed to the viewport. Compare the rendered order only
+    // Compare the rendered order only
     // within the feedback stack, separately from the DOM order of all three.
     const feedback = overlay.querySelectorAll<HTMLElement>(
       ".sample-overlay-stack .adlaire-feedback-stack > .adlaire-toast",
@@ -2210,7 +2858,7 @@
           "adlaire-toast-queue",
         ),
         variant: variants.length ? variants.join(" ") : "default",
-        visible: visible(toast),
+        visible: visible(toast) && toastContent(toast),
       };
     });
     const images = Array.from(document.images);
@@ -2229,8 +2877,7 @@
       brokenImages:
         images.filter((image) => image.complete && image.naturalWidth === 0)
           .length,
-      modals:
-        document.querySelectorAll("[aria-modal=true]:not([hidden])").length,
+      modals: visibleModals(),
       dialog: panels("[data-sample-dialog]"),
       drawer: panels("[data-sample-drawer]"),
       feedbackInOrder,
@@ -2241,7 +2888,66 @@
     };
   }
 
+  function checkOperationPoint() {
+    const button = get('[data-adlaire-stepper-action="decrement"]');
+    const number = get<HTMLInputElement>(
+      "[data-adlaire-stepper] input[type=number]",
+    );
+    const before = number.valueAsNumber;
+    const queue = get(
+      ".sample-overlay-stack .adlaire-toast-queue .adlaire-toast",
+    );
+    button.focus({ preventScroll: true });
+    button.scrollIntoView({ block: "end", behavior: "instant" });
+    const box = button.getBoundingClientRect(),
+      style = getComputedStyle(button);
+    const gap = parseFloat(style.outlineOffset) +
+      parseFloat(style.outlineWidth);
+    const hit = document.elementFromPoint(
+      box.left + box.width / 2,
+      box.top + box.height / 2,
+    );
+    check(
+      document.activeElement === button && gap > 0 &&
+        box.bottom + gap <= innerHeight + 1 && box.top >= gap,
+      "U09 focus outline " + box.bottom + " + " + gap + " at " + innerHeight,
+    );
+    check(
+      hit !== null && button.contains(hit) && visible(queue),
+      "U09 hit " + hit?.className,
+    );
+    if (hit instanceof HTMLElement && button.contains(hit)) hit.click();
+    check(
+      number.valueAsNumber === before - 1 && queue.isConnected &&
+        visible(queue),
+      "U09 decrement once",
+    );
+    const from = get("#sample-tab-overview"), to = get("#sample-tab-audit");
+    from.focus();
+    key(from, "ArrowRight");
+    check(document.activeElement === to, "V08 arrow focus");
+    key(to, "ArrowLeft");
+    check(document.activeElement === from, "V08 reverse focus");
+    return {
+      client: document.documentElement.clientWidth,
+      hit: hit?.closest("button")?.getAttribute("data-adlaire-stepper-action"),
+      focus: document.activeElement?.id,
+    };
+  }
   globalThis.addEventListener("load", async () => {
+    if (location.hash === "#operation") {
+      await document.fonts.ready;
+      const point = checkOperationPoint();
+      parent.postMessage({
+        point,
+        width: innerWidth,
+        height: innerHeight,
+        reduced: matchMedia("(prefers-reduced-motion: reduce)").matches,
+        forced: matchMedia("(forced-colors: active)").matches,
+        errors,
+      }, "*");
+      return;
+    }
     try {
       check(
         Array.from(document.images).every((image) =>
@@ -2258,6 +2964,7 @@
         "D08 initial viewport",
       );
       checkLayout();
+      checkDisplayMeasurement();
       checkGrids();
       checkContrast();
       const motion = getComputedStyle(get("button")).getPropertyValue(

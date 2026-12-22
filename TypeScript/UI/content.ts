@@ -133,10 +133,7 @@ import {
         compareRows(
           columnIndex(h),
           h.getAttribute("aria-sort") === "descending" ? "desc" : "asc",
-          h.getAttribute("data-adlaire-sort") ??
-            h.querySelector("[data-adlaire-sort]")?.getAttribute(
-              "data-adlaire-sort",
-            ) ?? "text",
+          sortType(h) ?? "text",
         )
       );
     for (const body of Array.from(table.tBodies)) {
@@ -227,13 +224,24 @@ import {
   });
 
   // Reject ambiguous layouts before changing either row order or the ARIA state.
+  function sortType(cell: Element) {
+    const values = [
+      cell,
+      ...Array.from(cell.querySelectorAll("[data-adlaire-sort]")),
+    ].filter((el) => el.closest("table") === cell.closest("table")).map((el) =>
+      el.getAttribute("data-adlaire-sort")
+    ).filter(Boolean);
+    return new Set(values).size > 1 ? null : values[0] || "text";
+  }
   function sortableLayout(table: HTMLTableElement) {
     if ((table.tHead?.rows.length ?? 0) > 1) return false;
     for (const row of Array.from(table.rows)) {
       if (row.closest("table") !== table) continue;
       if (
         row.matches(".adlaire-data-grid-detail-row") ||
-        Array.from(row.cells).some((cell) => cell.rowSpan !== 1)
+        Array.from(row.cells).some((cell) =>
+          cell.rowSpan !== 1 || (cell.matches("th") && !sortType(cell))
+        )
       ) return false;
     }
     return true;
@@ -252,8 +260,8 @@ import {
     const direction = columnHeader.getAttribute("aria-sort") === "ascending"
       ? "desc"
       : "asc";
-    const type = header.getAttribute("data-adlaire-sort") ??
-      columnHeader.getAttribute("data-adlaire-sort") ?? "text";
+    const type = sortType(columnHeader);
+    if (!type) return;
     const multiSort = table.getAttribute("data-adlaire-sort-multi") === "true";
 
     if (!multiSort) {
@@ -351,11 +359,8 @@ import {
           columnHeader.getAttribute("aria-sort") === "descending"
             ? "desc"
             : "asc";
-        const type =
-          columnHeader.querySelector("[data-adlaire-sort]")?.getAttribute(
-            "data-adlaire-sort",
-          ) ?? sortTarget.getAttribute("data-adlaire-sort") ??
-            columnHeader.getAttribute("data-adlaire-sort") ?? "text";
+        const type = sortType(columnHeader);
+        if (!type) return;
         const multiSort =
           table.getAttribute("data-adlaire-sort-multi") === "true";
         if (!columnHeader.hasAttribute("data-adlaire-sort-order")) {

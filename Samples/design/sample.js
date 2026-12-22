@@ -39,17 +39,54 @@
   window.addEventListener('pageshow', syncLocation);
   syncLocation();
 
+  var panels = new Map();
   document.querySelectorAll('[data-sample-toggle-hidden]').forEach(function (trigger) {
+    var target = document.querySelector(trigger.getAttribute('data-sample-toggle-hidden'));
+    if (!target) return;
+    if (!panels.has(target)) panels.set(target, []);
+    var controls = panels.get(target);
+    controls.push(trigger);
+    trigger.setAttribute('aria-expanded', String(!target.hidden));
     trigger.addEventListener('click', function () {
-      var target = document.querySelector(trigger.getAttribute('data-sample-toggle-hidden'));
-      if (target) {
-        target.hidden = !target.hidden;
-        target.classList.toggle('is-open', !target.hidden);
-        trigger.setAttribute('aria-expanded', String(!target.hidden));
-        updateSampleOutput(trigger, target.hidden ? 'sample target hidden' : 'sample target visible');
-      }
+      showPanel(target, !target.hidden, controls);
     });
   });
+
+  function showPanel(target, hidden, controls) {
+    var opener = controls.find(function (button) {
+      return !target.contains(button) && !button.disabled && !button.closest('[inert],[hidden]') && button.getClientRects().length;
+    });
+    target.hidden = hidden;
+    target.classList.toggle('is-open', !hidden);
+    target.setAttribute('aria-hidden', String(hidden));
+    controls.forEach(function (button) {
+      button.setAttribute('aria-expanded', String(!hidden));
+      updateSampleOutput(button, hidden ? 'sample target hidden' : 'sample target visible');
+    });
+    if (opener && hidden) opener.focus();
+  }
+
+  document.addEventListener('keydown', function (event) {
+    if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented) return;
+    panels.forEach(function (controls, target) {
+      if (target.hidden || (!target.contains(event.target) && controls.indexOf(event.target) < 0)) return;
+      event.preventDefault();
+      showPanel(target, true, controls);
+    });
+  }, true);
+
+  function syncEditor(target) {
+    var readOnly = target.classList.contains('adlaire-wysiwyg-readonly');
+    var locked = target.classList.contains('adlaire-wysiwyg-locked');
+    target.setAttribute('aria-readonly', String(readOnly || locked));
+    target.querySelector('.adlaire-wysiwyg-status').textContent = locked ? 'locked' : readOnly ? 'readonly' : 'editable';
+    target.querySelector('.adlaire-wysiwyg-alert').hidden = !readOnly;
+    target.querySelector('.adlaire-wysiwyg-lock-banner').hidden = !locked;
+    target.querySelectorAll('[data-sample-toggle-class]').forEach(function (button) {
+      button.setAttribute('aria-pressed', String(target.classList.contains(button.getAttribute('data-sample-toggle-class').split('|')[1])));
+    });
+  }
+  document.querySelectorAll('[data-sample-editor-state]').forEach(syncEditor);
 
   document.querySelectorAll('[data-sample-toggle-class]').forEach(function (trigger) {
     trigger.addEventListener('click', function () {
@@ -57,14 +94,7 @@
       var target = document.querySelector(parts[0]);
       if (target && parts[1]) {
         target.classList.toggle(parts[1]);
-        if (target.matches('[data-sample-editor-state]')) {
-          var readOnly = target.classList.contains('adlaire-wysiwyg-readonly');
-          var locked = target.classList.contains('adlaire-wysiwyg-locked');
-          target.setAttribute('aria-readonly', String(readOnly || locked));
-          target.querySelector('.adlaire-wysiwyg-status').textContent = locked ? 'locked' : readOnly ? 'readonly' : 'editable';
-          target.querySelector('.adlaire-wysiwyg-alert').hidden = !readOnly;
-          target.querySelector('.adlaire-wysiwyg-lock-banner').hidden = !locked;
-        }
+        if (target.matches('[data-sample-editor-state]')) syncEditor(target);
         trigger.setAttribute('aria-pressed', String(target.classList.contains(parts[1])));
       }
     });

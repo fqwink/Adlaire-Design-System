@@ -100,11 +100,12 @@ export function applyCommand(
       editorError("document.invalid", "Expected a JSON document."),
     );
   }
-  const result = prepareRevision(document, command, registry);
+  const original = cloneJson(document);
+  const result = prepareRevision(original, command, registry);
   if (result.changed) {
     const error = inspectDocument(result.document, registry).current.errors
       .find((e) => e.code !== "validation.pending");
-    if (error) return failed(cloneJson(document), error);
+    if (error) return failed(original, error);
   }
   return { ...result, document: cloneJson(result.document) };
 }
@@ -296,11 +297,7 @@ function runInsertBlock(
     );
   }
   for (const child of flattenBlocks({ ...document, blocks: [payload.block] })) {
-    if (
-      (Object.keys(child.data).length ||
-        ["image", "file", "list", "unsupported"].includes(child.type)) &&
-      !validUpdate(child.type, child.data)
-    ) {
+    if (!validUpdate(child.type, child.data)) {
       return failed(
         document,
         editorError("block.data.invalid", "Invalid block data.", child.id),
@@ -753,20 +750,40 @@ function runMergeBlock(
       editorError("block.merge.invalid", "Invalid merge result."),
     );
   }
+  const merged = normalizeBlock(
+    { ...withoutRange(target), data: mergedData },
+    registry!,
+  );
+  // Compare after normalization as well. A user-supplied normalizer can
+  // otherwise discard content even when merge itself was lossless.
+  const defaults = createDefaultBlockRegistry();
+  const standard = defaults.get(target.type, "block");
+  if (standard && target.type !== "component") {
+    const expected = standard.merge?.(
+      cloneJson(target.data),
+      cloneJson(source.data),
+    );
+    if (
+      !isRecord(expected) ||
+      !sameData(
+        merged.data,
+        normalizeBlock({ ...target, data: expected }, defaults).data,
+      )
+    ) {
+      return failed(
+        document,
+        editorError(
+          "block.merge.invalid",
+          "Merge would discard or change content.",
+          target.id,
+        ),
+      );
+    }
+  }
   const withoutSource = removeBlockById(document.blocks, source.id).blocks;
   return changed({
     ...document,
-    blocks: updateBlockById(
-      withoutSource,
-      target.id,
-      (block) =>
-        registry
-          ? normalizeBlock(
-            { ...withoutRange(block), data: mergedData },
-            registry,
-          )
-          : { ...withoutRange(block), data: mergedData },
-    ),
+    blocks: updateBlockById(withoutSource, target.id, () => merged),
   });
 }
 

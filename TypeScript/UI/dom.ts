@@ -24,7 +24,10 @@ export function setBooleanAttribute(
   attribute: string,
   active: boolean,
 ): void {
-  target.setAttribute(attribute, booleanState(active));
+  const value = booleanState(active);
+  if (target.getAttribute(attribute) !== value) {
+    target.setAttribute(attribute, value);
+  }
 }
 
 export function setOpenState(target: HTMLElement, open: boolean): void {
