@@ -1,10 +1,6 @@
-# Adlaire-Design-System Icon Set Catalog
+# Adlaire-Design-System 公式アイコンカタログ
 
-This catalog governs the official SVG icons stored in `Icons/` for Adlaire-Design-System.
-
-The current repository name is `Adlaire-Design`. The formal system name is `Adlaire-Design-System`.
-
-The file system is the implementation inventory; this catalog defines governance, category rules, usage rules, and verification rules.
+当面のリポジトリ名は `Adlaire-Design`。実際のファイル一覧は `Icons/` で確認する。[全体仕様](Master_Spec) に基づき、ここでは分類、利用方法、検査と変更の単位を定める。
 
 ## 公式総数とサンプル掲載数
 
@@ -12,47 +8,38 @@ The file system is the implementation inventory; this catalog defines governance
 
 `Icons/` 直下の隠しファイルを含めて列挙し、`.gitkeep` と規定の SVG 以外のファイル、下位ディレクトリ、シンボリックリンクは認めない。
 
-## Categories
+## 分類
 
-| Category | Role |
+| 分類名 | 用途 |
 | --- | --- |
-| `navigation` | Navigation, layout, routing, panels, and view movement. |
-| `action` | User actions such as save, edit, delete, copy, upload, and export. |
-| `status` | Success, warning, error, loading, empty, maintenance, and state signals. |
-| `content` | Documents, code, repository, issue, PR, release, and content structure. |
-| `editor` | WYSIWYG Editor UI concepts and editing operations. |
-| `media` | Image, video, audio, avatar, gallery, and media operations. |
-| `form` | Inputs, validation, calendar, upload, and form states. |
+| `navigation` | 画面遷移、配置、経路、パネル、表示の移動 |
+| `action` | 保存、編集、削除、コピー、アップロード、書き出し |
+| `status` | 成功、警告、エラー、読み込み、空の状態、メンテナンス |
+| `content` | 文書、コード、リポジトリ、Issue、PR、リリース、情報の構造 |
+| `editor` | WYSIWYG の表示と編集操作 |
+| `media` | 画像、動画、音声、アバター、ギャラリーとメディア操作 |
+| `form` | 入力、検証、カレンダー、アップロード、フォームの状態 |
 
-## Rules
+## 形式と利用規則
 
-| Item | Rule |
-| --- | --- |
-| Count | `Icons/` contains exactly 1520 SVG files. |
-| Format | SVG only. |
-| Naming | `adlaire-icon-<category>-<name>.svg`. |
-| Category naming | `<category>` must be one of `navigation`, `action`, `status`, `content`, `editor`, `media`, or `form`. |
-| State | Implemented icon files are `実装済み`. |
-| Decorative icons | Use empty alt text when the icon is decorative. |
-| Meaning icons | Provide a contextual label at the usage site. |
-| Catalog source | Category and usage policy are governed here; concrete files live in `Icons/`. |
+- 公式 SVG アイコン 1520 件を `adlaire-icon-<category>-<name>.svg` の形式で管理する。`<category>` は上表の7分類に限る。現行ファイルの状態は `実装済み`。
+- 装飾用の画像は `alt=""` とする。意味を持つ場合は、使う場所で役割を表すラベルを付ける。
+- 名前空間、`viewBox`、線幅と寸法指定を確認する。タイトルや定義だけの SVG は認めない。描画要素の存在と、実際に意図した形で表示されるかはそれぞれ確認する。
 
-## Boundaries
+## 描画と公開名の受け入れ条件
 
-- Brand assets belong in `Brand/` and `Docs/Brand_Asset_Catalog`.
-- Icon display UI belongs in `Docs/Generic_Component_Catalog` and generated UI CSS.
-- JavaScript behavior is not part of the icon catalog.
+[検査の受け入れ条件](Master_Spec#検査の受け入れ条件) に従い、通常検査では SVG の構造と公開名を、ブラウザでは各 SVG の描画を確認する。見本で使っていないファイルと、同じ図柄を持つ別名も対象とする。
 
-## Catalog Governance
+| ID | 優先度 | 試験条件 | 合格条件 |
+| --- | --- | --- | --- |
+| Q01 | P1 | ルートから子要素までの表示指定、線と塗り、透明度、`use` の参照先を調べる。各ファイルを同じ条件で透明な 48 × 48 画素の領域に描画する。 | 有効な線または面があり、表示範囲内に不透明度が 0 を超える画素がある。移動命令だけのパス、定義だけの図形、全体が透明な図柄を拒否する。参照の欠落・循環や読込失敗を見逃さず、正しい参照と共有図柄を受理する。 |
+| Q02 | P1 | 承認された基準版の公開名一覧、[共有グループ](#同じ図柄を持つ公開名)、見本での参照元と参照先を、変更後の実物と照合する。 | 未承認の欠落と追加をそれぞれ検出する。総数が同じでも別名への置換を拒否する。承認された改名では新旧の対応、影響を受ける参照、共有グループと台帳の一致を確認し、参照切れを残さない。 |
 
-| Item | Rule |
-| --- | --- |
-| Implementation state | Use `実装済み`, `策定済み`, or `対象外`. |
-| Out of scope | Brand assets, icon display UI behavior, JavaScript behavior. |
-| Synchronization | Update `Docs/Master_Spec`, this catalog, `Icons/`, and checks when needed. |
-| Change unit | Specification, catalog, SVG files, and check updates are reviewed together. |
+描画の記録にはファイル名と、上の条件を満たす画素数を残す。画素の有無で空の図柄を判定し、図柄の意味や視認性は利用箇所で別に確認する。
 
-Samples can demonstrate icon usage and link to the official SVG icons, but Samples are not the source of truth.
+## カタログの管理規則
+
+状態は `実装済み`、`策定済み`、`対象外` とする。変更時は `Docs/Master_Spec`、このカタログ、`Icons/` と検査をまとめて確認する。`Brand/` の管理は [ブランド資産](Brand_Asset_Catalog)、表示部品は [汎用部品](Generic_Component_Catalog) と生成 CSS で管理する。JavaScript の動作は対象外とし、見本は利用例に限る。
 
 ## 同じ図柄を持つ公開名
 

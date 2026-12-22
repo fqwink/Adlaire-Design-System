@@ -1,6 +1,6 @@
 export const COMPONENTS_FOUNDATION_CORE_MEDIA_CSS = `.adlaire-card-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
   gap: 18px;
 }
 
@@ -97,7 +97,7 @@ export const COMPONENTS_FOUNDATION_CORE_MEDIA_CSS = `.adlaire-card-grid {
   color: var(--adlaire-surface-accent);
 }
 
-.adlaire-progress {
+.adlaire-progress:not(:has(> .adlaire-progress-track)) {
   width: 100%;
   height: 10px;
   overflow: hidden;

@@ -43,10 +43,12 @@ export class History {
 
   undo(
     current: { document: EditorDocument; selection: EditorSelection | null },
+    canRestore?: (document: EditorDocument) => boolean,
   ): HistorySnapshot | null {
     const snapshot = this.#undos.at(-1);
     if (!snapshot) return null;
     const restored = cloneSnapshot(snapshot, this.#copyState);
+    if (canRestore && !canRestore(restored.before.document)) return null;
     this.#redos.push({
       before: this.#copyState(snapshot.before),
       after: this.#copyState(current),
@@ -58,10 +60,12 @@ export class History {
 
   redo(
     current: { document: EditorDocument; selection: EditorSelection | null },
+    canRestore?: (document: EditorDocument) => boolean,
   ): HistorySnapshot | null {
     const snapshot = this.#redos.at(-1);
     if (!snapshot) return null;
     const restored = cloneSnapshot(snapshot, this.#copyState);
+    if (canRestore && !canRestore(restored.after.document)) return null;
     this.#undos.push({
       before: this.#copyState(current),
       after: this.#copyState(snapshot.after),

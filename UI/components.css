@@ -88,7 +88,11 @@
 .adlaire-tab-button[aria-selected="true"] {
   border-bottom-color: var(--adlaire-surface-accent);
   color: var(--adlaire-surface-accent-strong);
-  outline: 0;
+}
+
+.adlaire-tab-button:focus-visible {
+  outline: 2px solid var(--adlaire-semantic-focus-color);
+  outline-offset: 2px;
 }
 
 .adlaire-tab-panel {
@@ -460,7 +464,7 @@
 
 .adlaire-surface-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
   gap: 16px;
 }
 
@@ -794,7 +798,7 @@
 
 .adlaire-card-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
   gap: 18px;
 }
 
@@ -891,7 +895,7 @@
   color: var(--adlaire-surface-accent);
 }
 
-.adlaire-progress {
+.adlaire-progress:not(:has(> .adlaire-progress-track)) {
   width: 100%;
   height: 10px;
   overflow: hidden;
@@ -1028,7 +1032,7 @@
 }
 
 .adlaire-icon-list {
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
 }
 
 .adlaire-icon-list-item,
@@ -1631,13 +1635,27 @@
 
 .adlaire-role-matrix-row,
 .adlaire-analytics-metric {
-  display: grid;
-  grid-template-columns: minmax(140px, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
   gap: 12px;
   align-items: center;
   padding: 12px;
   border-bottom: 1px solid var(--adlaire-surface-border);
   color: var(--adlaire-surface-text-muted);
+}
+
+:is(.adlaire-role-matrix-row,
+    .adlaire-analytics-metric) > * {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+:is(.adlaire-role-matrix-row,
+    .adlaire-analytics-metric) > :first-child {
+  flex: 1 1 8.75rem;
 }
 
 .adlaire-role-matrix-row:last-child,
@@ -1751,7 +1769,7 @@
 
 .adlaire-product-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
   gap: 12px;
 }
 
@@ -1844,13 +1862,27 @@
 
 .adlaire-schema-row,
 .adlaire-score-row {
-  display: grid;
-  grid-template-columns: minmax(140px, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
   gap: 12px;
   align-items: center;
   padding: 12px;
   border-bottom: 1px solid var(--adlaire-surface-border);
   color: var(--adlaire-surface-text-muted);
+}
+
+:is(.adlaire-schema-row,
+    .adlaire-score-row) > * {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+:is(.adlaire-schema-row,
+    .adlaire-score-row) > :first-child {
+  flex: 1 1 8.75rem;
 }
 
 .adlaire-schema-row:last-child,
@@ -2020,7 +2052,7 @@
 
 .adlaire-task-board {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
   gap: 12px;
   padding: 12px;
   background-color: var(--adlaire-surface-soft);
@@ -3317,7 +3349,7 @@
 
 .adlaire-admin-status-board {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
   gap: 12px;
   padding: 12px;
 }
@@ -3380,8 +3412,10 @@
 .adlaire-admin-health-item,
 .adlaire-admin-api-key-item,
 .adlaire-admin-webhook-item {
-  display: grid;
-  grid-template-columns: minmax(140px, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
   gap: 12px;
   align-items: center;
   padding: 12px;
@@ -3390,9 +3424,23 @@
   border-radius: var(--adlaire-radius-sm);
 }
 
+:is(.adlaire-admin-health-item,
+    .adlaire-admin-api-key-item,
+    .adlaire-admin-webhook-item) > * {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+:is(.adlaire-admin-health-item,
+    .adlaire-admin-api-key-item,
+    .adlaire-admin-webhook-item) > :first-child {
+  flex: 1 1 8.75rem;
+}
+
 .adlaire-admin-task-board {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
   gap: 12px;
   padding: 12px;
 }
@@ -3462,14 +3510,32 @@
 .adlaire-admin-backup-item,
 .adlaire-admin-import-export-job,
 .adlaire-admin-feature-flag-item {
-  display: grid;
-  grid-template-columns: minmax(160px, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
   gap: 12px;
   align-items: center;
   padding: 12px;
   background-color: var(--adlaire-surface-soft);
   border: 1px solid var(--adlaire-surface-border);
   border-radius: var(--adlaire-radius-sm);
+}
+
+:is(.adlaire-admin-notification-item,
+    .adlaire-admin-backup-item,
+    .adlaire-admin-import-export-job,
+    .adlaire-admin-feature-flag-item) > * {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+:is(.adlaire-admin-notification-item,
+    .adlaire-admin-backup-item,
+    .adlaire-admin-import-export-job,
+    .adlaire-admin-feature-flag-item) > :first-child {
+  flex: 1 1 10rem;
 }
 
 .adlaire-admin-notification-badge,
@@ -3564,14 +3630,38 @@
 .adlaire-admin-retention-rule,
 .adlaire-admin-compliance-item,
 .adlaire-admin-policy-rule {
-  display: grid;
-  grid-template-columns: minmax(160px, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
   gap: 12px;
   align-items: center;
   padding: 12px;
   background-color: var(--adlaire-surface-soft);
   border: 1px solid var(--adlaire-surface-border);
   border-radius: var(--adlaire-radius-sm);
+}
+
+:is(.adlaire-admin-observability-metric,
+    .adlaire-admin-log-line,
+    .adlaire-admin-alert-rule-item,
+    .adlaire-admin-usage-row,
+    .adlaire-admin-retention-rule,
+    .adlaire-admin-compliance-item,
+    .adlaire-admin-policy-rule) > * {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+:is(.adlaire-admin-observability-metric,
+    .adlaire-admin-log-line,
+    .adlaire-admin-alert-rule-item,
+    .adlaire-admin-usage-row,
+    .adlaire-admin-retention-rule,
+    .adlaire-admin-compliance-item,
+    .adlaire-admin-policy-rule) > :first-child {
+  flex: 1 1 10rem;
 }
 
 .adlaire-admin-observability-state,
@@ -3641,14 +3731,36 @@
 .adlaire-admin-secret-item,
 .adlaire-admin-token-scope-item,
 .adlaire-admin-risk-signal-item {
-  display: grid;
-  grid-template-columns: minmax(160px, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
   gap: 12px;
   align-items: center;
   padding: 12px;
   background-color: var(--adlaire-surface-soft);
   border: 1px solid var(--adlaire-surface-border);
   border-radius: var(--adlaire-radius-sm);
+}
+
+:is(.adlaire-admin-session-item,
+    .adlaire-admin-device-item,
+    .adlaire-admin-access-request-item,
+    .adlaire-admin-secret-item,
+    .adlaire-admin-token-scope-item,
+    .adlaire-admin-risk-signal-item) > * {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+:is(.adlaire-admin-session-item,
+    .adlaire-admin-device-item,
+    .adlaire-admin-access-request-item,
+    .adlaire-admin-secret-item,
+    .adlaire-admin-token-scope-item,
+    .adlaire-admin-risk-signal-item) > :first-child {
+  flex: 1 1 10rem;
 }
 
 .adlaire-admin-security-score {
@@ -4698,7 +4810,7 @@
 }
 
 .adlaire-kanban-board {
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
   align-items: start;
 }
 
@@ -4898,7 +5010,7 @@
 .adlaire-preview-compare-after {
   width: var(--adlaire-preview-compare-position, 50%);
   overflow: hidden;
-  background-color: var(--adlaire-semantic-success-color);
+  background-color: var(--adlaire-semantic-success-text);
 }
 
 .adlaire-document-outline {
@@ -5029,7 +5141,12 @@
   border-color: var(--adlaire-surface-accent);
   box-shadow: var(--adlaire-shadow-focus-ring);
   color: var(--adlaire-surface-accent-strong);
-  outline: 0;
+}
+
+.adlaire-time-slot:focus-visible,
+.adlaire-option-card:focus-visible {
+  outline: 2px solid var(--adlaire-semantic-focus-color);
+  outline-offset: -2px;
 }
 
 .adlaire-resource-calendar {
@@ -5331,7 +5448,7 @@
 }
 
 .adlaire-budget-panel {
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
 }
 
 .adlaire-budget-metric,
@@ -5445,7 +5562,7 @@
 }
 
 .adlaire-dispatch-board {
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
 }
 
 .adlaire-work-order-card[data-priority="high"] {
@@ -5581,7 +5698,7 @@
 .adlaire-initiative-map,
 .adlaire-portfolio-overview,
 .adlaire-procurement-pipeline {
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
 }
 
 .adlaire-initiative-map-item,
@@ -5717,7 +5834,7 @@
 .adlaire-shipment-tracker,
 .adlaire-delivery-route-board,
 .adlaire-grading-rubric {
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
 }
 
 .adlaire-shipment-step[aria-current="step"],
@@ -5838,7 +5955,7 @@
 .adlaire-funnel-stage-board,
 .adlaire-adoption-metric-grid,
 .adlaire-report-parameter-bar {
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
 }
 
 .adlaire-ticket-priority-item,
@@ -5947,7 +6064,7 @@
 .adlaire-publish-queue,
 .adlaire-inbox-triage-board,
 .adlaire-consent-channel-matrix {
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
 }
 
 .adlaire-channel-list-item,
@@ -6061,7 +6178,7 @@
 .adlaire-locale-coverage-matrix,
 .adlaire-seo-checklist,
 .adlaire-moderation-queue {
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
 }
 
 .adlaire-review-gate-option,
@@ -6169,7 +6286,7 @@
 .adlaire-deployment-ring-selector,
 .adlaire-kiosk-status-board,
 .adlaire-store-device-map {
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
 }
 
 .adlaire-device-registry-row,
@@ -6276,7 +6393,7 @@
 .adlaire-event-schedule-board,
 .adlaire-gate-status-board,
 .adlaire-compensation-option-list {
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
 }
 
 .adlaire-fare-option-card,
@@ -6382,7 +6499,7 @@
 .adlaire-application-review-board,
 .adlaire-volunteer-shift-board,
 .adlaire-shelter-status-board {
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
 }
 
 .adlaire-eligibility-check-item,
@@ -6489,7 +6606,7 @@
 .adlaire-waste-pickup-schedule,
 .adlaire-sensor-threshold-board,
 .adlaire-remediation-task-list {
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
 }
 
 .adlaire-demand-response-option,
@@ -6610,7 +6727,7 @@
 
 .adlaire-content-group,
 .adlaire-responsive-stack-panel {
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
 }
 
 .adlaire-summary-rail {
@@ -6638,6 +6755,7 @@
 }
 
 .adlaire-density-option[aria-pressed="true"],
+.adlaire-selectable-list-row[aria-checked="true"],
 .adlaire-selectable-list-row[aria-selected="true"],
 .adlaire-verification-check-item[aria-checked="true"] {
   border-color: var(--adlaire-surface-accent);
@@ -6742,7 +6860,7 @@
 .adlaire-record-list,
 .adlaire-sync-queue-panel,
 .adlaire-merge-suggestion-panel {
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
 }
 
 .adlaire-record-row,
@@ -6868,7 +6986,7 @@
 .adlaire-context-attachment-tray,
 .adlaire-context-source-list,
 .adlaire-recovery-action-list {
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
 }
 
 .adlaire-instruction-stack,
@@ -6992,7 +7110,7 @@
 .adlaire-integration-setup-checklist,
 .adlaire-production-readiness-checklist,
 .adlaire-migration-step-list {
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
 }
 
 .adlaire-webhook-event-row,
@@ -7090,7 +7208,7 @@
 .adlaire-logo-placement-guide,
 .adlaire-token-override-panel,
 .adlaire-brand-compliance-checklist {
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
 }
 
 .adlaire-color-ramp-row,
@@ -7305,7 +7423,7 @@
 }
 
 .adlaire-gallery {
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
 }
 
 .adlaire-gallery-item {
@@ -7454,7 +7572,7 @@
 
 .adlaire-github-product-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
   gap: 12px;
 }
 
@@ -7837,8 +7955,10 @@
   line-height: 1.6;
 }
 
-.adlaire-progress {
+.adlaire-progress:has(> .adlaire-progress-track) {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
   gap: 6px;
 }
 
@@ -7926,7 +8046,10 @@
     gap: 8px;
   }
 
-  .adlaire-admin-mobile-collapse,
+  .adlaire-admin-mobile-collapse {
+    grid-template-columns: 1fr;
+  }
+
   .adlaire-admin-health-item,
   .adlaire-admin-api-key-item,
   .adlaire-admin-webhook-item,
@@ -7943,7 +8066,8 @@
   .adlaire-admin-secret-item,
   .adlaire-admin-token-scope-item,
   .adlaire-admin-risk-signal-item {
-    grid-template-columns: 1fr;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .adlaire-admin-empty-state,

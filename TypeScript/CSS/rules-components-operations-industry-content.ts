@@ -79,7 +79,7 @@ export const COMPONENTS_OPERATIONS_INDUSTRY_CONTENT_CSS =
 .adlaire-locale-coverage-matrix,
 .adlaire-seo-checklist,
 .adlaire-moderation-queue {
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
 }
 
 .adlaire-review-gate-option,

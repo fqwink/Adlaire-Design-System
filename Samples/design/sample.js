@@ -29,14 +29,15 @@
   }
 
   var navLinks = document.querySelectorAll('.sample-showcase-nav a');
-  navLinks.forEach(function (link) {
-    link.addEventListener('click', function () {
-      navLinks.forEach(function (item) {
-        item.removeAttribute('aria-current');
-      });
-      link.setAttribute('aria-current', 'true');
+  function syncLocation() {
+    navLinks.forEach(function (link) {
+      if (link.hash === window.location.hash) link.setAttribute('aria-current', 'location');
+      else link.removeAttribute('aria-current');
     });
-  });
+  }
+  window.addEventListener('hashchange', syncLocation);
+  window.addEventListener('pageshow', syncLocation);
+  syncLocation();
 
   document.querySelectorAll('[data-sample-toggle-hidden]').forEach(function (trigger) {
     trigger.addEventListener('click', function () {

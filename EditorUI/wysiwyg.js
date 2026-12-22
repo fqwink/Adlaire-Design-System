@@ -20,11 +20,31 @@ function setBooleanAttribute(target, attribute, active) {
   target.setAttribute(attribute, booleanState(active));
 }
 function setOpenState(target, open) {
-  target.hidden = !open;
+  if (target.hidden !== !open) target.hidden = !open;
   target.classList.toggle("is-open", open);
 }
 function isDisabledInteraction(target) {
   return !!target.closest("[inert], [aria-disabled=true], [hidden]") || target.hasAttribute("disabled") || target.matches?.(":disabled") || target.getAttribute("aria-disabled") === "true";
+}
+// Layout boxes account for display:none on any ancestor.
+function isAvailableItem(item) {
+  return !isDisabledInteraction(item) && isRenderedItem(item);
+}
+function isRenderedItem(item) {
+  return !item.closest('[hidden],[aria-hidden="true"]') && item.getClientRects().length > 0 && getComputedStyle(item).visibility === "visible";
+}
+// The column manager and sorter are separate classic scripts. Keep the
+// uncollapsed span on the cell only while its displayed span differs.
+const spanKey = Symbol.for("adlaire.table.logicalSpan");
+function logicalSpan(cell, visible) {
+  const entry = cell;
+  const original = entry[spanKey] ?? cell.colSpan;
+  if (visible !== undefined) {
+    if (visible === original) delete entry[spanKey];
+    else entry[spanKey] = original;
+    cell.colSpan = visible;
+  }
+  return original;
 }
 function isNativeInteractive(target) {
   return target instanceof HTMLButtonElement || target instanceof HTMLAnchorElement || target instanceof HTMLInputElement || target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement;
@@ -57,7 +77,7 @@ function safeDocumentQueryAll(selector) {
   return safeScopedQueryAll(document, selector);
 }
 function setOptionalText(target, value) {
-  if (target) target.textContent = value;
+  if (target && target.textContent !== value) target.textContent = value;
 }
 (()=>{
   "use strict";
@@ -77,7 +97,7 @@ function setOptionalText(target, value) {
   function closestBoundTrigger(source, bindings) {
     if (!source) return null;
     const trigger = source.closest(bindings.map((b)=>b.selector).join(","));
-    if (!trigger || trigger.matches(".adlaire-wysiwyg") || isDisabledInteraction(trigger) || isWysiwygDisabled(trigger)) return null;
+    if (!trigger || editorRoot(trigger) !== editorRoot(source) || trigger.matches(".adlaire-wysiwyg") || isDisabledInteraction(trigger) || isWysiwygDisabled(trigger)) return null;
     const binding = bindings.find((b)=>trigger.matches(b.selector));
     return binding ? [
       trigger,
@@ -87,9 +107,15 @@ function setOptionalText(target, value) {
   function editorRoot(element) {
     return element.closest(".adlaire-wysiwyg");
   }
+  function editorItems(root, selector) {
+    return safeScopedQueryAll(root, selector).filter((item)=>root && editorRoot(item) === editorRoot(root));
+  }
+  function editingText(source) {
+    return source?.closest("input,textarea,select") || (source instanceof HTMLElement ? source.isContentEditable : source?.parentElement?.isContentEditable);
+  }
   function setMode(root, mode) {
     root.setAttribute("data-adlaire-wysiwyg-mode", mode);
-    safeScopedQueryAll(root, "[data-adlaire-wysiwyg-mode]").forEach((trigger)=>{
+    editorItems(root, "[data-adlaire-wysiwyg-mode]").forEach((trigger)=>{
       const selected = trigger.getAttribute("data-adlaire-wysiwyg-mode") === mode;
       setBooleanAttribute(trigger, "aria-pressed", selected);
       if (trigger instanceof HTMLElement) {
@@ -101,10 +127,11 @@ function setOptionalText(target, value) {
   function targetFor(trigger) {
     const selector = trigger.getAttribute("data-adlaire-wysiwyg-target") ?? trigger.getAttribute("aria-controls");
     if (!selector) return null;
-    if (selector.startsWith("#")) {
-      return document.getElementById(selector.slice(1));
-    }
-    return document.getElementById(selector) ?? safeDocumentQuery(selector);
+    const root = editorRoot(trigger);
+    const id = document.getElementById(selector.startsWith("#") ? selector.slice(1) : selector);
+    if (id && editorRoot(id) === root) return id;
+    if (root) return editorItems(root, selector)[0] ?? null;
+    return safeDocumentQuery(selector);
   }
   const wysiwygPrimaryClickBindings = [
     wysiwygClickBinding("data-adlaire-wysiwyg-mode", selectMode),
@@ -125,7 +152,7 @@ function setOptionalText(target, value) {
   }
   document.addEventListener("click", (event)=>{
     const target = eventSourceElement(event);
-    if (target?.closest("input,textarea,select,[contenteditable=true]")) return;
+    if (editingText(target)) return;
     if (handleFirstWysiwygClick(target, wysiwygPrimaryClickBindings)) return;
     handleFirstWysiwygClick(target, wysiwygSelectionClickBindings);
   });
@@ -133,7 +160,7 @@ function setOptionalText(target, value) {
     if (event.defaultPrevented || event.isComposing) return;
     if (closeWysiwygSurface(event)) return;
     const source = eventSourceElement(event);
-    if (source && (isWysiwygDisabled(source) || source.closest("input,textarea,select,[contenteditable=true]"))) return;
+    if (source && (isWysiwygDisabled(source) || editingText(source))) return;
     if (moveCompositeSelection(event)) return;
     moveWysiwygControlSelection(event);
   });
@@ -142,14 +169,27 @@ function setOptionalText(target, value) {
     const mode = modeTrigger.getAttribute("data-adlaire-wysiwyg-mode");
     if (root && mode) setMode(root, mode);
   }
+  const panelOpeners = new WeakMap();
   function togglePanel(toggle) {
     const panel = targetFor(toggle);
-    if (!panel) return;
-    setPanelState(toggle, panel, toggle.getAttribute("aria-expanded") !== "true");
+    if (!panel || editorRoot(toggle) !== editorRoot(panel)) return;
+    const opening = panel.hidden || panel.getAttribute("aria-hidden") === "true";
+    if (opening && toggle instanceof HTMLElement) {
+      panelOpeners.set(panel, toggle);
+    }
+    setPanelState(toggle, panel, opening);
   }
   function setPanelState(toggle, panel, open) {
-    setBooleanAttribute(toggle, "aria-expanded", open);
-    toggle.classList.toggle("is-selected", open);
+    if (!open) panelOpeners.delete(panel);
+    const root = editorRoot(toggle);
+    const controls = root ? editorItems(root, "[data-adlaire-wysiwyg-toggle]") : [
+      toggle
+    ];
+    for (const button of controls){
+      if (targetFor(button) !== panel) continue;
+      setBooleanAttribute(button, "aria-expanded", open);
+      button.classList.toggle("is-selected", open);
+    }
     setOpenState(panel, open);
     setBooleanAttribute(panel, "aria-hidden", !open);
     panel.setAttribute("data-adlaire-disclosure-state", open ? "open" : "closed");
@@ -159,23 +199,31 @@ function setOptionalText(target, value) {
     const source = eventSourceElement(event);
     const root = source ? editorRoot(source) : null;
     if (!root) return false;
-    const toggles = safeScopedQueryAll(root, "[data-adlaire-wysiwyg-toggle][aria-expanded='true']").filter((toggle)=>editorRoot(toggle) === root && targetFor(toggle));
-    const active = toggles.findLast((toggle)=>toggle === source || targetFor(toggle)?.contains(source));
-    const panels = safeScopedQueryAll(root, ".adlaire-wysiwyg-mobile-sheet, .adlaire-wysiwyg-slash-menu, .adlaire-wysiwyg-suggestion-card, .adlaire-wysiwyg-assist-panel").filter((panel)=>editorRoot(panel) === root && !panel.hidden);
-    const focusedPanel = panels.findLast((panel)=>panel.contains(source));
-    const toggle = active ?? (!focusedPanel ? toggles.at(-1) : undefined);
-    const panel = toggle ? targetFor(toggle) : focusedPanel ?? panels.at(-1);
+    const toggles = editorItems(root, "[data-adlaire-wysiwyg-toggle][aria-expanded='true']").filter((toggle)=>editorRoot(toggle) === root && targetFor(toggle));
+    const panels = editorItems(root, ".adlaire-wysiwyg-mobile-sheet, .adlaire-wysiwyg-slash-menu, .adlaire-wysiwyg-suggestion-card, .adlaire-wysiwyg-assist-panel, [data-adlaire-disclosure-state=open]").filter((panel)=>!panel.hidden);
+    // A toggle may already have been detached. Find the innermost open
+    // panel containing focus independently of the remaining toggles.
+    const focused = panels.findLast((panel)=>panel.contains(source));
+    const active = toggles.findLast((el)=>el === source || targetFor(el)?.contains(source));
+    const toggle = active ?? toggles.at(-1);
+    const panel = focused ?? (toggle && targetFor(toggle)) ?? panels.at(-1);
     if (!panel) return false;
     event.preventDefault();
-    if (toggle) {
-      setPanelState(toggle, panel, false);
-      toggle.focus();
-    } else {
+    const controls = editorItems(root, "[data-adlaire-wysiwyg-toggle]").filter((el)=>targetFor(el) === panel);
+    const opener = panelOpeners.get(panel);
+    if (controls.length) setPanelState(controls[0], panel, false);
+    else {
+      panelOpeners.delete(panel);
       setOpenState(panel, false);
       setBooleanAttribute(panel, "aria-hidden", true);
-      if (focusedPanel) {
-        safeScopedQuery(root, "[data-adlaire-wysiwyg-toggle]:not([disabled]), [contenteditable=true]")?.focus();
+      if (panel.hasAttribute("data-adlaire-disclosure-state")) {
+        panel.dataset.adlaireDisclosureState = "closed";
       }
+    }
+    const restore = opener && controls.includes(opener) && isAvailableItem(opener) ? opener : controls.find(isAvailableItem);
+    if (restore) restore.focus();
+    else if (focused) {
+      editorItems(root, "button, [href], input, select, textarea, [contenteditable], [tabindex]").find((item)=>isAvailableItem(item) && (item.tabIndex >= 0 || item.isContentEditable))?.focus();
     }
     return true;
   }
@@ -183,7 +231,7 @@ function setOptionalText(target, value) {
     const root = trigger.closest(".adlaire-wysiwyg-toolbar") ?? editorRoot(trigger);
     if (!root) return;
     const group = trigger.getAttribute("data-adlaire-wysiwyg-toolbar-group") ?? "";
-    safeScopedQueryAll(root, "[data-adlaire-wysiwyg-toolbar-group]").forEach((item)=>{
+    editorItems(root, "[data-adlaire-wysiwyg-toolbar-group]").forEach((item)=>{
       const selected = item === trigger;
       setBooleanAttribute(item, "aria-pressed", selected);
       item.setAttribute("tabindex", selected ? "0" : "-1");
@@ -194,7 +242,7 @@ function setOptionalText(target, value) {
   function selectBlock(selectable) {
     const root = editorRoot(selectable);
     if (!root) return;
-    safeScopedQueryAll(root, "[data-adlaire-wysiwyg-select], .adlaire-wysiwyg-block-selected").forEach((item)=>{
+    editorItems(root, "[data-adlaire-wysiwyg-select], .adlaire-wysiwyg-block-selected").forEach((item)=>{
       const selected = item === selectable;
       item.classList.toggle("adlaire-wysiwyg-block-selected", selected);
       setBooleanAttribute(item, "aria-selected", selected);
@@ -212,9 +260,13 @@ function setOptionalText(target, value) {
   function selectCompositeItem(item, rootSelector, itemSelector, focusSelected = true) {
     const root = item.closest(rootSelector) ?? editorRoot(item);
     if (!root) return;
-    safeScopedQueryAll(root, itemSelector).forEach((option)=>{
+    editorItems(root, itemSelector).forEach((option)=>{
+      if ((option.closest(rootSelector) ?? editorRoot(option)) !== root) return;
       const selected = option === item;
       setBooleanAttribute(option, "aria-selected", selected);
+      if (option.classList.contains("adlaire-wysiwyg-command-item")) {
+        option.classList.toggle("adlaire-wysiwyg-command-active", selected);
+      }
       option.setAttribute("tabindex", selected ? "0" : "-1");
       option.classList.toggle("is-selected", selected);
       if (focusSelected && selected && option instanceof HTMLElement) {
@@ -226,9 +278,10 @@ function setOptionalText(target, value) {
     const source = eventSourceElement(event);
     const item = source?.closest("[data-adlaire-wysiwyg-slash-item], [data-adlaire-wysiwyg-suggestion], .adlaire-wysiwyg-slash-item, .adlaire-wysiwyg-suggestion, .adlaire-wysiwyg-assist-suggestion");
     if (!(item instanceof HTMLElement)) return false;
-    const root = item.closest(".adlaire-wysiwyg-mobile-sheet, .adlaire-wysiwyg-slash-menu, .adlaire-wysiwyg-suggestion-card, .adlaire-wysiwyg-assist-panel");
+    const owner = ".adlaire-wysiwyg-mobile-sheet, .adlaire-wysiwyg-slash-menu, .adlaire-wysiwyg-suggestion-card, .adlaire-wysiwyg-assist-panel";
+    const root = item.closest(owner);
     if (!root) return false;
-    const items = safeScopedQueryAll(root, "[data-adlaire-wysiwyg-slash-item], [data-adlaire-wysiwyg-suggestion], .adlaire-wysiwyg-slash-item, .adlaire-wysiwyg-suggestion, .adlaire-wysiwyg-assist-suggestion").filter((option)=>!option.hidden && !isDisabledInteraction(option));
+    const items = editorItems(root, "[data-adlaire-wysiwyg-slash-item], [data-adlaire-wysiwyg-suggestion], .adlaire-wysiwyg-slash-item, .adlaire-wysiwyg-suggestion, .adlaire-wysiwyg-assist-suggestion").filter((option)=>option.closest(owner) === root && isAvailableItem(option));
     const current = items.indexOf(item);
     if (current < 0) return false;
     let next = current;
@@ -248,7 +301,7 @@ function setOptionalText(target, value) {
     }
     if (next === current) return false;
     event.preventDefault();
-    selectCompositeItem(items[next], ".adlaire-wysiwyg-mobile-sheet, .adlaire-wysiwyg-slash-menu, .adlaire-wysiwyg-suggestion-card, .adlaire-wysiwyg-assist-panel", "[data-adlaire-wysiwyg-slash-item], [data-adlaire-wysiwyg-suggestion], .adlaire-wysiwyg-slash-item, .adlaire-wysiwyg-suggestion, .adlaire-wysiwyg-assist-suggestion");
+    selectCompositeItem(items[next], owner, "[data-adlaire-wysiwyg-slash-item], [data-adlaire-wysiwyg-suggestion], .adlaire-wysiwyg-slash-item, .adlaire-wysiwyg-suggestion, .adlaire-wysiwyg-assist-suggestion");
     return true;
   }
   function moveWysiwygControlSelection(event) {
@@ -264,7 +317,7 @@ function setOptionalText(target, value) {
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight" && event.key !== "ArrowUp" && event.key !== "ArrowDown" && event.key !== "Home" && event.key !== "End") return false;
     const selector = item.hasAttribute("data-adlaire-wysiwyg-mode") ? "[data-adlaire-wysiwyg-mode]" : item.hasAttribute("data-adlaire-wysiwyg-toolbar-group") ? "[data-adlaire-wysiwyg-toolbar-group]" : "[data-adlaire-wysiwyg-select]";
     const root = item.closest(".adlaire-wysiwyg-toolbar") ?? editorRoot(item);
-    const items = safeScopedQueryAll(root, selector).filter((option)=>!option.hidden && !isDisabledInteraction(option));
+    const items = editorItems(root, selector).filter(isAvailableItem);
     const current = items.indexOf(item);
     if (current < 0) return false;
     let next = current;
@@ -289,7 +342,7 @@ function setOptionalText(target, value) {
   }
   function initializeCompositeState(rootSelector, itemSelector) {
     safeScopedQueryAll(document, rootSelector).forEach((root)=>{
-      const items = safeScopedQueryAll(root, itemSelector).filter((item)=>!item.hidden && !isDisabledInteraction(item));
+      const items = editorItems(root, itemSelector).filter((item)=>item.closest(rootSelector) === root && isAvailableItem(item));
       const selected = items.find((item)=>item.getAttribute("aria-selected") === "true" || item.classList.contains("is-selected")) ?? items[0];
       if (selected) {
         selectCompositeItem(selected, rootSelector, itemSelector, false);
@@ -303,9 +356,9 @@ function setOptionalText(target, value) {
       }
       const mode = root.getAttribute("data-adlaire-wysiwyg-mode");
       if (mode) setMode(root, mode);
-      const selectedToolbarGroup = safeScopedQueryAll(root, "[data-adlaire-wysiwyg-toolbar-group]").find((item)=>item.getAttribute("aria-pressed") === "true" || item.classList.contains("is-selected"));
+      const selectedToolbarGroup = editorItems(root, "[data-adlaire-wysiwyg-toolbar-group]").find((item)=>item.getAttribute("aria-pressed") === "true" || item.classList.contains("is-selected"));
       if (selectedToolbarGroup) selectToolbarGroup(selectedToolbarGroup);
-      const selectedBlock = safeScopedQuery(root, "[data-adlaire-wysiwyg-select][aria-selected='true'], .adlaire-wysiwyg-block-selected");
+      const selectedBlock = editorItems(root, "[data-adlaire-wysiwyg-select][aria-selected='true'], .adlaire-wysiwyg-block-selected")[0];
       if (selectedBlock) selectBlock(selectedBlock);
     });
   }
@@ -314,7 +367,7 @@ function setOptionalText(target, value) {
   initializeCompositeState(".adlaire-wysiwyg-suggestion-card, .adlaire-wysiwyg-assist-panel", "[data-adlaire-wysiwyg-suggestion], .adlaire-wysiwyg-suggestion, .adlaire-wysiwyg-assist-suggestion");
   safeScopedQueryAll(document, "[data-adlaire-wysiwyg-toggle][aria-expanded]").forEach((toggle)=>{
     const panel = targetFor(toggle);
-    if (panel) {
+    if (panel && editorRoot(toggle) === editorRoot(panel)) {
       setPanelState(toggle, panel, toggle.getAttribute("aria-expanded") === "true");
     }
   });

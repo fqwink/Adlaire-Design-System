@@ -1,10 +1,24 @@
 import {
+  applies,
+  checkCssRules,
   CSS_TARGETS,
   generateCssFiles,
   getCssCompilerManifest,
+  validateCss,
 } from "../CSS/index.ts";
 
-import { assert, assertEquals, unique } from "./assertions.ts";
+import {
+  browserGrids,
+  generateSafely,
+  gridRules,
+  install,
+} from "../JavaScript/generate.ts";
+import {
+  assertReadable,
+  generationLock,
+  recoveryPath,
+} from "../JavaScript/manifest.ts";
+import { assert, assertEquals, unique, withGlobals } from "./assertions.ts";
 
 Deno.test("CSS compiler manifest mirrors generated CSS targets", () => {
   const manifest = getCssCompilerManifest();
@@ -111,28 +125,6 @@ Deno.test("CSS output matches compiled bytes and module order independently", as
 });
 
 Deno.test("responsive declarations belong to the actual selector and media condition", () => {
-  const applies = (
-    css: string,
-    media: string,
-    selector: string,
-    declaration: string,
-  ) => {
-    const content = css.replace(/\/\*[\s\S]*?\*\//g, "");
-    for (
-      const query of content.matchAll(
-        /@media\s*([^{]+)\{((?:[^{}]|\{[^{}]*\})*)\}/g,
-      )
-    ) {
-      if (query[1].trim() !== media) continue;
-      for (const rule of query[2].matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-        if (
-          rule[1].split(",").some((item) => item.trim() === selector) &&
-          rule[2].split(";").some((item) => item.trim() === declaration)
-        ) return true;
-      }
-    }
-    return false;
-  };
   const compact = (css: string) =>
     applies(
       css,
@@ -162,5 +154,233 @@ Deno.test("responsive declarations belong to the actual selector and media condi
     ]
   ) {
     assert(!reduced(decoy), "unrelated rules must not satisfy media coverage");
+  }
+});
+
+async function refused(action: () => unknown, pattern: RegExp) {
+  try {
+    await action();
+  } catch (error) {
+    assert(pattern.test(String(error)), "unexpected error: " + String(error));
+    return;
+  }
+  throw Error("Expected rejection: " + pattern);
+}
+
+Deno.test("G04 reject invalid references, duplicate tokens and missing responsive selectors", async () => {
+  const valid = new Map(
+    generateCssFiles().map(
+      (f) => [f.path, f.css.replace(/\/\*[\s\S]*?\*\//g, "")],
+    ),
+  );
+  checkCssRules(valid);
+  for (
+    const [file, before, after, pattern] of [
+      [
+        "Tokens/colors.css",
+        "#0066cc",
+        "var( --adlaire-missing, red )",
+        /Undefined token/,
+      ],
+      [
+        "Tokens/colors.css",
+        "#0066cc",
+        "var(--adlaire-color-primary)",
+        /Token cycle/,
+      ],
+      [
+        "Tokens/colors.css",
+        "#0066cc",
+        "#0066cc; --adlaire-color-primary: red",
+        /Duplicate token/,
+      ],
+      [
+        "Tokens/breakpoints.css",
+        "--adlaire-breakpoint-md:",
+        "--adlaire-breakpoint-probe:",
+        /Missing required token/,
+      ],
+      [
+        "UI/layout.css",
+        ".adlaire-sidebar-collapsed > .adlaire-app-sidebar",
+        ".adlaire-sidebar-collapsed > .another",
+        /sidebar/,
+      ],
+    ] as const
+  ) {
+    const changed = new Map(valid);
+    changed.set(file, valid.get(file)!.replace(before, after));
+    await refused(() => checkCssRules(changed), pattern);
+  }
+});
+
+Deno.test("G05 independently reject header-only, truncated and reordered CSS", async () => {
+  const files = generateCssFiles();
+  await validateCss(files);
+  for (
+    const css of [
+      CSS_TARGETS[0].firstLine,
+      CSS_TARGETS[0].firstLine + "\n",
+      files[0].css.slice(0, -10),
+    ]
+  ) {
+    await refused(
+      () => validateCss([{ ...files[0], css }, ...files.slice(1)]),
+      /CSS/,
+    );
+  }
+  await refused(() => validateCss([...files].reverse()), /order/);
+});
+
+// Keep the test runner read-only. Simulate the filesystem, not the transaction.
+Deno.test("G01 G06 G07 placement, recovery and verification across failures", async () => {
+  const deno = Deno, encoder = new TextEncoder();
+  const names = CSS_TARGETS.map((t) => t.path);
+  const first = names[0], input = "TypeScript/CSS/tokens.ts";
+  const originals = new Map(names.map((p) => [p, encoder.encode("old " + p)]));
+  const next = new Map(names.map((p) => [p, encoder.encode("new " + p)]));
+  const outside = encoder.encode("written by another process");
+  for (
+    const fault of [
+      1,
+      Math.ceil(names.length / 2),
+      names.length,
+      "input",
+      "backup",
+      "restore",
+      "external",
+      "postcheck",
+      "corrupt",
+      "success",
+    ]
+  ) {
+    const overlay = new Map(originals);
+    let count = 0;
+    const read = (p: string) => overlay.get(p) ?? deno.readFileSync(p);
+    const io = {
+      version: deno.version,
+      build: deno.build,
+      errors: deno.errors,
+      lstatSync: (p: string) =>
+        overlay.has(p) ? { isFile: true } : deno.lstatSync(p),
+      readFileSync: read,
+      readTextFileSync: (p: string) => new TextDecoder().decode(read(p)),
+      writeFile(p: string, b: Uint8Array) {
+        assert(!overlay.has(p), "file already exists " + p);
+        if (p === recoveryPath && fault === "backup") {
+          throw Error("backup failure");
+        }
+        overlay.set(p, b);
+      },
+      open(p: string) {
+        assert(!overlay.has(p), "temporary file reused");
+        overlay.set(p, new Uint8Array());
+        return {
+          close() {},
+          write(b: Uint8Array) {
+            overlay.set(p, b);
+            return b.length;
+          },
+        };
+      },
+      rename(from: string, to: string) {
+        assert(overlay.has(recoveryPath), "missing journal before rename");
+        count++;
+        if (
+          count === fault ||
+          (["restore", "external", "corrupt"].includes(String(fault)) &&
+            count === 2)
+        ) {
+          if (fault === "external") overlay.set(first, outside);
+          throw Error("injected failure");
+        }
+        if ((fault === "restore" || fault === "corrupt") && count === 3) {
+          throw Error("failed rollback");
+        }
+        const data = overlay.get(from);
+        assert(data, "missing staged bytes");
+        overlay.set(to, data);
+        overlay.delete(from);
+      },
+      remove(p: string) {
+        assert(overlay.delete(p), "unexpected cleanup " + p);
+      },
+    };
+    await withGlobals({ Deno: io }, async () => {
+      const inputs = new Map([[input, read(input)]]);
+      if (fault === "input") overlay.set(input, outside);
+      const run = () =>
+        install("generate-css", next, originals, inputs, () => {
+          assert(
+            overlay.has(recoveryPath),
+            "backup missing during verification",
+          );
+          if (fault === "postcheck") throw Error("verification failure");
+          return Promise.resolve();
+        });
+      if (fault === "success") await run();
+      else {
+        await refused(
+          run,
+          /injected failure|backup failure|verification failure|Concurrent change/,
+        );
+      }
+      if (fault === "input" || fault === "backup") {
+        assert(count === 0, "premature placement");
+      }
+      if (fault === "input") overlay.delete(input);
+      if (["external", "restore", "corrupt"].includes(String(fault))) {
+        assert(overlay.has(recoveryPath), "missing recovery record");
+        await refused(() => assertReadable(), /recovery pending/);
+        await refused(() => generateSafely("generate-css"), /recovery pending/);
+        const journal = read(recoveryPath);
+        if (fault === "corrupt") {
+          const tampered = JSON.parse(new TextDecoder().decode(journal));
+          tampered.entries[0].size++;
+          overlay.set(recoveryPath, encoder.encode(JSON.stringify(tampered)));
+          await refused(() => generateSafely("recover"), /Invalid recovery/);
+          assert(overlay.has(recoveryPath), "invalid record must be preserved");
+          overlay.set(recoveryPath, journal);
+        }
+        if (fault === "external") {
+          await refused(() => generateSafely("recover"), /Concurrent change/);
+          assert(read(first) === outside, "third-party bytes overwritten");
+          overlay.set(first, originals.get(first)!);
+        }
+        await generateSafely("recover");
+      }
+      assert(
+        !overlay.has(generationLock) && overlay.size === names.length,
+        "journal, lock or temporary file leaked",
+      );
+      for (const [p, bytes] of fault === "success" ? next : originals) {
+        assertEquals(read(p), bytes, "byte mismatch " + fault + " " + p);
+      }
+    });
+  }
+});
+
+Deno.test("Q14 grid inventory separates conditions, units and alternate fixtures", async () => {
+  const grids = await browserGrids();
+  assertEquals(grids.length, new Set(grids).size, "unique grid tests");
+  const rule =
+    "grid-template-columns:repeat(auto-fill,minmax(min(100%,9rem),1fr));";
+  const css =
+    "@media (max-width: 450px){ /* comment */ .adlaire-one,.adlaire-two {" +
+    rule + "} }";
+  assertEquals(
+    gridRules("x", css),
+    ["one", "two"].map((name) =>
+      "x|@media (max-width: 450px)|adlaire-" + name +
+      "|repeat(auto-fill,minmax(min(100%,9rem),1fr))"
+    ),
+    "grid identities",
+  );
+  for (const change of ["9rem", "450px", "auto-fill", "adlaire-one"]) {
+    assert(
+      gridRules("x", css.replace(change, "changed")).join() !==
+        gridRules("x", css).join(),
+      "detect " + change,
+    );
   }
 });

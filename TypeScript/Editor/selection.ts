@@ -5,6 +5,12 @@ import type {
   EditorSelection,
 } from "./types.ts";
 
+function textBoundary(text: string, offset: number): boolean {
+  return offset <= text.length &&
+    !(offset > 0 && /[\uD800-\uDBFF]/.test(text.charAt(offset - 1)) &&
+      /[\uDC00-\uDFFF]/.test(text.charAt(offset)));
+}
+
 export function isValidPosition(
   document: EditorDocument,
   position: EditorPosition,
@@ -28,33 +34,38 @@ export function isValidPosition(
   const offset = position.offset;
   if (offset === undefined) return value !== undefined;
   if (!Number.isSafeInteger(offset) || offset < 0) return false;
-  if (typeof value === "string") return offset <= value.length;
+  if (typeof value === "string") return textBoundary(value, offset);
   if (position.path?.length) return false;
   const text = block.data.text;
-  const length = Array.isArray(text)
-    ? text.reduce(
-      (n, item) =>
-        n + (item?.type === "hard-break"
-          ? 1
-          : typeof item?.text === "string"
-          ? item.text.length
-          : 0),
-      0,
-    )
+  const content = Array.isArray(text)
+    ? text.map((item) =>
+      item?.type === "hard-break"
+        ? "\n"
+        : typeof item?.text === "string"
+        ? item.text
+        : ""
+    ).join("")
     : typeof block.data.code === "string"
-    ? block.data.code.length
-    : 0;
-  return offset <= length;
+    ? block.data.code
+    : "";
+  return textBoundary(content, offset);
 }
 
 export function isValidSelection(
   document: EditorDocument,
   selection: EditorSelection | null,
 ): boolean {
-  return selection === null ||
-    (!!selection && ["block", "range", "caret"].includes(selection.mode) &&
-      isValidPosition(document, selection.anchor) &&
-      isValidPosition(document, selection.focus));
+  if (selection === null) return true;
+  if (
+    !selection || !isValidPosition(document, selection.anchor) ||
+    !isValidPosition(document, selection.focus)
+  ) return false;
+  const { anchor, focus, mode } = selection;
+  if (mode === "range") return true;
+  if (anchor.blockId !== focus.blockId) return false;
+  return mode === "block" || (mode === "caret" &&
+    anchor.offset === focus.offset &&
+    JSON.stringify(anchor.path ?? []) === JSON.stringify(focus.path ?? []));
 }
 
 export function normalizeSelection(

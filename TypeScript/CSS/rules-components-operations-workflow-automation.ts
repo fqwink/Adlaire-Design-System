@@ -74,7 +74,7 @@ export const COMPONENTS_OPERATIONS_WORKFLOW_AUTOMATION_CSS =
 .adlaire-context-attachment-tray,
 .adlaire-context-source-list,
 .adlaire-recovery-action-list {
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
 }
 
 .adlaire-instruction-stack,

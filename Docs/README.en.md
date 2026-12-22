@@ -35,7 +35,7 @@ Deno TypeScript in `TypeScript/` is the implementation source. CSS and JavaScrip
 
 ## Working with this repository
 
-Read the [work rules](../AGENTS.md) while checking the worktree and remotes. Run `git fetch backup --prune` and compare `HEAD`, `main` and `backup/main`. Git defaults to pushing the current branch to `backup` and automatically sets up tracking, prunes obsolete references and allows only fast-forward pulls. See the [index](Document_Index) for the exact settings.
+Read the [work rules](../AGENTS.md) while checking the worktree and remotes. Run `git fetch backup --prune` and compare `HEAD`, `main` and `backup/main`. Git defaults to pushing the current branch to `backup` and automatically sets up tracking, prunes obsolete references and allows only fast-forward pulls. See the [startup procedure](Master_Spec#作業開始時の同期) for the exact settings.
 
 Run Deno in the pinned local Docker image. Host Deno, Node.js, npm packages, external frameworks, CSS preprocessors and external build configurations are prohibited. Do not add minified or bundled outputs, `dist/` or `build/`. Use JSON for development, build, generation and validation settings. YAML is excluded from those settings.
 
@@ -52,13 +52,13 @@ sh Tools/check/check-adlaire-design.sh
 sh Tools/check/check-browser.sh
 ```
 
-Use pull requests and merge commits for `main`. After merging, verify remote branch deletion, synchronize local `main` and remove only the matching merged branch. Run the release check on that revision. It runs normal checks, verifies Git synchronization and runs browser checks. It reports stale branches without deleting them.
+Use pull requests and merge commits for `main`. After merging, verify remote branch deletion, synchronize local `main` and remove only the matching merged branch. Run the release check on that revision. It runs the normal checks, then fetches the remote and verifies the Git settings, upstream and revision both before and after the browser checks. It reports stale branches without deleting them.
 
 ```sh
 sh Tools/check/check-adlaire-design.sh --release-check
 ```
 
-If a check fails, use the bracketed check name, file and expected value to locate the cause. Fix it and rerun the same check. Completion requires zero known check failures and zero unresolved bugs.
+If a check fails, use the bracketed check name, file and expected value to locate the cause. Fix it and rerun the same check. The [release criteria](Master_Spec#検査結果の判定) require zero known check failures and zero unresolved bugs.
 
 ## Visual review and data integrity
 

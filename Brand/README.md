@@ -1,34 +1,28 @@
-# Adlaire-Design-System Brand Assets
+# Adlaire-Design-System ブランド資産の使い方
 
-`Brand/` stores Adlaire-Design-System brand assets owned by this repository.
+当面のリポジトリ名は `Adlaire-Design`。ブランド資産は `Brand/` で管理する。許可する形式と照合方法は [ブランド資産カタログ](../Docs/Brand_Asset_Catalog) で確認する。
 
-The current repository name is `Adlaire-Design`. The formal system name is `Adlaire-Design-System`.
+## 利用できる形式
 
-The catalog source is `Docs/Brand_Asset_Catalog`.
-
-## Allowed Assets
-
-| Type | Allowed formats | Naming |
+| 種類 | 形式 | ファイル名 |
 | --- | --- | --- |
-| Logo | SVG | `adlaire-logo-<name>.svg` |
-| Brand image | PNG / WebP | `adlaire-image-<name>.png`, `adlaire-image-<name>.webp` |
-| OGP image | PNG / WebP | `adlaire-ogp-<name>.png`, `adlaire-ogp-<name>.webp` |
-| Brand-specific icon | SVG | `adlaire-icon-<name>.svg` |
-| Brand explanatory asset | SVG / PNG / WebP | `adlaire-brand-<name>.<ext>` |
+| ロゴ | SVG | `adlaire-logo-<name>.svg` |
+| ブランド画像 | PNG / WebP | `adlaire-image-<name>.png`, `adlaire-image-<name>.webp` |
+| OGP 画像 | PNG / WebP | `adlaire-ogp-<name>.png`, `adlaire-ogp-<name>.webp` |
+| ブランド専用アイコン | SVG | `adlaire-icon-<name>.svg` |
+| 説明用の図版 | SVG / PNG / WebP | `adlaire-brand-<name>.<ext>` |
 
-JPG, JPEG, GIF, PDF, AI, PSD, and EPS are not used.
+JPG、JPEG、GIF、PDF、AI、PSD、EPS は使用しない。
 
-## Implemented Assets
+## 登録済みの資産
 
-| File | Role |
+| ファイル | 用途 |
 | --- | --- |
-| `adlaire-logo-primary.svg` | Primary logo. |
-| `adlaire-logo-mark.svg` | Small mark. |
-| `adlaire-ogp-default.png` | Default OGP image. |
-| `adlaire-image-brand-overview.webp` | Brand overview image. |
+| `adlaire-logo-primary.svg` | 基本ロゴ |
+| `adlaire-logo-mark.svg` | 小型マーク |
+| `adlaire-ogp-default.png` | 既定の OGP 画像 |
+| `adlaire-image-brand-overview.webp` | ブランド概要図 |
 
-## Boundaries
+## 管理範囲
 
-- Brand assets are not UI components.
-- Official reusable UI icons live in `Icons/` and `Docs/Icon_Set_Catalog`.
-- Brand samples may reference these files, but Samples are not the source of truth.
+ブランド資産と UI 部品は個別に管理する。汎用の公式アイコンは `Icons/` と [アイコンカタログ](../Docs/Icon_Set_Catalog) を参照する。見本は表示の確認に用いる。

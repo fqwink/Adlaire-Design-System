@@ -147,11 +147,23 @@
 }
 
 .adlaire-meta-row {
-  display: grid;
-  grid-template-columns: minmax(120px, 180px) 1fr;
+  display: flex;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
   gap: 20px;
   padding: 16px 0;
   border-bottom: 1px solid var(--adlaire-surface-border);
+}
+
+.adlaire-meta-row > * {
+  min-width: 0;
+  max-width: 100%;
+  margin-inline: 0;
+  flex: 1 1 10rem;
+}
+
+.adlaire-meta-row > :first-child {
+  flex: 0 1 11.25rem;
 }
 
 .adlaire-meta-row:last-child {
@@ -280,7 +292,7 @@ details.adlaire-faq-item > :not(summary),
 
 .adlaire-pros-cons-list {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
   gap: 16px;
   margin: 0;
   padding: 0;
@@ -315,7 +327,7 @@ details.adlaire-faq-item > :not(summary),
 
 .adlaire-comparison-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
   gap: 16px;
 }
 
@@ -828,7 +840,8 @@ details.adlaire-faq-item > :not(summary),
 .adlaire-activity-item,
 .adlaire-audit-item {
   display: grid;
-  grid-template-columns: minmax(120px, auto) minmax(0, 1fr) auto;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  overflow-wrap: anywhere;
   gap: 12px;
   align-items: start;
   padding: 12px;
@@ -1149,7 +1162,7 @@ details.adlaire-faq-item > :not(summary),
 .adlaire-contact-info,
 .contact-info {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
   gap: 30px;
   margin-top: 30px;
 }

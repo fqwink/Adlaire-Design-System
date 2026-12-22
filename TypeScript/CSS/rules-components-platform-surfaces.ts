@@ -165,8 +165,10 @@ export const COMPONENTS_PLATFORM_SURFACES_CSS = `.adlaire-backdrop {
   line-height: 1.6;
 }
 
-.adlaire-progress {
+.adlaire-progress:has(> .adlaire-progress-track) {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
   gap: 6px;
 }
 
@@ -254,7 +256,10 @@ export const COMPONENTS_PLATFORM_SURFACES_CSS = `.adlaire-backdrop {
     gap: 8px;
   }
 
-  .adlaire-admin-mobile-collapse,
+  .adlaire-admin-mobile-collapse {
+    grid-template-columns: 1fr;
+  }
+
   .adlaire-admin-health-item,
   .adlaire-admin-api-key-item,
   .adlaire-admin-webhook-item,
@@ -271,7 +276,8 @@ export const COMPONENTS_PLATFORM_SURFACES_CSS = `.adlaire-backdrop {
   .adlaire-admin-secret-item,
   .adlaire-admin-token-scope-item,
   .adlaire-admin-risk-signal-item {
-    grid-template-columns: 1fr;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .adlaire-admin-empty-state,

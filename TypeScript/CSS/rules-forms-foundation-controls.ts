@@ -2,6 +2,9 @@ export const FORMS_FOUNDATION_CONTROLS_CSS = `.adlaire-form-control,
 .form-control {
   display: block;
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
   padding: 0.75rem 1rem;
   background-color: var(--adlaire-surface-card);
   border: 1px solid var(--adlaire-status-gray-ddd);
@@ -10,6 +13,14 @@ export const FORMS_FOUNDATION_CONTROLS_CSS = `.adlaire-form-control,
   font-size: 1rem;
   line-height: 1.5;
   transition: border-color var(--adlaire-transition-fast), box-shadow var(--adlaire-transition-fast);
+}
+
+input[type="range"].adlaire-form-control {
+  margin-inline: 0;
+}
+
+input[type="date"].adlaire-form-control {
+  padding-inline: min(4%, 1rem);
 }
 
 .adlaire-form-control:focus,

@@ -1,6 +1,6 @@
-# Adlaire-Design-System Repository Index
+# Adlaire-Design-System 文書・リポジトリ索引
 
-The current repository name is `Adlaire-Design`. The formal system name is `Adlaire-Design-System`.
+当面のリポジトリ名は `Adlaire-Design`。仕様を調べるときは担当文書へ、変更箇所を調べるときは部品対応表から実装の正本へ進む。
 
 ## 目的別の入口
 
@@ -11,91 +11,103 @@ The current repository name is `Adlaire-Design`. The formal system name is `Adla
 | 部品とサンプルの対応を調べる | [部品対応表](Component_Contract_Matrix) · [サンプル](../Samples/README.md) |
 | 文書の編集や保存に関する仕様を調べる | [エディター仕様](Editor_Master_Spec) |
 
-## Governance
+## 文書の役割
 
-| Path | Owner role | Index role |
+| 場所 | 区分 | 参照する内容 |
 | --- | --- | --- |
-| `AGENTS.md` | Work rules | Approval rules, startup synchronization, Git consistency, and PR boundaries. |
-| `README.md` | Language gateway | Compact English/Japanese entry point and checked contract anchor. |
-| `Docs/README.en.md` | Reader guide | English navigation guide; no new authority layer. |
-| `Docs/README.ja.md` | Reader guide | Japanese navigation guide; no new authority layer. |
-| `Docs/Master_Spec` | Overall source of truth | Contract definitions and system-level governance. |
-| `Docs/Editor_Master_Spec` | Editor source of truth | Structured editor runtime and WYSIWYG Editor UI details. |
-| `Docs/Component_Contract_Matrix` | Synchronization matrix | Component-family owner, source, generated output, sample, and check mapping. |
-| [GitHub Issues](https://github.com/fqwink/Adlaire-Design-System/issues) | Task source | Work requests, open tasks, and implementation tracking. |
-| `Docs/Pending_Tasks` | Compatibility pointer | Navigation only; it does not store task rows. |
-| `Tools/check/adlaire-design-contracts.json` | JSON check contract manifest | Check-covered paths, terms, inventories, Deno gates, and Visual Baseline hash requirements. |
-| `LICENSE` | License text | License boundary. |
+| `AGENTS.md` | 作業規則 | 承認、開始時の同期、Git の整合性と PR の範囲 |
+| `README.md` | 言語選択 | 日本語・英語の案内と参照先 |
+| `Docs/README.en.md` | 英語ガイド | 利用手順と資料の案内 |
+| `Docs/README.ja.md` | 日本語ガイド | 利用手順と資料の案内 |
+| `Docs/Master_Spec` | 全体仕様 | システム全体の契約と管理規則 |
+| `Docs/Editor_Master_Spec` | 編集仕様 | 構造化文書と編集画面の詳細 |
+| `Docs/Component_Contract_Matrix` | 部品対応表 | 担当、正本、配布物、見本と検査 |
+| [GitHub Issues](https://github.com/fqwink/Adlaire-Design-System/issues) | 作業状況 | 依頼、進捗と完了条件 |
+| `Docs/Pending_Tasks` | 旧リンクの案内 | 作業状況の参照先 |
+| `Tools/check/adlaire-design-contracts.json` | JSON check contract manifest | 台帳（`repositoryInventory`）、文書（`documentationGovernance`）、Deno と基準画像の検査 |
+| `LICENSE` | ライセンス | 利用条件 |
 
-## Reading Order
+## 作業時に読む順序
 
-| Step | Purpose | Read |
+| 順序 | 目的 | 参照先 |
 | --- | --- | --- |
-| 1 | Work permission and startup rules | `AGENTS.md` |
-| 2 | Language entry and quick orientation | `README.md`, then `Docs/README.en.md` or `Docs/README.ja.md` |
-| 3 | Source-of-truth contract definitions | `Docs/Master_Spec` |
-| 4 | Editor-specific authority | `Docs/Editor_Master_Spec` |
-| 5 | Component synchronization | `Docs/Component_Contract_Matrix` |
-| 6 | Catalog ownership | `Docs/*_Catalog` |
-| 7 | Validation details | `Tools/check/check-adlaire-design.sh`, `Tools/check/adlaire-design-contracts.json` |
+| 1 | 承認と開始手順 | `AGENTS.md` |
+| 2 | 言語の選択と手順 | `README.md`、次に `Docs/README.en.md` または `Docs/README.ja.md` |
+| 3 | 全体の契約 | `Docs/Master_Spec` |
+| 4 | 編集処理の詳細 | `Docs/Editor_Master_Spec` |
+| 5 | 部品の同期範囲 | `Docs/Component_Contract_Matrix` |
+| 6 | カタログの責務 | `Docs/*_Catalog` |
+| 7 | 検査の詳細 | `Tools/check/check-adlaire-design.sh`, `Tools/check/adlaire-design-contracts.json` |
 
-## Catalogs
+## カタログ
 
-| Path | Role |
+| パス | 担当範囲 |
 | --- | --- |
-| `Docs/Generic_Component_Catalog` | Adlaire-Design-System generic public UI, content UI, form UI, advanced input UI, design-system operations UI, layout UI, and Git Provider UI catalog. |
-| `Docs/Admin_UI_Catalog` | Adlaire-Design-System Admin-only UI catalog. |
-| `Docs/WYSIWYG_Editor_UI_Catalog` | Adlaire-Design-System WYSIWYG Editor UI catalog. |
-| `Docs/Icon_Set_Catalog` | Adlaire-Design-System official icon set governance. |
-| `Docs/Brand_Asset_Catalog` | Adlaire-Design-System brand asset governance. |
+| `Docs/Generic_Component_Catalog` | 公開画面、文書、フォーム、複合入力、デザインシステムの運用、配置、Git 連携 |
+| `Docs/Admin_UI_Catalog` | 管理画面 |
+| `Docs/WYSIWYG_Editor_UI_Catalog` | WYSIWYG 編集画面 |
+| `Docs/Icon_Set_Catalog` | 公式アイコンの分類と利用 |
+| `Docs/Brand_Asset_Catalog` | ブランド資産の管理 |
 
-## Runtime Outputs and Sources
+## 配布物と実装の正本
 
-| Path | Role |
+| パス | 役割 |
 | --- | --- |
-| `Tokens/` | Generated token CSS. |
-| `UI/` | Generated public UI CSS and JavaScript. |
-| `EditorUI/` | Generated WYSIWYG Editor UI CSS and JavaScript, plus editor runtime output. |
-| `TypeScript/CSS/` | CSS generation source. |
-| `TypeScript/UI/` | Public UI JavaScript source. |
-| `TypeScript/UI/component-contracts.ts` | Representative UI component contract metadata used to review synchronized catalog, per-contract generated CSS/JavaScript targets, JavaScript hook, ARIA, state, icon, sample section, responsive mode, review surface, review tier, and check coverage gaps. |
-| `TypeScript/UI/interaction-contracts.ts` | UI interaction contract metadata used to review declarative hooks, shared interaction primitives, event partitions, generated JavaScript targets, optional sample requirements, audit records, and synchronized state attributes. |
-| `TypeScript/EditorUI/` | WYSIWYG Editor UI JavaScript source. |
-| `TypeScript/Editor/` | Structured editor source. |
-| `TypeScript/Tests/` | Deno unit test source for CSS source-module contracts, UI contract metadata, and structured editor runtime state transitions. |
+| `Tokens/` | 生成したトークン CSS |
+| `UI/` | 公開画面の CSS と JavaScript |
+| `EditorUI/` | 編集画面の CSS・JavaScript とエディター本体 |
+| `TypeScript/CSS/` | CSS の生成元 |
+| `TypeScript/UI/` | 公開画面の操作 |
+| `TypeScript/UI/component-contracts.ts` | 部品ごとのクラス、生成物、フック、ARIA、状態、アイコン、掲載節、幅への対応、レビューと検査範囲 |
+| `TypeScript/UI/interaction-contracts.ts` | 操作の起点、共通処理、イベント、生成先、見本の要否、監査記録と状態属性 |
+| `TypeScript/EditorUI/` | 編集画面の操作 |
+| `TypeScript/Editor/` | 構造化文書の編集処理 |
+| `TypeScript/Tests/` | CSS、部品、操作、エディターの単体テストとブラウザ検査 |
 
-## TypeScript Source Inventory Contract
+## 検査契約の所在
 
-The TypeScript source inventory contract keeps every `TypeScript/**/*.ts` source file listed in `Tools/check/adlaire-design-contracts.json` and check-covered by one of the source registries: the CSS compiler registry, generated JavaScript pair contract, UI interaction contract metadata, UI component contract metadata, editor runtime module registry, or Deno unit test target coverage.
+`TypeScript/**/*.ts` は JSON のソース台帳と生成・検査対象に登録する。文書の役割は上表、各契約の定義は [全体仕様](Master_Spec) と [エディター仕様](Editor_Master_Spec) を参照する。左列は検査と対応する契約名を示す。
 
-## Documentation Structure Contract
-
-The Documentation structure contract keeps `README.md` as the compact language gateway, `Docs/README.en.md` and `Docs/README.ja.md` as aligned reader guides, `Docs/Master_Spec` as the overall source of truth, and `Docs/Document_Index` as the repository inventory. This index names locations and ownership boundaries; it does not redefine contracts owned by `Docs/Master_Spec`.
-
-## Contract Location Map
-
-| Contract | Owner | Indexed locations |
+| 契約名 | 担当文書 | 主な参照箇所 |
 | --- | --- | --- |
-| Documentation Structure Contract | `Docs/Master_Spec` | `README.md`, `Docs/README.en.md`, `Docs/README.ja.md`, `Docs/Document_Index` |
-| Development configuration contract | `Docs/Master_Spec` | JSON-only settings; no YAML, npm, Node, npm-compatible package manager files, or external frontend build configuration. |
-| Generated output placement contract | `Docs/Master_Spec` | Generated CSS/JS paths in `Tools/check/adlaire-design-contracts.json`; sample-support files in `Samples/design/`. |
-| TypeScript source inventory contract | `Docs/Master_Spec` | `TypeScript/**/*.ts`, Deno type-check target coverage, Generated JavaScript pair sources, Generated JavaScript integrity source files, and CSS compiler source registries. |
-| Deno format target coverage | `Docs/Master_Spec` | `TypeScript/`, `Tools/check/adlaire-design-contracts.json`, and Local Docker `deno fmt --check`. |
-| Deno unit test target coverage | `Docs/Master_Spec` | `TypeScript/Tests/*.test.ts`, `Tools/check/adlaire-design-contracts.json`, and Local Docker Deno validation. |
-| Deno unit test execution | `Docs/Master_Spec` | `Tools/check/check-adlaire-design.sh`, local Docker `deno test`, and bug-fix-zero validation principle. |
-| Source/output/sample boundary contract | `Docs/Master_Spec` | `TypeScript/` source, `Tokens/`, `UI/`, `EditorUI/` generated outputs, and `Samples/` support material. |
-| CSS target manifest contract | `Docs/Master_Spec` | `TypeScript/CSS/manifest.ts`, CSS target metadata, `sourceModules`, generated CSS inventory, public CSS order, `tokenCategories`, and sample loading. |
-| Generated JavaScript pair contract | `Docs/Master_Spec` | Pair table below, generated JavaScript inventory, generated headers, and required documentation coverage. |
-| Generated JavaScript parity contract | `Docs/Master_Spec` | Parity terms in `Tools/check/adlaire-design-contracts.json`, TypeScript sources, and generated JavaScript outputs. |
-| JavaScript public surface contract | `Docs/Master_Spec` | `UI/components.js`, `UI/forms.js`, `UI/content.js`, `EditorUI/wysiwyg.js`, `EditorUI/editor.js`, and `window.AdlaireEditor`. |
-| Sample asset/load contract | `Docs/Master_Spec` | `Samples/design/index.html`, `Samples/design/sample.css`, `Samples/design/sample.js`, and manifest sample load order. |
-| Editor runtime module registry contract | `Docs/Editor_Master_Spec` | `editorRuntimeModules`, `TypeScript/Editor/*.ts`, `TypeScript/Editor/index.ts`, and `EditorUI/editor.js`. |
-| Interaction audit contract | `Docs/Master_Spec` | `TypeScript/UI/interaction-contracts.ts`, `UI_INTERACTION_CONTRACTS`, and derived audit records. |
-| Validation mode contract | `Docs/Master_Spec` | Normal check, release check, Local Docker Deno validation, stale merged branch reporting, and family-labelled diagnostics. |
+| Documentation Structure Contract | `Docs/Master_Spec` | `README.md`、`Docs/README.en.md`、`Docs/README.ja.md`、`Docs/Document_Index` |
+| Development configuration contract | `Docs/Master_Spec` | 開発設定の JSON 統一、禁止する依存物と外部ビルド設定 |
+| Generated output placement contract | `Docs/Master_Spec` | `Tools/check/adlaire-design-contracts.json` の配布先と `Samples/design/` の補助ファイル |
+| TypeScript source inventory contract | `Docs/Master_Spec` | `TypeScript/**/*.ts` と型検査、JavaScript、CSS の登録先 |
+| Deno format target coverage | `Docs/Master_Spec` | `TypeScript/` と検査契約の書式対象、Docker 内の `deno fmt --check` |
+| Deno unit test target coverage | `Docs/Master_Spec` | `TypeScript/Tests/*.test.ts` と検査契約のテスト登録 |
+| Deno unit test execution | `Docs/Master_Spec` | `Tools/check/check-adlaire-design.sh` から Docker 内で実行する `deno test` |
+| Source/output/sample boundary contract | `Docs/Master_Spec` | `TypeScript/`、`Tokens/`、`UI/`、`EditorUI/`、`Samples/` |
+| CSS target manifest contract | `Docs/Master_Spec` | `TypeScript/CSS/manifest.ts`、`sourceModules`、`tokenCategories`、生成順と見本の読込順 |
+| Generated JavaScript pair contract | `Docs/Master_Spec` | 下表の入出力、生成ファイルの先頭行と文書 |
+| Generated JavaScript parity contract | `Docs/Master_Spec` | 検査契約、正本、生成物の必須語句 |
+| JavaScript public surface contract | `Docs/Master_Spec` | 下表の5本と `window.AdlaireEditor` |
+| Sample asset/load contract | `Docs/Master_Spec` | `Samples/design/index.html`、`Samples/design/sample.css`、`Samples/design/sample.js` と読込順 |
+| Editor runtime module registry contract | `Docs/Editor_Master_Spec` | `editorRuntimeModules`、`TypeScript/Editor/*.ts`、`TypeScript/Editor/index.ts`、`EditorUI/editor.js` |
+| Interaction audit contract | `Docs/Master_Spec` | `TypeScript/UI/interaction-contracts.ts`、`UI_INTERACTION_CONTRACTS`、監査記録 |
+| Validation mode contract | `Docs/Master_Spec` | 通常検査、リリース検査、Docker、残存ブランチ、分類ごとの診断 |
 
-## Output Inventory Map
+### 検査の受け入れ条件と担当
 
-| Inventory | Checked locations |
+[共通の判定方法](Master_Spec#検査の受け入れ条件) を確認し、下表から対象の試験条件と合格条件を参照する。
+
+| ID | 担当文書と参照箇所 | 確認する処理 |
+| --- | --- | --- |
+| Q01〜Q02 | [公式アイコンの描画と公開名](Icon_Set_Catalog#描画と公開名の受け入れ条件) | 資産検査、ブラウザでの描画、見本の参照 |
+| Q03〜Q04 | [全体仕様の CSS 変数](Master_Spec#css-変数の参照と循環) | 通常検査でのトークン参照と条件の重なり |
+| Q05〜Q09 | [全体仕様の文書と参照](Master_Spec#文書の表示と参照) | 通常検査でのリンク、表示される手順、入口と日英ガイド |
+| Q10〜Q13 | [部品対応表の表示と操作結果](Component_Contract_Matrix#表示と操作結果の受け入れ条件) | ブラウザでの実測と受信側での照合 |
+| Q14〜Q15 | [部品対応表のグリッドと必須クラス](Component_Contract_Matrix#グリッドと必須クラスの照合) | CSS 正本・配布物、カタログ、試験対象の照合 |
+| Q16 | [全体仕様の開発設定](Master_Spec#開発設定の形式) | 通常検査での設定形式の判定 |
+| Q17 | [全体仕様の取得元と判定](Master_Spec#リリース時の取得元と判定) | マージ前の隔離試験、マージ後の実際の取得と同期 |
+| Q18 | [全体仕様の検査処理](Master_Spec#検査処理の共通化) と [部品対応表の操作処理](Component_Contract_Matrix#操作処理の共通化) | 共通化前後の診断、単独読込と操作結果 |
+| Q19 | [エディター仕様の編集性能](Editor_Master_Spec#大きな原稿の編集性能) | 正本と配布版の計測、復旧と履歴の検証 |
+
+作業ブランチでは [通常検査、ブラウザ検査](Master_Spec#検査) の順で確認する。マージ後は同期と整理を済ませた `main` でリリース検査を行う。通常検査、Git の照合、ブラウザ検査、Git の再照合の結果を [判定条件](Master_Spec#検査結果の判定) に照らして確認する。
+
+## 配布物とテストの一覧
+
+| 種別 | 検査対象 |
 | --- | --- |
 | Token CSS | `Tokens/colors.css`, `Tokens/typography.css`, `Tokens/spacing.css`, `Tokens/layout.css`, `Tokens/motion.css`, `Tokens/layer.css`, `Tokens/breakpoints.css`, `Tokens/surface.css`, `Tokens/status.css`, `Tokens/effects.css` |
 | Public UI CSS | `UI/adlaire.css`, `UI/base.css`, `UI/grid.css`, `UI/layout.css`, `UI/components.css`, `UI/site.css`, `UI/forms.css`, `UI/content.css`, `UI/utilities.css`, `UI/compat-agws.css` |
@@ -104,9 +116,9 @@ The Documentation structure contract keeps `README.md` as the compact language g
 | Deno tests | `TypeScript/Tests/component-contracts.test.ts`, `TypeScript/Tests/css-contracts.test.ts`, `TypeScript/Tests/editor-runtime.test.ts`, `TypeScript/Tests/javascript-contracts.test.ts` |
 | Sample support | `Samples/design/index.html`, `Samples/design/sample.css`, `Samples/design/sample.js`, `Samples/sample-current.png` |
 
-## Generated JavaScript Pair Contract
+## JavaScript の入出力対応
 
-| Source | Generated output |
+| TypeScript 正本 | 配布ファイル |
 | --- | --- |
 | `TypeScript/UI/components.ts` | `UI/components.js` |
 | `TypeScript/UI/forms.ts` | `UI/forms.js` |
@@ -114,58 +126,31 @@ The Documentation structure contract keeps `README.md` as the compact language g
 | `TypeScript/EditorUI/wysiwyg.ts` | `EditorUI/wysiwyg.js` |
 | `TypeScript/Editor/index.ts` | `EditorUI/editor.js` |
 
-The Generated JavaScript pair contract keeps each Deno TypeScript source, generated JavaScript file, generated file header, and documentation row synchronized. Detailed definitions remain in `Docs/Master_Spec`; this index records the checked pair locations.
+正本・出力先・先頭行・文書の対応は [全体仕様の JavaScript 節](Master_Spec#javascript-の正本と生成物) を参照する。照合処理は `TypeScript/JavaScript/manifest.ts`、`TypeScript/JavaScript/generate.ts` と [検査契約](../Tools/check/adlaire-design-contracts.json) からたどれる。
 
-The Generated JavaScript integrity contract のバイト数と SHA-256 は `Tools/check/adlaire-design-contracts.json` に集約し、`TypeScript/JavaScript/manifest.ts` が読み込む。Deno-backed generated JavaScript integrity check では `check-generated-js` が先頭行、サイズ、ハッシュ、正本と生成物の `parityTerms` を確認し、`TypeScript/JavaScript/generate.ts check-js` が再生成結果と配布ファイルを照合する。
+## 資産と見本
 
-## Assets and Samples
-
-| Path | Role |
+| パス | 役割 |
 | --- | --- |
-| `Icons/` | Official 1520 SVG icons governed by `assetInventory`. |
-| `Brand/` | Brand assets governed by `assetInventory`. |
-| `Brand/README.md` | Brand asset rules. |
-| `Samples/README.md` | Sample rules and coverage. |
-| `Samples/design/` | Product adoption surface, Generic UI, Advanced Input and Design-System UI, Admin UI, WYSIWYG Editor UI, Git Provider UI, Cloud / Infrastructure UI, examples from the [official icon set](Icon_Set_Catalog), Tokens, Brand, Sample asset/load contract, JavaScript public surface contract, and sample-only state toggles. |
-| `Samples/*.png`, `Samples/*.webp` | Supporting screenshots. |
+| `Icons/` | `assetInventory` で管理する公式 SVG アイコン 1520 件 |
+| `Brand/` | `assetInventory` で管理するブランド資産 |
+| `Brand/README.md` | ファイル名と用途 |
+| `Samples/README.md` | 見本の使い方、撮影と検査の範囲 |
+| `Samples/design/` | 業務ダッシュボード、汎用・入力・管理・編集・Git・クラウドの各 UI、[公式アイコン](Icon_Set_Catalog)、トークン、ブランド、読込順と状態表示の確認例 |
+| `Samples/*.png`、`Samples/*.webp` | 確認用画像 |
 
-## Visual Baseline
+## 基準画像と検査
 
-`Samples/sample-current.png` is the Visual Baseline reference screenshot. Reference screenshot changes require the related source or contract change in the same review unit, and `Tools/check/adlaire-design-contracts.json` records the checked Visual Baseline hash, byte size, Visual Baseline dimensions, Visual Baseline capture procedure, and documentation requirements.
+[見本の手順](../Samples/README.md) に沿って基準画像（Visual Baseline）`Samples/sample-current.png` を比較する。基準画像の変更は、関係する正本や契約と同時にレビューする。[検査契約](../Tools/check/adlaire-design-contracts.json) にハッシュ（Visual Baseline hash）、バイト数、寸法（Visual Baseline dimensions）、撮影手順（Visual Baseline capture procedure）を記録する。
 
-## Checks
-
-| Path | Role |
+| 目的 | 参照先 |
 | --- | --- |
-| `Tools/check/check-adlaire-design.sh` | Shell runner for normal and release validation, Local Docker Deno validation, Deno unit test execution, Deno-backed generated JavaScript integrity check, local Git consistency, documentation governance, generated output parity, sample accessibility references, and stale merged branch reporting. |
-| `Tools/check/adlaire-design-contracts.json` | JSON check contract manifest for check-covered paths, Deno gates, Deno unit test targets, parity terms, repository inventories, asset/documentation governance, and Visual Baseline requirements. |
-
-The shell runner covers:
-
-- Development configuration contract, Generated output placement contract, TypeScript source inventory contract, and Source/output/sample boundary contract.
-- Generated JavaScript pair contract, JavaScript public surface contract, Sample asset/load contract, CSS target manifest contract, Editor runtime module registry contract, and editor runtime state transitions.
-- Normal validation, release-readiness checks, local Git consistency, ignored local artifact policy, and stale merged branch reporting.
-
-The manifest records:
-
-- Deno format target coverage, Deno type-check target coverage, Deno unit test target coverage, Deno unit test execution, the Deno complete validation gate, Deno required failure message, and bug-fix-zero validation principle.
-- Generated JavaScript parity contract terms, Generated JavaScript integrity contract metadata, `repositoryInventory`, generated CSS inventory, generated JavaScript inventory, and CSS target metadata.
-- `tokenCategories`, `editorRuntimeModules`, `assetInventory`, `documentationGovernance`, Interaction audit contract coverage, Visual Baseline hash requirements, Visual Baseline dimensions, and Visual Baseline capture procedure.
-
-## Operational Quality
-
-| Area | Rule |
-| --- | --- |
-| Local Git baseline | `fetch.prune=true`, `pull.ff=only`, `remote.pushDefault=backup`, `push.default=current`, and `push.autoSetupRemote=true`; local `main` tracks `backup/main`, while `origin` remains a fallback remote. |
-| GitHub repository policy | `main` requires a PR, permits merge commits only, blocks force pushes and deletion, keeps automatic head-branch deletion enabled, and allows PR branch updates. |
-| Post-merge cleanup | After a user merges a PR, the next task verifies the PR state, fetches `backup --prune`, synchronizes local `main` with `backup/main`, and deletes only the matching merged local branch for the PR just handled. Older unrelated branches are never deleted automatically. |
-| Release readiness gate | The release check must run on local `main`, allows only `.DS_Store` and `Work/` under the Ignored local artifact policy, then reports local and `backup/*` remote-tracking branches already contained in `backup/main`; additional cleanup requires an explicit scope. |
-| Validation mode contract | Normal checks validate repository governance and fixed Local Docker Deno validation; release checks additionally prove local `main`, `backup/main`, Git configuration, ignored local artifacts, and stale merged branch state. |
-| Complete Deno release evidence | Run `sh Tools/check/check-adlaire-design.sh --release-check` after PR merge cleanup. The check must execute Deno through local Docker, fixed to `denoland/deno:2.1.4@sha256:3bf75873714baa410dcf7fabaf76d806d20f0ac8a7579df11577b4ed97416e34`, include Deno format execution, Deno-backed generated JavaScript integrity check, and Deno unit test execution, and must finish with zero known check failures and zero unresolved bugs. |
-| Product adoption surface | `Samples/design/index.html` starts with a realistic product operations dashboard before catalog confirmation sections so adoption review can see the system in context without making Samples authoritative. |
-| Layout System v2 | Meaningful layout contracts are documented in `Docs/Master_Spec`, listed in `Docs/Generic_Component_Catalog`, implemented in `TypeScript/CSS/rules-grid.ts` and `TypeScript/CSS/rules-layout.ts`, and generated to `UI/grid.css` and `UI/layout.css`. |
-| Interaction readiness | Dialog, drawer, popover, toast, progress, skeleton, data state, bulk feedback, stepper, and filter builder classes remain catalog-listed and check-covered. |
-| Advanced Input and Design-System UI | Keyboard tabs, combobox, multi-select, segmented control, radio card group, switch group, range input, token add/remove, dirty/touched validation, date picker, tree view, data grid, pagination, saved views, column visibility, selection counters, property inspector, token swatch, component preview, and bottom sheet classes are catalog-listed, generated from TypeScript source, sample-covered, and check-covered. |
+| 通常検査、生成物の整合、文書・資産の照合 | `Tools/check/check-adlaire-design.sh` と [全体仕様の検査範囲](Master_Spec#検査の範囲と判定根拠) |
+| Deno の対象、固定イメージと失敗判定 | [実行環境](Master_Spec#deno-の実行環境)、検査契約の `denoValidation` |
+| マージ後の同期、ブランチ整理、Git の基準 | [開始手順](Master_Spec#作業開始時の同期) と `AGENTS.md` |
+| リリースの根拠（Complete Deno release evidence） | `main` で `sh Tools/check/check-adlaire-design.sh --release-check` を実行する。既知の検査失敗がないこと（zero known check failures）と未解決不具合がないことを [判定条件](Master_Spec#検査結果の判定) に照らして確認する。 |
+| 業務画面、複合入力、操作結果 | `Samples/design/index.html` と [部品対応表](Component_Contract_Matrix) |
+| Layout System v2 | `TypeScript/CSS/rules-grid.ts`、`TypeScript/CSS/rules-layout.ts` から `UI/grid.css`、`UI/layout.css` を生成する。 |
 
 ## 生成と動作確認の入口
 

@@ -1,8 +1,11 @@
 /// <reference lib="dom" />
 import {
+  closestBoundTrigger,
   eventSourceElement,
+  isAvailableItem,
   isDisabledInteraction,
   isNativeInteractive,
+  logicalSpan,
   safeDocumentQuery,
   safeDocumentQueryAll,
   safeScopedQueryAll,
@@ -32,26 +35,10 @@ import {
     };
   }
 
-  function closestBoundTrigger<T extends { readonly selector: string }>(
-    source: Element | null,
-    bindings: readonly T[],
-    startIndex = 0,
-  ): [Element, T, number] | null {
-    if (!source) return null;
-    for (let index = startIndex; index < bindings.length; index += 1) {
-      const binding = bindings[index];
-      const trigger = source.closest(binding.selector);
-      if (trigger && !isDisabledInteraction(trigger)) {
-        return [trigger, binding, index];
-      }
-    }
-    return null;
-  }
-
   function cellText(row: HTMLTableRowElement, index: number): string {
     let column = 0;
     for (const cell of Array.from(row.cells)) {
-      column += cell.colSpan;
+      column += logicalSpan(cell);
       if (column > index) return cell.textContent?.trim() ?? "";
     }
     return "";
@@ -68,10 +55,26 @@ import {
     }
     return index;
   }
+  // Compare decimal strings without rounding through IEEE 754.
+  function compareDecimal(left: string, right: string): number {
+    function parts(text: string) {
+      const [whole, fraction = ""] = text.replace(/^[+-]/, "").split(".");
+      const digits = whole.replace(/^0+/, "") || "0";
+      const tail = fraction.replace(/0+$/, "");
+      const sign = text.startsWith("-") && (digits !== "0" || tail) ? -1 : 1;
+      return { digits, tail, sign };
+    }
+    const a = parts(left), b = parts(right);
+    if (a.sign !== b.sign) return a.sign - b.sign;
+    const compare = (x: string, y: string) => x === y ? 0 : x < y ? -1 : 1;
+    return a.sign *
+      (a.digits.length - b.digits.length || compare(a.digits, b.digits) ||
+        compare(a.tail, b.tail));
+  }
   function sortValue(text: string, type: string) {
     if (type === "number") {
       return /^[+-]?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/.test(text)
-        ? Number(text.replaceAll(",", ""))
+        ? text.replaceAll(",", "")
         : NaN;
     }
     if (type === "date") {
@@ -100,7 +103,9 @@ import {
       if (a === null || b === null) {
         return Number(a === null) - Number(b === null);
       }
-      const result = typeof a === "number" && typeof b === "number"
+      const result = type === "number"
+        ? compareDecimal(String(a), String(b))
+        : typeof a === "number" && typeof b === "number"
         ? a - b
         : String(a).localeCompare(String(b));
       return direction === "desc" ? -result : result;
@@ -186,7 +191,7 @@ import {
         code
           ? "[data-adlaire-code-line]"
           : "[data-adlaire-toc-link], .legal-toc-link",
-      ).filter((el) => !isDisabledInteraction(el));
+      ).filter(isAvailableItem);
       const index = items.indexOf(origin);
       if (index >= 0) {
         event.preventDefault();
@@ -201,7 +206,8 @@ import {
         if (code) {
           selectCodeLine(next);
         } else {
-          selectTocLink(next);
+          // Arrow navigation only moves focus. The hash determines the current location.
+          for (const item of items) item.tabIndex = item === next ? 0 : -1;
           next.focus();
         }
         return;
@@ -416,36 +422,55 @@ import {
     }
   }
 
+  const tocSelector = "[data-adlaire-toc], .adlaire-toc, .legal-toc";
+  const tocItemSelector = "[data-adlaire-toc-link], .legal-toc-link";
+  function tocLinks(root: ParentNode) {
+    return safeScopedQueryAll(root, tocItemSelector).filter((item) =>
+      (item.closest(tocSelector) ?? document) === root
+    );
+  }
+  function showTocSelection(
+    items: HTMLElement[],
+    current: Element | undefined,
+    location: boolean,
+  ) {
+    const stop = current ?? items.find(isAvailableItem);
+    for (const item of items) {
+      if (item === current) {
+        item.setAttribute("aria-current", location ? "location" : "true");
+      } else item.removeAttribute("aria-current");
+      item.tabIndex = item === stop ? 0 : -1;
+      item.classList.toggle("is-selected", item === current);
+    }
+  }
   function selectTocLink(link: Element): void {
-    const root = link.closest("[data-adlaire-toc], .adlaire-toc, .legal-toc") ??
-      document;
-    safeScopedQueryAll(root, "[data-adlaire-toc-link], .legal-toc-link")
-      .forEach((item) => {
-        if (item === link) {
-          item.setAttribute("aria-current", "true");
-        } else {
-          item.removeAttribute("aria-current");
-        }
-        if (item instanceof HTMLElement) {
-          item.setAttribute("tabindex", item === link ? "0" : "-1");
-        }
-        item.classList.toggle("is-selected", item === link);
-      });
+    const items = tocLinks(link.closest(tocSelector) ?? document);
+    showTocSelection(items, link, link.matches('a[href^="#"]'));
+  }
+
+  function syncTocLocation() {
+    for (const root of safeDocumentQueryAll(tocSelector)) {
+      const items = tocLinks(root);
+      const links = items.filter((item) => item.matches('a[href^="#"]'));
+      if (!links.length) continue;
+      const current = links.find((link) =>
+        location.hash && link.getAttribute("href") === location.hash
+      );
+      showTocSelection(items, current, true);
+    }
   }
 
   function initializeTocState(): void {
-    safeDocumentQueryAll("[data-adlaire-toc], .adlaire-toc, .legal-toc")
-      .forEach((root) => {
-        const current = safeScopedQueryAll(
-          root,
-          "[data-adlaire-toc-link], .legal-toc-link",
-        )
-          .find((item) =>
-            item.getAttribute("aria-current") === "true" ||
-            item.classList.contains("is-selected")
-          );
-        if (current) selectTocLink(current);
-      });
+    for (const root of safeDocumentQueryAll(tocSelector)) {
+      const items = tocLinks(root);
+      if (items.some((item) => item.matches('a[href^="#"]'))) continue;
+      const current = items.find((item) =>
+        item.matches("[aria-current=true],.is-selected")
+      );
+      if (current) selectTocLink(current);
+    }
+    syncTocLocation();
+    globalThis.addEventListener("hashchange", syncTocLocation);
   }
 
   function initializeCopyStatus(): void {

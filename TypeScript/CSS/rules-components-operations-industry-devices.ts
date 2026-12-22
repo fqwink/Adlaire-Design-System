@@ -73,7 +73,7 @@ export const COMPONENTS_OPERATIONS_INDUSTRY_DEVICES_CSS =
 .adlaire-deployment-ring-selector,
 .adlaire-kiosk-status-board,
 .adlaire-store-device-map {
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
 }
 
 .adlaire-device-registry-row,

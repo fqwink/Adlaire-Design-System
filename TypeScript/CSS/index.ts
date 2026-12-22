@@ -5,7 +5,7 @@ import {
   cssTargetPaths,
   FORBIDDEN_CSS_COMPILER_PATHS,
 } from "./manifest.ts";
-import { type GeneratedCssFile, renderCssFile } from "./emit.ts";
+import { type GeneratedCssFile, renderCssFile, validateCss } from "./emit.ts";
 
 export * from "./manifest.ts";
 export * from "./tokens.ts";
@@ -40,7 +40,6 @@ export function getCssCompilerManifest(): CssCompilerManifest {
 type DenoLike = {
   readonly args?: readonly string[];
   readTextFile?: (path: string) => Promise<string>;
-  writeTextFile?: (path: string, data: string) => Promise<void>;
   exit?: (code?: number) => never;
 };
 
@@ -48,17 +47,6 @@ declare const Deno: DenoLike | undefined;
 
 function printLine(line: string): void {
   globalThis.console.log(line);
-}
-
-async function writeGeneratedCss(
-  files: readonly GeneratedCssFile[],
-): Promise<void> {
-  if (typeof Deno === "undefined" || !Deno.writeTextFile) {
-    throw new Error("generate-css requires Deno.writeTextFile.");
-  }
-  for (const file of files) {
-    await Deno.writeTextFile(file.path, file.css);
-  }
 }
 
 async function checkGeneratedCss(
@@ -80,21 +68,40 @@ async function checkGeneratedCss(
 
 async function main(args: readonly string[]): Promise<void> {
   const command = args[0] ?? "--list";
-  const files = generateCssFiles();
 
   if (command === "--list") {
     getCssCompilerManifest().targets.forEach(printLine);
     return;
   }
 
+  const { assertReadable, contract } = await import(
+    "../JavaScript/manifest.ts"
+  );
   if (command === "generate-css") {
-    await writeGeneratedCss(files);
-    files.forEach((file) => printLine(`generated ${file.path}`));
+    const { generateSafely } = await import("../JavaScript/generate.ts");
+    await generateSafely("generate-css");
+    cssTargetPaths().forEach((path) => printLine(`generated ${path}`));
     return;
   }
 
-  if (command === "check-generated-css") {
+  if (command === "check-generated-css" || command === "render-css") {
+    assertReadable(args[1]);
+    if (
+      contract.generatedCssTargets.length !== CSS_TARGETS.length ||
+      contract.generatedCssTargets.some(({ path, firstLine, kind }, i) => {
+        const entry = CSS_TARGETS[i];
+        return entry.path !== path || entry.kind !== kind ||
+          entry.firstLine !== firstLine;
+      })
+    ) throw Error("CSS target contract mismatch");
+    const files = generateCssFiles();
+    await validateCss(files);
+    if (command === "render-css") {
+      printLine(JSON.stringify(files.map(({ path, css }) => [path, css])));
+      return;
+    }
     const failures = await checkGeneratedCss(files);
+    assertReadable(args[1]);
     if (failures > 0) {
       Deno?.exit?.(1);
       return;
@@ -104,7 +111,7 @@ async function main(args: readonly string[]): Promise<void> {
   }
 
   printLine(
-    "usage: deno run --allow-read --allow-write TypeScript/CSS/index.ts [--list|generate-css|check-generated-css]",
+    "usage: deno run --allow-read --allow-run=deno --allow-write=Tokens,UI,EditorUI,Tools/check TypeScript/CSS/index.ts [--list|generate-css|check-generated-css]",
   );
   Deno?.exit?.(1);
 }

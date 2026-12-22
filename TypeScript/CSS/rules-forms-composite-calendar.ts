@@ -55,11 +55,16 @@ export const FORMS_COMPOSITE_CALENDAR_CSS = `.adlaire-date-picker {
 
 .adlaire-calendar-day:hover,
 .adlaire-calendar-day:focus-visible,
+.adlaire-calendar-day[aria-pressed="true"],
 .adlaire-calendar-day[aria-selected="true"] {
   background-color: var(--adlaire-semantic-selected-bg);
   border-color: var(--adlaire-semantic-selected-border);
   color: var(--adlaire-semantic-selected-text);
-  outline: 0;
+}
+
+.adlaire-calendar-day:focus-visible {
+  outline: 2px solid var(--adlaire-semantic-focus-color);
+  outline-offset: -2px;
 }
 
 .adlaire-calendar-day[aria-disabled="true"] {

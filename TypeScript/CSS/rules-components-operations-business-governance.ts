@@ -90,7 +90,7 @@ export const COMPONENTS_OPERATIONS_BUSINESS_GOVERNANCE_CSS =
 .adlaire-initiative-map,
 .adlaire-portfolio-overview,
 .adlaire-procurement-pipeline {
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
 }
 
 .adlaire-initiative-map-item,

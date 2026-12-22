@@ -1,50 +1,50 @@
-# Adlaire Editor Master Specification
+# Adlaire-Design-System エディター仕様
 
-`Docs/Editor_Master_Spec` is the source of truth for the structured editor runtime and WYSIWYG Editor UI details.
+当面のリポジトリ名は `Adlaire-Design`。`Docs/Editor_Master_Spec` は構造化エディター本体と WYSIWYG 編集画面の詳細仕様を定める。[全体仕様](Master_Spec) · [文書索引](Document_Index) · [編集画面の部品一覧](WYSIWYG_Editor_UI_Catalog)
 
-## Scope
+## 対象範囲
 
-| Area | Managed by |
+| 対象 | 管理場所 |
 | --- | --- |
-| Editor runtime source | `TypeScript/Editor/` |
-| Editor runtime output | `EditorUI/editor.js` |
-| WYSIWYG Editor UI source | `TypeScript/EditorUI/wysiwyg.ts` |
-| WYSIWYG Editor UI output | `EditorUI/wysiwyg.css`, `EditorUI/wysiwyg.js` |
-| WYSIWYG UI catalog | `Docs/WYSIWYG_Editor_UI_Catalog` |
+| 編集処理の正本 | `TypeScript/Editor/` |
+| エディター本体の配布版 | `EditorUI/editor.js` |
+| 編集画面の操作の正本 | `TypeScript/EditorUI/wysiwyg.ts` |
+| 編集画面の配布物 | `EditorUI/wysiwyg.css`、`EditorUI/wysiwyg.js` |
+| 編集画面のカタログ | `Docs/WYSIWYG_Editor_UI_Catalog` |
 
-## Runtime Modules
+## モジュールの分担
 
-| Module | Responsibility |
+| ファイル | 責務 |
 | --- | --- |
-| `core.ts` | Editor creation and runtime coordination. |
-| `document.ts` | Structured document data and block operations. |
-| `commands.ts` | Command definitions and command execution. |
-| `selection.ts` | Selection model. |
-| `history.ts` | Undo and redo history, including history reset for document replacement. |
-| `validation.ts` | Document, command, and selection validation. |
-| `events.ts` | Runtime events. |
-| `types.ts` | Shared editor types. |
-| `index.ts` | Public TypeScript entry point. |
+| `core.ts` | エディターの生成、処理の調整と確定。 |
+| `document.ts` | 構造化文書の管理とブロック操作。 |
+| `commands.ts` | コマンドの定義と実行。 |
+| `selection.ts` | 選択範囲と位置の管理。 |
+| `history.ts` | 取り消し、やり直し、文書の置換に伴う履歴の初期化。 |
+| `validation.ts` | 文書、コマンド、選択範囲の検証。 |
+| `events.ts` | イベントの生成と購読者への通知。 |
+| `types.ts` | エディターの共通型。 |
+| `index.ts` | TypeScript の公開入口。 |
 
-The Editor runtime module registry contract keeps this table, the flat `TypeScript/Editor/*.ts` file set, `TypeScript/Editor/index.ts` re-exports, generated `EditorUI/editor.js`, and repository checks synchronized whenever runtime modules change.
+Editor runtime module registry contract に従い、上表、`TypeScript/Editor/*.ts` の直下の構成、`TypeScript/Editor/index.ts` の再公開、配布版 `EditorUI/editor.js`、検査契約の `editorRuntimeModules` を同時に照合する。
 
-The runtime keeps invalid commands from mutating document state. Duplicate block identifiers, invalid payloads, and invalid selection references are errors.
+ブロック ID の重複、不正な操作内容、存在しない選択位置を検出したら、元の状態を保持してエラーを返す。
 
-## Runtime Contract
+## 各処理の境界（Runtime Contract）
 
-| Contract | Rule |
+| 責務 | 守る条件 |
 | --- | --- |
-| Public entry point | `TypeScript/Editor/index.ts` exports the runtime modules and the `AdlaireEditor` browser global. |
-| Command boundary | `commands.ts` owns command execution and returns non-mutating failures for invalid commands. |
-| Document boundary | `document.ts` owns block creation, registries, normalization, paste handling, and block lookup helpers. |
-| Selection boundary | `selection.ts` owns selection position helpers and must not mutate documents. |
-| History boundary | `history.ts` owns undo/redo state, history reset, and isolated document snapshots. |
-| Validation boundary | `validation.ts` owns document, block, command, and selection validation. |
-| Event boundary | `events.ts` owns editor event and error construction. |
-| Type boundary | `types.ts` owns shared runtime types and does not import implementation modules. |
-| Output boundary | `EditorUI/editor.js` is generated runtime output and is checked for the public browser global. |
+| 公開入口 | `TypeScript/Editor/index.ts` から公開する操作とブラウザの `AdlaireEditor` の対応を明示する。 |
+| 操作（Command boundary） | `commands.ts` では不正な入力による変更を拒否する。 |
+| 文書（Document boundary） | `document.ts` はブロックの生成と検索、ツール登録、正規化、貼り付けを扱う。 |
+| 選択（Selection boundary） | `selection.ts` は位置の移動時に文書を書き換えない。 |
+| 履歴（History boundary） | `history.ts` は履歴を独立した複製で保持し、別の内容または別の文書 ID への置換確定時に初期化する（history reset）。 |
+| 検証（Validation boundary） | `validation.ts` は文書、ブロック、コマンド、選択範囲を判定する。 |
+| 通知（Event boundary） | `events.ts` でイベントとエラーを生成する。 |
+| 型（Type boundary） | `types.ts` に共通型を定義し、実装モジュールへの依存を持たせない。 |
+| 配布（Output boundary） | `EditorUI/editor.js` を生成し、ブラウザで公開される操作を確認する。 |
 
-読み取り専用時は `undo()` と `redo()` を履歴の取り出し前に拒否し、`changed: false` と `command.readOnly` を返す。文書・選択範囲・保存状態・履歴を保持し、読み取り専用を解除すると同じ履歴を使える。正本と `EditorUI/editor.js` の両方でこの動作を検査する。
+読み取り専用時は `undo()` と `redo()` を履歴の取り出し前に拒否し、`changed: false` と `command.readOnly` を返す。復元候補の検証中に読み取り専用に移行した場合も、確定前に操作を中止する。どちらの方向でも文書・選択範囲・保存状態・履歴を保持し、制限解除後に同じ操作を再試行できることを正本と `EditorUI/editor.js` で確認する（A07）。
 
 ## データ保全とデータ整合性
 
@@ -59,7 +59,7 @@ The runtime keeps invalid commands from mutating document state. Duplicate block
 
 ## 編集と発行の受け入れ条件
 
-以下は正本と配布版の両方で確認する要件である。実装の適合は各操作の結果と操作前後の文書で判定する。
+以下は正本と配布版の両方で確認する要件である。括弧内の A 番号は rev.158 の検査項目を示す。適合は各操作の結果と操作前後の状態で判定する。
 
 | 対象 | 判定 |
 | --- | --- |
@@ -67,72 +67,130 @@ The runtime keeps invalid commands from mutating document state. Duplicate block
 | `meta.locked` | `true` のブロックとその子孫は更新、移動、削除、分割、結合から保護する。親への操作で保護対象が失われる場合も拒否する。一括編集では一つでも違反があれば全体を確定しない。選択と閲覧は許可し、ロック解除後に編集できることを確認する。 |
 | 保存と発行 | 検証に失敗した下書きは原本を維持し、復旧用に内容を欠落なく退避できる場合だけ保存を許可する。発行には対象の版で必要な同期・非同期検証の合格を求める。不合格または検証中なら理由を返し、発行要求や開始通知を出さない。 |
 | 未保存状態 | `dirty` は最後に保存成功を確認した文書との差分を表す。初回保存までは読み込んだ文書を基準にする。選択だけの変更や同値更新は差分に含めない。取り消しややり直しで基準の内容に戻れば `false` にする。 |
+| 読み取り専用（A29） | 本文の変更と履歴の復元を禁止する。保存・発行の要求には上記の条件を適用し、読み取り専用でも条件を満たせば要求できる。組み込み側は外部処理を行う前に実行権限を確認する。要求の開始だけでは保存・発行の成功を意味しない。組み込み側は UI の読み取り専用状態と処理中状態を `aria-readonly` と `aria-busy` に反映する。 |
 
 ### 取り込みと編集の境界
 
-- 文書は有限な数値を含む JSON とし、ブロック ID は子孫を含めて文書内で一意にする。子を許可するのは標準では `callout` と `component`。未対応の型は元の型とデータを保持する。重複 ID や許可されない親子関係を含む初期文書は復旧用の下書きとして保持し、構造を直した文書を `setDocument` で渡す。差し替え時に構造や同期検証が不正なら現在の文書・履歴を維持する。
-- 挿入の `index` は先頭の 0 から末尾の要素数までの整数。省略時は末尾に置く。`select: true` で挿入したブロックを選択する。移動の `toIndex` は移動元を外した後の兄弟要素を基準にする。ロック解除は対象ブロックの `meta.locked` を単独で `false` にする。祖先のロックは先に解除する。
-- 分割位置には対象 ID、`["code"]` または `["text", 番号, "text"]`、文字列内の整数オフセットを指定する。位置省略時はコード・段落・見出し・引用・コールアウトの末尾に空の後続ブロックを作る。分割後の ID は既存のものと重ならないよう採番する。結合は同型でツールが対応し、子がなくメタ情報と必要な書式が一致する場合に限る。コードは対象の末尾に元の本文をそのまま連結し、改行は加えない。
+- 文書は有限な数値を含む JSON とし、ブロック ID は子孫を含めて文書内で一意にする。子を許可するのは標準では `callout` と `component`。未対応の型は元の型とデータを保持する。重複 ID や許可されない親子関係を含む初期文書は復旧用の下書きとして保持し、構造を直した文書を `setDocument` で渡す。
+- 挿入の `index` は先頭の 0 から末尾の要素数までの整数。省略時は末尾に置く。挿入時は子孫も含めて ID の重複を検査する。`select: true` で挿入したブロックを選択する。移動の `toIndex` は移動元を外した後の兄弟要素を基準にする。ロック解除は対象ブロックの `meta.locked` を単独で `false` にする。祖先のロックは先に解除する。
+- 最後の子を移動・削除した親では `children` を省略し、取り込み時の空配列も同じ形にそろえる。保存と再読み込み、取り消しとやり直しで、親子関係、ID、順序と未保存判定を照合する（A27）。
+- 分割できる型はコード・段落・見出し・引用・コールアウトに限る。`component` などに `text` があっても分割せず、識別情報や独自データを複製しない。対応する型でも内容を保てなければ拒否する（A16）。
+- 分割の `position` 全体を省略した場合だけ、末尾に空の後続ブロックを作る。指定時は対象と一致する `blockId`、型に合う `path`（`["code"]` または `["text", 番号, "text"]`）、文字列の範囲内の整数 `offset` をすべて必須とする。一部だけの指定は事前判定と実行の両方で拒否する（A23）。
+- 分割後の ID は既存のものと重ならないよう採番する。子ブロックが失われる分割と結合は `block.split.children`、`block.merge.children` で拒否する。結合は同型でツールが対応し、子がなくメタ情報と必要な書式が一致する場合に限る。コードは対象の末尾に元の本文をそのまま連結し、改行は加えない。
 - 変更前にコマンドと履歴を準備する。一括編集は全体を確定するか、文書・選択・履歴・未保存状態を維持する。同値更新では履歴と変更通知を増やさない。購読者は登録順に各自の複製を受け取る。例外はイベント種別とともに記録し、後続の購読者への通知を続ける。
 
 ### 検証と拡張機能
 
-1. ツールは種別と型名の組で登録する。同じ組は後の登録が優先される。`get("code", "block")` と `get("code", "inline")` は別々に取得できる。種別省略時はブロックを優先する。
+1. ツールは種別と型名の組で登録する。同じ組は後の登録が優先される。`get("code", "block")` と `get("code", "inline")` は別々に取得できる。種別省略時はブロックを優先する。登録時に設定と関数参照を固定し、登録元や取得した一覧の書き換えを反映しない。差し替えには再登録を使う。関数が参照する外部状態の管理はツール側が担う（A19）。
 2. `canDispatch` では登録した処理を実行しない。実行時は各ブロックの検証を一度だけ開始する。`validation.pending` の間は発行を開始せず、古い版の完了通知を破棄する。非同期検証の不合格や例外があっても復旧用の下書きは残す。
-3. `EditorConfig.defaultBlock` は生成時に登録を確認する。独立した貼り付け関数には `handlePaste(event, registry, defaultBlock)` として明示的に渡す。`onPaste` の結果を登録順に検査し、最初に受理されたデータだけを使う。全ツールが辞退した場合は既定の段落、または指定した型を使い、コードには文字列を渡す。処理が例外を返した場合は貼り付けを中止する。
-4. 標準の画像とファイルは相対パス、ルート相対パス、ホストを持つ HTTP・HTTPS を許可する。空値、空白、制御文字、バックスラッシュ、`//` で始まる参照を拒否する。リンクにはフラグメント、`mailto:`、`tel:` も使える。下書きは復旧用に原文を保つ。表示前に `sanitizeDocument` を適用して無効なリンク指定を除去し、無効な画像・ファイル参照は空にする。発行前には検証合格が必要となる。
+3. `EditorConfig.defaultBlock` は生成時に登録を確認する。独立した貼り付け関数には `handlePaste(event, registry, defaultBlock)` として明示的に渡す。`onPaste` の結果を登録順に検査し、最初に受理されたデータだけを使う。テキストを全ツールが辞退した場合は既定の段落、または指定した型を使い、コードには文字列を渡す。処理が例外を返した場合は貼り付けを中止する。
+4. 標準の画像・ファイル・リンクは、参照先の種類を判定する前に空値、空白、制御文字（U+0000〜U+001F、U+007F）、バックスラッシュ、`//` で始まる参照を拒否する。相対パス、ルート相対パス、ホストを持つ HTTP・HTTPS を許可する。リンクに限りフラグメント、`mailto:`、`tel:` も同じ禁止文字の検査を経て許可する。下書きの原文を保ち、表示用の複製には `sanitizeDocument` を適用して無効なリンク指定を除去し、無効な画像・ファイル参照は空にする。不正な原文の発行は拒否する（A17）。
 5. `sanitizer` とツールの `sanitize` は予約済みの設定欄で、独自ルールの実行機能はない。標準の参照先制限は常に有効。独自ブロックは `normalize` と `validate` でその型の入力を処理する。
+6. 標準型のツールを上書きしても、変換後の必須値を標準の規則で再確認する。独自の検証が合格しても、例えば `code` の本文を失う変換は拒否し、初期原稿は復旧用に保持する。標準型と異なる構造には別の型名を使う（A18）。
 
-## Runtime Responsibility Checkpoints
+## 文書を失わないための受け入れ条件
 
-| Module | Checkpoint |
+次の表は実装と回帰試験の判定基準である。復旧用に開けることと、安全に編集や発行ができることは別々に確認する。
+
+| 操作 | 受け入れ条件 |
 | --- | --- |
-| `core.ts` | `HeadlessEditorController`, `dispatch`, `dispatchBatch`, read-only enforcement, save request, save completion, save failure, publish request, publish completion, publish failure, validation summary, readOnly transition, checkpoint labels, and state snapshot access stay in runtime coordination. |
-| `commands.ts` | `applyCommand`, block mutation commands, and non-mutating failure results stay in the command boundary. |
-| `document.ts` | `ToolRegistry`, `BlockRegistry`, document cloning, block lookup, normalization, and paste handling stay in the document boundary. |
-| `selection.ts` | selection validation, normalization, first/last/next/previous position helpers, and selection equality stay in the selection boundary. |
-| `history.ts` | `History`, undo, redo, clear, snapshot cloning, history reset, and history limit enforcement stay in the history boundary. |
-| `validation.ts` | `sanitizeDocument`, `validateDocument`, `validateDocumentAsync`, and block validation stay in the validation boundary. |
-| `events.ts` | `EventBus`, event subscription, event emission, and editorError construction stay in the event boundary. |
-| `types.ts` | `EditorDocument`, `EditorBlock`, `EditorCommand`, `EditorSelection`, `EditorError`, save state snapshot, publish state snapshot, validation summary, checkpoint, completeSave controller contract, failSave controller contract, completePublish controller contract, failPublish controller contract, and public controller types stay in the type boundary. |
+| 入力の読み取り（A12） | `setDocument` は文書構造をたどる前に、入力の形式と入れ子の深さを検査する。取得用関数（getter）は実行せず入力を拒否する。エラーを通知しても編集中の原稿・履歴を保ち、次の正常な操作を受け付ける。 |
+| 取り込み | JSON で往復できる値だけを受理する。配列の欠番と追加キーは独立に調べる。既知ブロックの必須値は補完前に確認し、`code` の空オブジェクトを空の本文として取り込まない。省略値の初期化は新規作成時に限る。 |
+| 数値の比較（A30） | JSON の数値として `-0` と `0` を同値とする。符号だけの違いで変更通知、履歴、未保存の差分を生じさせない。非有限数は拒否する。 |
+| ブロックの日時（A24） | `meta.createdAt` と `meta.updatedAt` は省略するか文字列を渡す。異なる型を黙って変換・削除しない。初期原稿は復旧用に保ち、不正な値を含む文書への差し替えとその発行を拒否する。 |
+| リストの書式 | `createBlock("list")` は空の箇条書きを作る。リストのデータを渡すときは `items` と `style`（`unordered`、`ordered`、`checklist` のいずれか）を必須とする。`style` が欠けた文書への差し替え、ブロックの挿入・更新は単独でも一括でも拒否する。編集中の本文、既存の番号やチェック状態、選択、履歴、保存基準と `dirty` を維持する。 |
+| 原本と拡張データ | 未登録の型には取り込み前後で警告し、元の型とデータを維持する。`unsupported` の `data.originalData` はオブジェクトに限り、配列など保持できない値や、正規化で消える追加属性を含む差し替えは拒否する。独自情報は文書の `meta` または登録済みツールで扱う。 |
+| 未登録の型の復旧 | `unsupported` への変換前から `update-block` による原本データの置換を拒否する。`applyCommand` とコントローラーに同じ条件を適用する。兄弟ブロックの修復と原本の置換を一括で求めた場合は両方を拒否する。兄弟だけを修復した場合は、元の型、入れ子のデータ、ブロック ID と順序が保たれることを確認する。 |
+| 差し替え | `setDocument` は構造と同期・非同期の検証がすべて成功するまで現在の文書・履歴を保持する。失敗、例外、後続の差し替えや編集で古くなった結果は反映しない。受理時には同じ内容でも処理中の旧要求を失効させ、遅れた応答を無視する。文書 ID または正規化後の内容が異なる候補を受理したら、受理した内容を保存基準にして履歴を初期化する。 |
+| 同じ文書の再設定（A21） | 文書 ID と正規化後の内容がともに同じなら、選択、履歴、保存基準と `dirty` を維持し、文書変更を通知しない。例えば編集後の `editor.setDocument(editor.getDocument())` で未保存表示や取り消し履歴を消さない。 |
+| 分割・結合 | 操作前に本文全体、書式、双方の型と構造を検査する。文字列を誤って格納した段落、未知のインライン要素が混在する段落は原文のまま残す。結合元の削除は全内容を保持できると確認した後に限る。対象と結合元を交換した場合、一括操作の途中でも同じ条件を適用する。 |
+| 文字位置 | オフセットは UTF-16 のコード単位で測り、サロゲートペアの間を選択端点や分割位置にしない。`A😀B` では 1 と 3 を許し、2 を拒否する。 |
+| 位置を取得する版（A26） | `applyCommand` は引数の文書、エディターは取り込み後の `getDocument()` を基準にする。同じ書式の `left` と `right` が連結された場合、後者の位置 2 は連結後の位置 6 に当たる。位置を取り直し、同じ文字境界で分割できることを確認する。 |
+| 選択範囲（A25） | `caret` の両端は同一点、`block` の両端は同一ブロックに限る。異なる位置にまたがる文字列や複数のブロックには `range` を使う。文書 ID が変わるときは同じブロック ID が残っていても選択を解除し、解除した場合だけ1回通知する。選択だけの変更は未保存の編集に含めず、両方向の履歴を保つ。履歴の復元時は該当する版の有効な選択を復元する。 |
+| 位置情報（A28） | `sourceRange` は原本への参照で、開始・終了は非負の安全な整数、開始は終了以下とする。本文の更新やブロックの移動では原本上の範囲を維持する。分割・結合後の対応が不明なら範囲を無効にし、取り消しで元に戻す。`validationState` は `valid`、`invalid`、`warning` に限る。 |
+| 復旧 | 文書内の既知の不正やロックで実行できない操作は事前判定でも拒否する。修正対象を識別できるエラーを返し、原本を退避して修正した文書で差し替えられることを確認する。 |
+| 一括編集の入力 | `dispatchBatch` はツールを呼び出す前に操作の配列と各操作の入れ子の値を呼び出し元から分離する。検査、実行、履歴の記録には同じ内容と順序を使う。処理中に呼び出し元が後続の更新を削除に変更しても、その削除を実行せず履歴にも残さない。 |
+| 検証中の変更 | 検証中に同じエディターへ再入する更新は成功扱いにしない。確定直前に文書の版と読み取り専用状態を再照合する。失敗時に履歴を積まず、例外後や制限解除後に操作を再開できることを確認する。 |
+| 検証処理からの再入（A06） | 編集や履歴復元の検証処理から同じエディターへ保存・発行を要求しても、要求を開始せず通知も出さない。同じ検証処理から既存の要求へ返した成功・失敗の応答も無視する。検証が例外で終わっても、要求 ID、処理中の状態、保存基準と `dirty` を保つ。検証処理を抜けた後は、有効な要求や応答を再試行できる。確定後の変更通知からの要求は受け付ける。 |
+| 履歴からの復元と発行 | `undo` と `redo` では復元前の検証結果を引き継がない。復元する版の検証開始から同期・非同期の検証がすべて合格するまで、検証処理内からの `requestPublish()` とコマンド経由の発行を拒否する。拒否時は発行を開始せず `publish:requested` を送らない。復旧用の下書きを保持し、合格した現行版は再度の要求で発行できる。 |
+| 非同期検証の通知（A08） | `validation:changed` の購読者への通知後と、個々のエラーの送信直前に対象の版を再確認する。購読者が別の文書に差し替えた場合、古い版のエラーを新しい文書へ送らない。現行版の通知は登録順に各1回届ける。 |
+| 購読中の変更 | 確定した版ごとに戻り値と通知を固定する。通知が次の編集を起こしても、A の後に B を受理したなら A と B を順に各1回通知する。 |
+| 保存・発行の通知 | `save:requested` と `publish:requested` は通知待ちの列に加える時点で文書、付随情報、要求 ID を含む状態を固定する。`document:changed` の購読中に要求を出し、その戻り値の本文や `state.requestId` を変更しても、各購読者には要求時の本文と ID が同じ組で各1回届き、内部状態も変わらない。 |
+| 公開関数（A22） | `applyCommand` は構造または同期検証が不正なら拒否する。非同期検証と発行可否はコントローラーで管理する。失敗結果や公開された準備処理から入力の未編集部分を書き換えられないようにする。呼び出し側は入力を先に検証し、成功して `changed` が真のときだけ結果を採用する。例えば段落の `text` に文字列を渡すと、正規化で空配列になる場合がある。失敗時の空文書や単独の `normalizeBlock` の戻り値で原稿を上書きしない。 |
+| 貼り付けの検証（A13） | ツールが返す値の構造を検査し、正規化後の値を検証開始前に複製する。非同期検証の待機中や返却後にツールが元の値を書き換えても、合格した内容と返却する内容が一致することを確認する。 |
+| 貼り付け後の挿入（A14） | 正規化済みの値を再び正規化しても結果が同じになることを求める。例えば `TEST!` が `TEST!!` に変わる候補は挿入前に拒否する。受理した本文が挿入・再読み込みを経ても一致することを確認する。 |
+| 貼り付けの既定型（A15） | 全ツールが辞退した場合の退避はテキストに限る。既定型にも正規化、型の検査、文書としての検証を適用する。`divider` など原文を保持できない型では挿入せず失敗を伝える。段落、コード、対応する独自型での原文の保持を確かめる。未対応のファイルは文字列化しない。 |
+| 表示 | `sanitizeDocument` は表示用の複製でのみ処理する。独自データ内の同名キーと標準の書式やリンクを区別する。未知の値をリンクとして解釈せず、標準の参照先制限を維持する。 |
 
-## UI Surface
+## 実装ごとの確認項目（Runtime Responsibility Checkpoints）
 
-WYSIWYG Editor UI covers:
+| モジュール | 確認項目 |
+| --- | --- |
+| `core.ts` | `HeadlessEditorController` の `dispatch`、`dispatchBatch`、読み取り専用への移行（readOnly transition）、検証の集計（validation summary）、履歴の識別名（checkpoint labels）、保存と発行の要求・応答。 |
+| `commands.ts` | `applyCommand` の失敗時に入力が不変であること（non-mutating failure results）。 |
+| `document.ts` | `ToolRegistry` と `BlockRegistry`、文書の複製、ブロック検索、正規化、貼り付け。 |
+| `selection.ts` | 前後・先頭・末尾への移動と選択の同一性（selection equality）。 |
+| `history.ts` | `History` の取り消し、やり直し、上限、消去、履歴の複製（snapshot cloning）。 |
+| `validation.ts` | `validateDocument`、`validateDocumentAsync`、ブロック検証と `sanitizeDocument`。 |
+| `events.ts` | `EventBus` の購読、通知、エラー生成（editorError construction）。 |
+| `types.ts` | `EditorDocument`、`EditorBlock`、`EditorCommand`、`EditorSelection`、`EditorError` と公開型（public controller types）。 |
 
-- editor shell
-- toolbar
-- inline toolbar
-- block selection
-- block insertion
-- transformation
-- drag and reorder affordances
-- mobile toolbar and bottom sheet
-- readonly, disabled, locked, warning, and error states
-- publication and accessibility support surfaces
+## 編集画面と検査範囲
 
-Concrete class coverage is maintained in `Docs/WYSIWYG_Editor_UI_Catalog`.
+[編集画面のカタログ](WYSIWYG_Editor_UI_Catalog) は画面枠、ツールバー、選択、挿入、変換、並べ替え、モバイルシート、警告・エラー、操作制限、発行、アクセシビリティを扱う。[汎用 UI](Generic_Component_Catalog) と [管理 UI](Admin_UI_Catalog) の分担に従い、見本は確認用に使う。
 
-## Boundaries
+検査は必須ファイル、カタログ、モジュール表、公開操作、配布物と状態遷移を対象とする。通常操作の比較では変更前後の文書を順に記録し、履歴に残る編集をすべて取り消す。それ以上の取り消しが拒否されることを確かめてから、全件をやり直す。
 
-- Generic public UI belongs in `Docs/Generic_Component_Catalog`.
-- Admin UI belongs in `Docs/Admin_UI_Catalog`.
-- Editor runtime internals belong in this file and `TypeScript/Editor/`.
-- Samples may demonstrate editor UI, but Samples are not the source of truth.
+### 大きな原稿の編集性能
 
-## Checks
+| ID | 優先度 | 比較対象 | 採用条件 |
+| --- | --- | --- | --- |
+| Q19 | P2 | 変更前後の TypeScript 正本と配布版 `EditorUI/editor.js` | 同じ入力と操作で両方の結果が一致し、[データ保全](#データ保全とデータ整合性) と下記の復元条件をすべて満たすこと。対象処理の時間短縮を両方で繰り返し確認できる場合だけ最適化を採用する。 |
 
-The repository check verifies required files, generated outputs, catalog governance terms, editor runtime exports, structural runtime file/API markers, controller state APIs, module boundaries, the Editor runtime module registry contract, and forbidden dependency patterns.
+[固定版のローカル Docker](Master_Spec#deno-の実行環境) を使い、同じ端末で変更前後を比較し、対象の版、ブロック構成、ツール登録、操作列を記録する。各条件は同じ初期状態から予備実行1回、本計測3回以上とし、処理ごとに各回の時間と中央値をミリ秒で示す。画面描画と外部保存の待ち時間は含めない。
+
+1. 平坦な原稿を 100・1,000・3,000 ブロックで用意し、既定の登録内容での正規化1回、末尾に対する `canDispatch` 100回、末尾の本文を交互に変える更新10回を別々に測る。可否照会で文書や履歴を変えず、各更新で対象外の値、ID、順序、参照関係を保つ。
+2. 最深部が24階層の原稿でも末尾の更新、取り消し、やり直しを試す。親子関係、選択範囲、保存基準と `dirty` が操作に対応することを確認する。
+3. 復旧中は、末尾の修復と取り消しを1組として10組測る。未登録の型と元のデータを維持し、取り消すたびに修復前の内容に戻ることを確かめる。通常の更新とは分けて比較する。
+4. 履歴上限を1件にして複数回更新する。直前の1件だけを取り消せること、2回目の取り消しを拒否しても文書とやり直し履歴を保つこと、やり直しで最後の編集結果に戻ることを確認する。
+
+同じ版で重複する探索を省く場合も、編集、差し替え、履歴の復元後には対象と操作可否を再確認する。検証、履歴の複製、復旧処理を省いた結果は採用しない。時間のばらつきで改善を判定できない場合は現行処理を保つ。単発の測定値を製品の合否の閾値には使わない。
 
 ## 保存・発行の応答と編集履歴
 
-保存と発行の要求は独立して管理する。呼び出し側は要求ごとに `request.state.requestId` を保持し、同じエディターの対応する通知に渡す。
+保存と発行はそれぞれ要求時の文書を対象とし、処理中の要求と応答を独立して管理する。
+
+### 要求の入力（A11）
+
+直接呼び出しの引数と、コマンドの `payload.context` に同じ規則を適用する。`payload` はオブジェクトとし、空の `{}` を許可する。付随情報を省略したときの理由は `manual` とする。指定する場合は JSON で往復できるオブジェクトにし、非有限数を暗黙に null へ変えない。
+
+| 操作 | 必須の `reason` | その他の項目 |
+| --- | --- | --- |
+| 保存 | `manual`、`autosave`、`before-publish` のいずれか | `baseVersion` は省略可。指定時は文字列 |
+| 発行 | `manual`、`after-save` のいずれか | なし |
+
+例えば `payload` が数値の場合や理由が許可されていない場合、`canDispatch` は `false` を返し、実行しても要求を開始しない。直接呼び出しでも不正な付随情報を拒否する。いずれも要求 ID を発行せず、要求通知を送らない。
+
+### 要求と応答の対応
+
+| 状態の複製 | 成功時の処理 | 失敗時の処理 |
+| --- | --- | --- |
+| 保存（save state snapshot） | 保存完了（save completion、completeSave controller contract） | 保存失敗（save failure、failSave controller contract） |
+| 発行（publish state snapshot） | 発行完了（publish completion、completePublish controller contract） | 発行失敗（publish failure、failPublish controller contract） |
+
+呼び出し側は要求が開始されたときに `const requestId = request.state.requestId` を保持し、同じエディターの対応する成功・失敗の通知に渡す。非同期処理では初回から常に ID を渡す。
 
 | 要求 | 成功時 | 失敗時 |
 | --- | --- | --- |
 | `const request = editor.save()` | `editor.completeSave({ requestId })` | `editor.failSave(message, requestId)` |
 | `const request = editor.requestPublish()` | `editor.completePublish({ requestId })` | `editor.failPublish(message, requestId)` |
 
-ここで `const requestId = request.state.requestId` とする。処理中の最新要求と異なる ID、完了済み要求への再通知は無視する。互換性のため単独要求では ID を省略できる。要求の重複や処理中の文書差し替えがあった後は、同じインスタンスの該当処理で以後の要求にも ID が必要になる。遅れて届く通知を区別できるよう非同期処理では常に ID を渡す。保存成功時はその要求で送った内容を基準にする。保存中に加えた変更が残る場合は `dirty` を維持する。
+| 判定 | 受け入れ条件 |
+| --- | --- |
+| ID の省略（A20） | 同じエディターで保存と発行を別々に数える。互換性のため、各処理の初回の単独要求が有効な間だけ応答の ID を省略できる。2回目以降は成功・失敗ともに ID を必須とし、省略した応答を無視する。文書を差し替えてもこの回数を初期化しない。 |
+| 応答の確定（A09） | 取得用関数を含む応答は関数を実行せずに拒否する。反映直前に処理の種類と有効な最新要求の ID を再確認する。ID の不一致、旧要求や失効済み要求への応答、完了後の再通知は無視する。応答の順序が逆転しても後発の要求を終了させない。 |
+| 応答の値（A10） | 応答から取り込むのは照合用の `requestId`（数値）と失敗時の `error`（文字列）に限る。型が不正な応答を成功として扱わない。要求時の状態を渡しても、要求時刻や処理中・未保存の判定は内部の値を使う。未知の項目や外部のオブジェクトへの参照を取り込まない。応答を後で変更しても内部状態は変わらない。 |
 
-選択のみの変更は未保存の編集に含めず、取り消し履歴とやり直し履歴を維持する。挿入時は子孫も含めて ID の重複を検査する。子ブロックが失われる分割と結合は `block.split.children`、`block.merge.children` で拒否する。組み込み側は UI の読み取り専用状態と処理中状態を `aria-readonly` と `aria-busy` に反映する。
+例えば保存 A を ID なしで完了した後に保存 B を開始した場合、A の完了が ID なしで再度届いても B は処理中のままとする。B の ID で成功を確認したら、B で送った文書を保存基準にする。保存中に加えた変更が残っていれば `dirty` を維持する。
+
+発行の `lastCompletedAt` は編集中の版の発行に成功したときだけ設定する。編集後や古い版の完了時には残さない。

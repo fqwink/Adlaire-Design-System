@@ -42,7 +42,7 @@ details.adlaire-faq-item > :not(summary),
 
 .adlaire-pros-cons-list {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
   gap: 16px;
   margin: 0;
   padding: 0;
@@ -77,7 +77,7 @@ details.adlaire-faq-item > :not(summary),
 
 .adlaire-comparison-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
   gap: 16px;
 }
 

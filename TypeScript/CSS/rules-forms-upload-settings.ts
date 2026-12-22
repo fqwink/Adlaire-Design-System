@@ -13,8 +13,21 @@ export const FORMS_UPLOAD_SETTINGS_CSS = `.adlaire-settings-form,
 }
 
 .adlaire-settings-row {
-  grid-template-columns: minmax(160px, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
   align-items: center;
+}
+
+.adlaire-settings-row > * {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.adlaire-settings-row > :first-child {
+  flex: 1 1 10rem;
 }
 
 `;

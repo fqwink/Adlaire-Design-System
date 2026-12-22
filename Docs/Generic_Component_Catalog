@@ -1,39 +1,31 @@
-# Adlaire-Design-System Generic Component Catalog
+# Adlaire-Design-System 汎用部品カタログ
 
-This catalog governs reusable public UI, content UI, form UI, layout UI, utility UI, and Git Provider UI for Adlaire-Design-System.
+当面のリポジトリ名は `Adlaire-Design`。[全体仕様](Master_Spec) に基づき、共通の表示・操作部品を定める。
 
-The current repository name is `Adlaire-Design`. The formal system name is `Adlaire-Design-System`.
+## 管理範囲
 
-`Docs/Master_Spec` is the higher-level source of truth. This catalog is a catalog source within that authority model, not a separate source of truth.
-
-## Scope
-
-| Owns | Does not own |
+| 担当する範囲 | 他の仕様で扱う範囲 |
 | --- | --- |
-| Generic public UI components | Admin-only UI |
-| Content and documentation UI | WYSIWYG Editor UI |
-| Form UI | Official SVG icon files |
-| Layout UI | Brand asset files |
-| Git Provider UI | Editor runtime internals |
+| 汎用の公開画面 | 管理専用の画面 |
+| コンテンツと文書 | WYSIWYG 編集画面 |
+| フォーム | 公式 SVG ファイル |
+| レイアウト | ブランド資産 |
+| Git 連携 | エディター本体 |
 
-## Implementation Targets
+## 配布物の分担
 
-| Target | Role |
+| 配布物 | 役割 |
 | --- | --- |
-| `UI/components.css` | Reusable public components and Admin-shared surfaces. |
-| `UI/components.js` | Component behavior. |
-| `UI/content.css` | Content and documentation UI. |
-| `UI/content.js` | Content behavior. |
-| `UI/forms.css` | Form UI. |
-| `UI/forms.js` | Form behavior. |
-| `UI/grid.css` | Grid and section layout. |
-| `UI/layout.css` | Page, app shell, and split pane layout. |
-| `UI/utilities.css` | Small utilities. |
-| `Tokens/` | Shared values only when they serve multiple components. |
+| `UI/components.css`、`UI/components.js` | 公開画面と管理画面で共用する部品と操作 |
+| `UI/content.css`、`UI/content.js` | コンテンツと文書の表示・操作 |
+| `UI/forms.css`、`UI/forms.js` | 入力とフォームの操作 |
+| `UI/grid.css`、`UI/layout.css` | グリッド、節、ページ、アプリ全体の枠と領域の分割 |
+| `UI/utilities.css` | 小規模な補助クラス |
+| `Tokens/` | 複数の部品で共用する値 |
 
-## Implemented Groups
+## 実装済みの部品群
 
-| Group | Examples | State |
+| 分類 | 部品例（識別用の英語表記） | 状態 |
 | --- | --- | --- |
 | Surface UI | card, panel, well, surface grid, surface item | 実装済み |
 | Action UI | action row, button group, toolbar, CTA | 実装済み |
@@ -149,9 +141,9 @@ The current repository name is `Adlaire-Design`. The formal system name is `Adla
 | Cloud / Infrastructure UI | service card, region, environment, resource grid, topology, runtime, database, storage, queue, worker, domain, certificate, secret, quota, cost | 実装済み |
 | Accessibility UI | skip link, focus ring, landmark label, screen-reader helpers | 実装済み |
 
-## Required Class Families
+## 必須クラス
 
-This catalog expects the following class families to remain implemented:
+次のクラスはカタログと配布 CSS の両方で維持する。
 
 - `.adlaire-card`
 - `.adlaire-panel`
@@ -980,17 +972,9 @@ This catalog expects the following class families to remain implemented:
 
 動的に付く状態クラスは初期 HTML の件数に含めず、操作前後の値、フォーカスと表示を検査する。
 
-## Catalog Governance
+## カタログの管理規則
 
-| Item | Rule |
-| --- | --- |
-| Implementation state | Use `実装済み`, `策定済み`, or `対象外`. |
-| Required class families | Treat listed classes as a check-covered contract between this catalog and generated CSS. |
-| Out of scope | WYSIWYG-only UI, Admin-only classification, official SVG icon files, brand assets. |
-| Synchronization | Update `Docs/Master_Spec`, target generated files, TypeScript source, and checks when needed. |
-| Change unit | Specification, catalog, implementation, and check updates are reviewed together. |
-
-Samples can demonstrate these components, but Samples are not the source of truth.
+状態は `実装済み`、`策定済み`、`対象外` で示す。上記の管理範囲に従い、変更時は `Docs/Master_Spec`、このカタログ、TypeScript 正本、対応する生成 CSS・JavaScript と検査をまとめて確認する。見本は動作と外観を確認するために使う。
 
 ## 入力・一覧の操作
 
@@ -1013,3 +997,135 @@ Samples can demonstrate these components, but Samples are not the source of trut
 モーダルは最後に開いた面を最前面にし、背景操作を制限する。同じ対象を参照する起動元の状態を揃える。内側で処理された Escape は外側へ適用しない。静的な見本には `aria-modal="false"` を指定する。閉じた要素は `hidden` で表示とフォーカスの両方から外す。通知の削除時は、通知内にフォーカスがあった場合だけ近くの操作先へ移す。
 
 タブの初期選択は有効な選択項目、次に先頭の有効項目を優先する。全項目が無効なら移動先を設けない。タブや保存ビューの選択には矢印、Home、End を使う。幅変更ハンドルは左右キーとドラッグに対応し、右から左の配置では方向を反転する。幅を確保できないときは縦に積む。
+
+## 状態変化の受け入れ条件
+
+| 対象 | 照合内容 |
+| --- | --- |
+| 入力と検証 | `input` と `change` のどちらからも最終値を反映し、連続した通知で同じ変更を二重に扱わない。`pattern` などの制約変更後も有効性、説明、概要を更新する。概要には `label[for]` を含む関連ラベルを優先する。 |
+| フォーム | `form` 属性を含めて所有者を特定する。同名ラジオの組全体で選択・変更・エラーを同期する。初期値を省略した範囲入力はブラウザの実効初期値と比較する。 |
+| 初期化 | リセット確定後はフォーム外の関連入力、比較スライダーの位置、日付プリセット、検証概要も初期値に合わせる。リセットが取り消された場合は変更しない。手入力後のプリセットは両端の値から再判定する。 |
+| 操作制限 | コンボボックスが無効または読み取り専用になったら候補を閉じ、無効な候補への参照を取り除く。トークンの操作対象は表示入力とし、隠し項目を先頭に置いても禁止時は削除や通知をしない。 |
+| 表 | 数値は符号、整数部の桁数、各桁と小数部で大小を判定し、桁の大きい整数も区別する。列表示は結合前の論理列に基づき、再表示で見出し、明細、集計の列幅を元に戻す。対応できない表では操作を開始しない。 |
+| モーダル | 表示中に追加された背景要素も操作対象から外す。開いた要素を直接取り外した場合も残る階層を再評価し、背景の元の状態とフォーカスを回復する。 |
+| タブとカルーセル | 非表示のタブを選択せず、選択先、フォーカス、対応パネルを一致させる。スライド内で操作したボタンが非表示になる場合は次の操作先にフォーカスを移す。 |
+
+[全体仕様の受け入れ条件](Master_Spec#ui-の状態変化とデータ保全) に従い、次の操作で上記の規則を検証する。編集画面に固有の B08・B09 は [編集画面のカタログ](WYSIWYG_Editor_UI_Catalog#モード移動とパネルを閉じた後の復帰先) に定める。
+
+### パネル・表・選択項目
+
+| ID | 優先度 | 試験条件 | 合格条件 |
+| --- | --- | --- | --- |
+| B01 | P1 | 開いたモーダルに外部から `hidden` を設定する。元から `inert` の背景要素と、モーダルが入れ子の場合も試す。 | 閉じる処理は1回だけ行い、`is-open` と起動元の展開・押下状態を解除する。残る階層に合わせて背景の操作制限を更新し、最後の面を閉じたら元の `inert` の有無を復元する。最前面を閉じたときは利用可能な起動元に戻す。 |
+| B02 | P2 | 複数のボタンが参照するダイアログを開き、直接削除する。同じ ID の閉じた要素への交換も試す。 | すべての操作元で、設定されている `aria-expanded` と `aria-pressed` がともに false になる。交換後は次の1操作で新しい対象が開く。 |
+| B03 | P1 | 3列の表で本文の先頭2列を `colspan="2"` で結合する。第1列を隠して第3列の数値 2、1 を並べ替え、再表示後も試す。同じ値の行を含む場合と対象外の表でも試す。 | 非表示前の論理列を使い、昇順は 1、2、降順は 2、1 となり、`aria-sort` が行順と一致する。行の ID・件数と同値の相対順を保つ。並べ替え対象外の表では行順も属性も変えない。 |
+| B04 | P2 | 同じ表の同じ列に操作元を2個置き、一方で隠して他方で再表示する。別の表にも同名の列を置く。 | 両方の `aria-checked` とセルの表示が一致し、再表示で結合幅が戻る。別の表の列や操作元は変わらない。 |
+| B05 | P1 | 選択中のタブを祖先で隠した状態で初期化し、祖先を表示して再び隠す。全候補が無効の場合も試す。 | 表示中で有効なタブだけから選び、`aria-selected`、`tabindex="0"`、表示パネルを同じ組にそろえる。候補がなければ選択も移動先も残さない。 |
+| B06 | P1 | 選択タブだけを取り外し、再挿入する。全タブの削除と、複数のタブ列がある場合も試す。 | 対応を失ったパネルを隠し、選択されたタブのパネルだけを表示する。再挿入時は参照先を再確認し、別のタブ列の選択を保つ。 |
+| B07 | P1 | 選択リストの3項目の中央を `display: none` にし、先頭で下矢印を押す。上矢印と Home・End も試す。 | 下矢印で末尾へ移り、上矢印で先頭に戻る。どのキーでも非表示・無効の候補を飛ばし、選択、`tabindex="0"` とフォーカスが一致する。 |
+
+### 文書内の現在位置
+
+| ID | 優先度 | 試験条件 | 合格条件 |
+| --- | --- | --- | --- |
+| B10 | P2 | [見本](../Samples/design/index.html) の初回表示と、`#workspace-command-title`、`#icon-title`、戻る、進む、ハッシュ解除の各操作後に上部ナビと目次を調べる。 | 各ナビ内で現在のハッシュと一致する同一文書のリンク1件だけに `aria-current="location"` を付ける。空または該当なしなら解除する。文書内の位置を示さない独立した選択部品は変えない。 |
+
+### フォームの入力と復元
+
+| ID | 優先度 | 試験条件 | 合格条件 |
+| --- | --- | --- | --- |
+| C01 | P1 | 開始・終了欄に2月1日と15日を設定し、3月のプリセットを選択済みとして初期化する。片方だけ入力済み、両方空欄の場合も試す。 | 入力済みの値と空欄を保ち、両端の値に一致するプリセットだけを選択する。プリセットから両端を書き換えるのは明示操作時に限る。リセット後も復元された値で選択を判定する。 |
+| C02 | P1 | [見本](../Samples/design/index.html) の必須欄 Field を空にし、`input` を6回送ってから修正する。 | 欄名に補助文、文字数、前回のエラーを含めない。繰り返しても同じ文言で、欄と概要に各1件だけ表示する。修正後は両方から消える。 |
+| C03 | P1 | 日付範囲、数値の増減、トークンの追加・削除で、操作元または変更先の一つを無効にする。`disabled`、`aria-disabled="true"`、入力欄の `readonly` を個別に試し、それぞれ制限を解除して再操作する。 | 禁止中は日付の両端、数値、入力中の文字、一覧、件数、選択を保ち、通知は0件。解除後は変更した欄またはトークン操作に成功した入力欄から `input`、`change` の順で各1回通知する。 |
+| C04 | P1 | 見本の数値を6、範囲を10、文字列を x に変更し、`input` のみ、`change` のみ、両方を順に送る場合を個別に試す。 | どの経路でも表示が 6、10%、1/24 となり、数値と範囲の読み上げ値も実値に一致する。同じ変更を再通知しない。 |
+| C05 | P1 | 範囲 0〜100、値 50 の入力で `max` を 30 に変更する。`min`、`step` の変更でもブラウザの補正後の値を確認する。 | 入力操作を待たず、表示、`aria-valuenow`、`aria-valuetext` とメーターを実値に合わせる。上限を 30 にした例では値 30、メーター 100% になる。 |
+| C06 | P1 | 空の必須欄の `form` を A から B に変更し、値を修正する。欄そのものの削除も試す。 | 移動直後の該当エラーは A が0件、B が1件。修正後または削除後は0件となり、以前の欄への参照が残らない。 |
+| C07 | P2 | 初期化後にフォーム外へ空の必須欄を追加し、`form` で関連付ける。取り外して再挿入する。 | 初期配置と同じく `aria-invalid="true"` となり、所有フォームの概要に1件だけ表示する。再挿入で処理や通知を重複させない。 |
+| C08 | P2 | `adlaire-field` を付けた一つの枠に空の必須欄と有効な欄を置き、順序を入れ替える。両方を有効にした場合と検証対象がない場合も試す。 | 対象の一つでも不正なら枠はエラー、対象がありすべて有効なら成功、対象がなければ中立。各欄の `aria-invalid` は個別の結果を示す。 |
+| C09 | P2 | 初期値をメール欄では前後に空白を含むアドレス、数値欄では `bad` とする。編集せず `input` を送る。その後、編集して元に戻す。 | ブラウザが復元する型ごとの実効初期値と比較する。初期補正だけでは変更済みにならず、編集して値が異なる間だけ `data-adlaire-field-dirty` が true になる。通常の文字列では空白・大文字小文字を区別する。 |
+
+#### リセットとトークン操作
+
+C10〜C12 ではリセットを一度取り消してから確定する。取消時は操作直前の入力・一覧・表示を保ち、確定時も別のフォームには影響を与えない。
+
+| ID | 優先度 | 試験条件 | 合格条件 |
+| --- | --- | --- | --- |
+| C10 | P2 | フォーム内の欄と、外部で `form` により関連付けた欄の ABC を x に変えてリセットする。 | どちらも取消時は x と文字数 1、確定時は ABC と文字数 3 になる。 |
+| C11 | P2 | 初期化後に利用側がスイッチのクラスを追加・削除し、スイッチを操作してリセットする。 | 部品が管理する選択、押下、状態クラスだけを初期状態に戻す。利用側が追加したクラスは残し、削除したクラスは復活させない。 |
+| C12 | P1 | フォーム外の関連入力で初期値 new を空の一覧に追加し、リセットする。初期項目が複数ある場合も試す。 | 確定後は入力が new、一覧が空、件数が0になる。初期項目がある場合も識別子、値、順序と件数が初期状態に戻り、重複しない。 |
+| C13 | P2 | 一つのトークン入力部品に A と B の2欄を置き、追加ボタンの `data-adlaire-token-input` に `#tokenB` を指定する。 | 容器と入力先の指定を区別し、B だけを追加して B 欄を空にし、A は保つ。指定が不正、該当なし、複数一致、容器外の場合は値も一覧も変えず通知しない。 |
+
+#### 候補の更新と確定値の取得
+
+| ID | 優先度 | 試験条件 | 合格条件 |
+| --- | --- | --- | --- |
+| C14 | P1 | コンボボックスの `aria-activedescendant` が指す候補を削除し、続いて全候補を削除してから再追加する。 | 参照を有効な候補へ移すか解除する。候補が空なら一覧を閉じ、`aria-expanded` を false にし、参照を解除する。再追加後も存在する有効な候補だけを参照する。 |
+| C15 | P2 | 表示名「東京」、値 45 の候補を確定し、下矢印で再び開く。続いて文字を入力する。 | 再展開時は確定値 45 を表示名の検索語に使わず、選択中の東京が見える。入力を始めたら編集した検索語で候補を絞り込める。 |
+| C16 | P2 | 初期状態が空の一覧に new、two を順に追加し、new を重複入力する。先頭を削除してからフォームをリセットする。 | 利用側が一覧から取得する確定値は順に `["new"]`、`["new","two"]`、`["new","two"]`、`["two"]`、`[]` となる。入力欄の未確定文字を含めない。 |
+
+#### 確定したトークンを送信用データに含める例
+
+入力欄の値は編集中の文字列で、部品は確定した一覧を自動送信しない。次の例は、表示順と DOM 順が一致し、各項目に確定値を持つ `data-adlaire-token-remove` が一つある場合に使う。`tags` はこの一覧専用の名前とし、別用途の欄と共有しない。
+
+```js
+function collectTags(form, list) {
+  const tags = Array.from(
+    list.querySelectorAll("[data-adlaire-token-remove]"),
+    item => item.getAttribute("data-adlaire-token-remove")
+  )
+  const data = new FormData(form)
+  data.delete("tags")
+  for (const tag of tags) data.append("tags", tag)
+  return data
+}
+```
+
+`form` に所有フォーム、`list` に該当する一覧を渡す。`collectTags(form, list).getAll("tags")` で C16 の結果を照合する。変更するのは作成した `FormData` だけで、画面上の入力値や一覧は保つ。
+
+## 表示とアクセシビリティ
+
+[全体仕様の共通条件](Master_Spec#表示とアクセシビリティの受け入れ条件) に従う。見本の初期状態を記録し、操作と復元の前後で同じ対象を照合する。
+
+### 進捗と入力の表示
+
+画面幅 320・321・360・375・480・481・768・769・1024・1440 px で、標準文字とルート文字サイズ 200% を比較する。入力欄は内幅と必要幅（`clientWidth` と `scrollWidth`）を記録し、余白やブラウザの操作ボタンを除いた領域に文字とキャレットが見えることも確かめる。
+
+| ID | 優先度 | 試験条件 | 合格条件 |
+| --- | --- | --- | --- |
+| D01 | P1 | `.adlaire-progress` に直接バーを置く構成と、ラベルとトラックを置く構成を試す。範囲を 0〜100 とし、進捗を 72 → 100 → 32 → 72 と変える。 | 単純なバーは枠内に収まり、ラベル付きでは文字とトラック全体が見える。各段階で塗りの幅がトラックに占める割合（%）と `aria-valuenow` が一致する。100% でもはみ出さない。 |
+| D02 | P1 | `.adlaire-stepper-control` の初期値 3 を手入力と増減ボタンで 1〜9 の範囲で変更する。別の欄は範囲を −99〜99 に設定し、`-12` も試す。 | 幅 320・321 px でも符号、数字、キャレットを確認でき、両ボタンを操作できる。必要に応じて折り返し、値域、刻み、通知順と読み上げ値を保つ。 |
+| D03 | P2 | `.adlaire-input-group` に前置記号 `=` と初期値 `Ready` を置く。幅 1024・1440 px でも拡大し、長い文字列を入力して先頭と末尾へ移動する。 | 初期値は横にスクロールせず記号と同時に全文を読める。長い値は入力欄内で横移動できる。文字を縮小せず、値を切り捨てない。 |
+
+D01 の単純な構成では外枠をトラックとして測る。ラベル付きでは `.adlaire-progress-track` を測り、ラベルや間隔を含めない。D02 の操作制限と通知は [C03・C04](#フォームの入力と復元) に従う。
+
+### フォーカスと操作状態
+
+| ID | 優先度 | 試験条件 | 合格条件 |
+| --- | --- | --- | --- |
+| D05 | P1 | 数値の増減、スイッチ、密度選択、ラジオカード、時間枠を通常色と強制色で確認する。Tab、Shift+Tab と各部品が対応する矢印キーで移動し、選択済みの項目やポインターを重ねた項目でも試す。 | キーボードの移動先に輪郭が見え、選択やホバーだけの項目と区別できる。親の端でも輪郭が切れず、強制色で既存の 2 px の実線が保たれる。 |
+| D06 | P2 | 下表の各操作元と [編集画面の候補と提案](WYSIWYG_Editor_UI_Catalog#候補と提案の選択) で、初期化、キー操作、クリック、再選択、該当する場合はリセットを試す。 | 操作元の名前、役割、状態が表示と一致し、同じ意味を二重に通知しない。関連する出力、件数、フォーカス、操作できる範囲を保ち、別の組に影響しない。 |
+
+同じ選択を表す状態は、操作方法に合うものを一つ使う。開閉や無効など独立した状態は維持する。ボタンは Enter と Space、スイッチとチェックボックスは Space で操作を確認する。ラジオの組や候補一覧では矢印キーで移動し、非表示・無効の項目を飛ばす。
+
+| 操作の種類 | 状態の確認方法 |
+| --- | --- |
+| スイッチ、列表示 | スイッチは `switch`、列の表示切り替えは `checkbox` の役割に `aria-checked` を対応させる。列は [B04](#パネル表選択項目) に従う。実入力が操作元なら、そのチェック状態を使い、装飾は読み上げやフォーカスの対象から外す。 |
+| 密度切り替え | ボタンの `aria-pressed` と選択表示を合わせ、選択中の値を出力する。 |
+| プラン、ラジオカード | 一つの `radiogroup` 内で `radio` の `aria-checked` と選択を合わせる。 |
+| 時間枠、選択カード、サムネイル、障害報告、チェックポイント、環境の候補 | 一覧から選ぶ構成では、名前のある `listbox` 内の `option` に `aria-selected` を使う。単一選択と複数選択を区別し、親の役割とキー操作も確認する。 |
+| 日付、行選択、一括選択 | 独立した切り替えボタンには `aria-pressed`、チェック操作には実入力のチェック状態または `checkbox` と `aria-checked` を使う。行やセルの選択は対応する役割の要素に反映する。選択した行の識別子、件数と一括操作の対象を照合する。 |
+
+### 狭い親の中の配置
+
+| ID | 優先度 | 試験条件 | 合格条件 |
+| --- | --- | --- | --- |
+| D07 | P2 | [全体仕様の画面幅・文字サイズと親幅](Master_Spec#レイアウトと操作) に加え、同じ画面幅と文字サイズで親幅 320・480・488・640・900 px を試す。画面より広い親は独立した領域で測る。下表の15種類と [管理画面の20種類](Admin_UI_Catalog#管理画面の行と操作欄) をクラスごとに確認する。 | 狭くなると内容に合わせて折り返し、広げると元の順序と操作範囲に戻る。列を維持する表などは領域内で末尾まで操作でき、周囲に横スクロールが波及しない。 |
+
+見本に該当する部品は実際の子要素を使う。個別に組み合わせる場合も、入力、ラベル、状態、操作欄など用途に合う要素を入れる。測定した親幅、列ごとの幅、表示範囲とフォーカスの位置を記録する。
+
+| 対象クラス | 確認する配置 |
+| --- | --- |
+| `.adlaire-activity-item`、`.adlaire-audit-item`、`.adlaire-meta-row` | 操作者・内容・時刻、または項目名と値の対応を保つ。 |
+| `.adlaire-settings-row`、`.adlaire-role-matrix-row`、`.adlaire-analytics-metric`、`.adlaire-schema-row`、`.adlaire-score-row` | 項目名と値、権限、操作欄を同じ行のまとまりとして読める。 |
+| `.adlaire-grid-sidebar`、`.adlaire-resource-grid`、`.adlaire-public-layout`、`.adlaire-master-detail-layout`、`.adlaire-app-shell` | 本文と補助領域が並ばないときは縦に積む。どちらの領域にも移動できる。 |
+| `.adlaire-editor-grid`、`.adlaire-workbench-layout` | 左右に補助領域、中央に入力欄を置く。特に親幅 480・488・640 px で中央列の幅と入力可能な領域を確認する。幅が 0 px を超えていても文字や操作部品が隠れれば不合格とする。 |

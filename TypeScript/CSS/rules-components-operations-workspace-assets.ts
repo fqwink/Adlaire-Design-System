@@ -67,7 +67,7 @@ export const COMPONENTS_OPERATIONS_WORKSPACE_ASSETS_CSS =
 .adlaire-preview-compare-after {
   width: var(--adlaire-preview-compare-position, 50%);
   overflow: hidden;
-  background-color: var(--adlaire-semantic-success-color);
+  background-color: var(--adlaire-semantic-success-text);
 }
 
 `;

@@ -9,6 +9,8 @@ export const FORMS_VALIDATION_STEPPER_CSS = `.adlaire-stepper {
   display: inline-flex;
   gap: 8px;
   align-items: center;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   padding: 8px 10px;
   background-color: var(--adlaire-surface-card);
   border: 1px solid var(--adlaire-surface-border);
@@ -24,10 +26,28 @@ export const FORMS_VALIDATION_STEPPER_CSS = `.adlaire-stepper {
 
 .adlaire-stepper-control {
   display: inline-grid;
-  grid-template-columns: auto minmax(64px, 1fr) auto;
+  container: adlaire-stepper / inline-size;
+  width: 100%;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 6px;
   align-items: center;
   max-width: 220px;
+}
+
+.adlaire-stepper-control > .adlaire-input-hint {
+  grid-column: 1 / -1;
+  overflow-wrap: anywhere;
+}
+
+.adlaire-stepper-control input[type="number"] {
+  padding-inline: min(4%, 0.5rem);
+}
+
+/* Keep the DOM order when the value and both buttons no longer fit. */
+@container adlaire-stepper (width < calc(80px + 5rem)) {
+  .adlaire-stepper-control > * {
+    grid-column: 1 / -1;
+  }
 }
 
 .adlaire-stepper-action {
@@ -47,7 +67,11 @@ export const FORMS_VALIDATION_STEPPER_CSS = `.adlaire-stepper {
 .adlaire-stepper-action:hover,
 .adlaire-stepper-action:focus-visible {
   background-color: var(--adlaire-surface-soft);
-  outline: 0;
+}
+
+.adlaire-stepper-action:focus-visible {
+  outline: 2px solid var(--adlaire-semantic-focus-color);
+  outline-offset: 2px;
 }
 
 `;

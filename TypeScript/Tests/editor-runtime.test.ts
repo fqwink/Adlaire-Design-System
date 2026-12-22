@@ -1,12 +1,15 @@
 import {
+  AdlaireEditor,
   applyCommand,
   createBlock,
   createDefaultToolRegistry,
   createEditor,
   deleteBlock,
+  type EditorCommand,
   type EditorDocument,
   handlePaste,
   isSafeHref,
+  prepareCommand,
   sanitizeDocument,
   updateBlock,
   validateDocument,
@@ -250,18 +253,361 @@ function checkLockedHistory(factory: typeof createEditor) {
 Deno.test("read-only locks undo, redo and batch without consuming history", () =>
   checkLockedHistory(createEditor));
 
-Deno.test("distributed editor preserves locked history", async () => {
-  const browser = {} as {
-    AdlaireEditor: { createEditor: typeof createEditor };
-  };
+let distributed: typeof AdlaireEditor | undefined;
+async function distributedEditor() {
+  if (distributed) return distributed;
+  const browser = {} as { AdlaireEditor: typeof AdlaireEditor };
   await withGlobals({ window: browser }, async () => {
     await import("../../EditorUI/editor.js");
-    checkDataSafety(browser.AdlaireEditor.createEditor);
-    await checkRevisions(browser.AdlaireEditor.createEditor);
-    checkLockedHistory(browser.AdlaireEditor.createEditor);
-    checkEditorBoundaries(browser.AdlaireEditor.createEditor);
   });
+  distributed = browser.AdlaireEditor;
+  return distributed;
+}
+
+Deno.test("distributed editor preserves locked history", async () => {
+  const api = await distributedEditor();
+  await checkDrafts(api);
+  checkDataSafety(api.createEditor);
+  await checkRevisions(api.createEditor);
+  checkLockedHistory(api.createEditor);
+  checkEditorBoundaries(api.createEditor);
 });
+
+function editorTest(
+  name: string,
+  run: (api: typeof AdlaireEditor) => void | Promise<void>,
+) {
+  Deno.test("source " + name, () => run(AdlaireEditor));
+  Deno.test("distributed " + name, async () => run(await distributedEditor()));
+}
+
+function manuscript(
+  code: string,
+  ...blocks: EditorDocument["blocks"]
+): EditorDocument {
+  return {
+    id: "A",
+    schemaVersion: "1",
+    blocks: [{ id: "c", type: "code", data: { code } }, ...blocks],
+  };
+}
+
+function editCode(code: string) {
+  return { type: "update-block", payload: { blockId: "c", data: { code } } };
+}
+
+editorTest(
+  "A01 incomplete lists preserve drafts, selection and history",
+  (api) => {
+    const items = [{ content: [], checked: true }];
+    const ordered = api.createBlock(
+      "list",
+      { style: "ordered", items },
+      "list",
+    );
+    const initial = manuscript("start", ordered);
+    const editor = api.createEditor({ document: initial });
+    const anchor = { blockId: "list" };
+    editor.setSelection({ mode: "block", anchor, focus: anchor });
+    const selection = editor.getSelection();
+    editor.dispatch(editCode("draft"));
+    const draft = editor.getDocument();
+    const events: string[] = [];
+    editor.subscribe((event) => {
+      if (event.type !== "error") events.push(event.type);
+    });
+    for (const data of [{ items }, {}, { style: "checklist" }]) {
+      const block = { id: "bad", type: "list", data };
+      const invalid = manuscript("new", block);
+      assert(!api.validateDocument(invalid).valid, "required list fields");
+      editor.setDocument(invalid);
+      assertEquals(editor.getDocument(), draft, "rejected replacement");
+      const parent = {
+        ...api.createBlock("component", {}, "parent"),
+        children: [block],
+      };
+      for (
+        const command of [
+          { type: "insert-block", payload: { block } },
+          { type: "insert-block", payload: { block: parent } },
+          { type: "update-block", payload: { blockId: "list", data } },
+        ]
+      ) {
+        assert(!editor.canDispatch(command), "invalid list preflight");
+        assert(!editor.dispatch(command).changed, "incomplete list refused");
+        assert(
+          !editor.dispatchBatch([editCode("other"), command]).changed,
+          "batch refused",
+        );
+      }
+    }
+    assertEquals(events, [], "no change events");
+    assertEquals(
+      editor.getDocument(),
+      manuscript("draft", ordered),
+      "list preserved",
+    );
+    assertEquals(editor.getSelection(), selection, "selection preserved");
+    assert(editor.getSaveState().dirty, "draft is unsaved");
+    assertEquals(editor.undo().document, initial, "original undo");
+    assert(!editor.getSaveState().dirty, "saved baseline preserved");
+    assertEquals(editor.redo().document, draft, "original redo");
+    const fresh = api.createBlock("list");
+    assertEquals(
+      fresh.data,
+      { style: "unordered", items: [] },
+      "new list defaults",
+    );
+    assert(
+      editor.dispatch({ type: "insert-block", payload: { block: fresh } })
+        .changed,
+      "valid list",
+    );
+  },
+);
+
+editorTest(
+  "A02 unregistered blocks keep their original data during recovery",
+  (api) => {
+    const vendor = api.createBlock("vendor", {
+      original: "KEEP",
+      nested: [{ id: 3 }],
+      text: [{ type: "text", text: "opaque" }],
+    }, "u");
+    const overwrite = {
+      type: "update-block",
+      payload: { blockId: "u", data: {} },
+    };
+    const broken = manuscript("start", vendor);
+    broken.blocks[0].data = {};
+    const before = structuredClone(broken);
+    const editor = api.createEditor({ document: broken });
+    const repair = editCode("fixed");
+    assert(
+      !editor.dispatchBatch([repair, overwrite]).changed,
+      "atomic recovery",
+    );
+    assertEquals(editor.getDocument(), before, "both originals remain");
+    assert(
+      !editor.getSaveState().dirty && !editor.undo().changed,
+      "no history",
+    );
+    assert(
+      !editor.requestPublish().state.publishing,
+      "broken draft not published",
+    );
+    const fixed = manuscript("fixed", vendor);
+    const direct = api.applyCommand(fixed, overwrite);
+    assert(!direct.changed, "raw unknown type locked");
+    assertEquals(direct.document, fixed, "standalone original preserved");
+    const split = {
+      type: "split-block",
+      payload: {
+        blockId: "u",
+        position: { blockId: "u", path: ["text", 0, "text"], offset: 1 },
+      },
+    };
+    assert(
+      !api.applyCommand(fixed, split).changed,
+      "opaque text cannot be split",
+    );
+    const registry = api.createDefaultBlockRegistry([{
+      kind: "block",
+      type: "vendor",
+    }]);
+    assert(
+      api.applyCommand(fixed, overwrite, registry).changed,
+      "registered tool can edit",
+    );
+    assert(editor.dispatch(repair).changed, "sibling repaired");
+    assert(
+      !editor.canDispatch(overwrite) && !editor.dispatch(overwrite).changed,
+      "controller guard",
+    );
+    assertEquals(editor.save().document, fixed, "raw data and order retained");
+    assertEquals(editor.undo().document, before, "recover previous draft");
+    assertEquals(editor.redo().document, fixed, "reapply repair");
+    editor.setDocument(fixed);
+    assertEquals(editor.getDocument().blocks[1].data, {
+      originalType: "vendor",
+      originalData: before.blocks[1].data,
+    }, "normalized original");
+    assert(!editor.dispatch(overwrite).changed, "normalized data locked");
+    assertEquals(broken, before, "caller input intact");
+  },
+);
+
+editorTest(
+  "A03 history cannot publish while validating a restored revision",
+  async (api) => {
+    const publish = { type: "request-publish", payload: {} };
+    for (const direction of ["undo", "redo"] as const) {
+      const extra = api.createBlock("guard", {}, "guard");
+      let validate: () => boolean | Promise<boolean> = () => true;
+      const editor = api.createEditor({
+        document: manuscript("past", extra),
+        tools: [{ kind: "block", type: "guard", validate: () => validate() }],
+      });
+      editor.dispatch(editCode("next"));
+      if (direction === "redo") editor.undo();
+      const requests: unknown[] = [];
+      editor.subscribe((event) => {
+        if (event.type === "publish:requested") {
+          requests.push(event.request.document);
+        }
+      });
+      const current = editor.getDocument();
+      const state = editor.getSaveState();
+      validate = () => {
+        editor.setReadOnly(true);
+        return true;
+      };
+      assert(
+        !editor[direction]().changed,
+        "permission lost before history commit",
+      );
+      assertEquals(editor.getDocument(), current, "no unverified replacement");
+      assertEquals(editor.getSaveState(), state, "save baseline retained");
+      editor.setReadOnly(false);
+      const attempts: boolean[] = [];
+      validate = () => {
+        attempts.push(
+          editor.requestPublish().state.publishing,
+          !!editor.dispatch(publish).request,
+        );
+        return false;
+      };
+      const restored = editor[direction]();
+      assert(restored.changed, "history available after unlocking");
+      assertEquals(
+        attempts,
+        [false, false],
+        "both entry points blocked during validation",
+      );
+      assertEquals(requests, [], "no request for failed history");
+      assert(
+        !editor.getPublishState().publishing && !editor.canDispatch(publish),
+        "failed validation",
+      );
+      assertEquals(
+        restored.document,
+        manuscript(direction === "undo" ? "past" : "next", extra),
+        "draft retained",
+      );
+
+      const pending = Promise.withResolvers<boolean>();
+      validate = () => pending.promise;
+      const valid = editor[direction === "undo" ? "redo" : "undo"]();
+      assert(
+        !editor.requestPublish().state.publishing &&
+          !editor.dispatch(publish).request,
+        "async pending",
+      );
+      assertEquals(requests, [], "still no request");
+      const checked = Promise.withResolvers<void>();
+      const stop = editor.subscribe((event) => {
+        if (
+          event.type === "validation:changed" && event.validation.valid
+        ) checked.resolve();
+      });
+      pending.resolve(true);
+      await checked.promise;
+      stop();
+      assert(editor.dispatch(publish).request, "publish after validation");
+      assertEquals(
+        requests,
+        [valid.document],
+        "only verified revision published",
+      );
+    }
+  },
+);
+
+editorTest(
+  "A04 queued requests preserve their own document, context and ID",
+  (api) => {
+    for (const type of ["save:requested", "publish:requested"] as const) {
+      const editor = api.createEditor({ document: manuscript("start") });
+      const seen: unknown[] = [];
+      editor.subscribe((event) => {
+        if (event.type !== "document:changed") return;
+        const request = type === "save:requested"
+          ? editor.save()
+          : editor.requestPublish();
+        request.document.blocks[0].data.code = "post-edit";
+        request.state.requestId = 800;
+        if ("validation" in request) request.context.reason = "after-save";
+        else request.context.reason = "autosave";
+      });
+      for (const subscriber of [1, 2]) {
+        editor.subscribe((event) => {
+          if (event.type !== type) return;
+          const { document, state, context } = event.request;
+          seen.push([
+            subscriber,
+            document.blocks[0].data.code,
+            state.requestId,
+            context.reason,
+          ]);
+          document.blocks[0].data.code = "listener";
+          state.requestId = 900;
+        });
+      }
+      editor.dispatch(editCode("real"));
+      assertEquals(
+        seen,
+        [[1, "real", 1, "manual"], [2, "real", 1, "manual"]],
+        type,
+      );
+      assertEquals(
+        editor.getDocument(),
+        manuscript("real"),
+        "internal document",
+      );
+      const state = type === "save:requested"
+        ? editor.getSaveState()
+        : editor.getPublishState();
+      assertEquals(state.requestId, 1, "internal request");
+    }
+  },
+);
+
+editorTest(
+  "A05 a tool cannot rewrite later commands or their nested values",
+  (api) => {
+    const block = api.createBlock("custom", {}, "t");
+    const edit = editCode("keep");
+    const batch: EditorCommand[] = [
+      { type: "insert-block", payload: { block } },
+      edit,
+      { type: "set-document-meta", payload: { meta: { order: [1, 2] } } },
+    ];
+    const original = manuscript("start");
+    const editor = api.createEditor({
+      document: original,
+      tools: [{
+        type: "custom",
+        kind: "block",
+        normalize(data) {
+          batch[1] = { type: "delete-block", payload: { blockId: "c" } };
+          edit.payload.data.code = "mutated";
+          batch.pop();
+          return data;
+        },
+      }],
+    });
+    const result = editor.dispatchBatch(batch);
+    const expected = { ...manuscript("keep", block), meta: { order: [1, 2] } };
+    assertEquals(
+      result.document,
+      expected,
+      "original commands executed in order",
+    );
+    assertEquals(editor.undo().document, original, "one undo");
+    assert(!editor.undo().changed, "only one history entry");
+    assertEquals(editor.redo().document, expected, "redo retained batch");
+  },
+);
 
 function checkEditorBoundaries(factory: typeof createEditor) {
   const e = factory();
@@ -911,6 +1257,1442 @@ Deno.test("standalone editor commands respect locks and isolate returned documen
   document.meta = { circular: document };
   assert(
     !deleteBlock(document, { blockId: "a" }).changed,
-    "invalid documents must fail without cloning or modifying them",
+    "invalid commands must leave the input document unchanged",
   );
 });
+
+Deno.test("editor protects drafts, operation order and request identity", () =>
+  checkDrafts(AdlaireEditor));
+
+async function checkDrafts(api: typeof AdlaireEditor) {
+  const doc = (...blocks: EditorDocument["blocks"]): EditorDocument => ({
+    id: "draft",
+    schemaVersion: "1",
+    blocks,
+  });
+  const code = (value: string) => api.createBlock("code", { code: value }, "a");
+  const edit = (value: string) => ({
+    type: "update-block",
+    payload: { blockId: "a", data: { code: value } },
+  });
+  const merge = {
+    type: "merge-block",
+    payload: { targetBlockId: "a", sourceBlockId: "b" },
+  };
+  const split = { type: "split-block", payload: { blockId: "a" } };
+  const marked = { type: "text", text: "A😀B", marks: [{ type: "bold" }] };
+  const paragraph = (text: unknown, id = "a") =>
+    api.createBlock("paragraph", { text }, id);
+  for (
+    const bad of ["原稿本文", [marked, { type: "legacy", text: "OLD DATA" }]]
+  ) {
+    for (
+      const blocks of [[paragraph(bad), paragraph([marked], "b")], [
+        paragraph([marked]),
+        paragraph(bad, "b"),
+      ]]
+    ) {
+      const original = doc(...blocks);
+      const editor = api.createEditor({ document: original });
+      const point = { blockId: "a" };
+      editor.setSelection({ mode: "block", anchor: point, focus: point });
+      const selection = editor.getSelection();
+      for (const command of [merge, split]) {
+        assert(
+          !editor.canDispatch(command) && !editor.dispatch(command).changed,
+          "damaged source",
+        );
+        assert(
+          !editor.dispatchBatch([{
+            type: "set-document-meta",
+            payload: { meta: { v: 1 } },
+          }, command]).changed,
+          "atomic failure",
+        );
+      }
+      assertEquals(editor.getDocument(), original, "source intact");
+      assertEquals(editor.getSelection(), selection, "selection intact");
+      assert(
+        !editor.undo().changed && !editor.getSaveState().dirty,
+        "history intact",
+      );
+    }
+  }
+  const source = doc({
+    ...paragraph([marked]),
+    meta: { sourceRange: { start: 10, end: 14 } },
+  });
+  const e = api.createEditor({ document: source });
+  for (const offset of [2, 1, 3]) {
+    const point = { blockId: "a", path: ["text", 0, "text"], offset };
+    const command = {
+      type: "split-block",
+      payload: { ...split.payload, position: point },
+    };
+    assertEquals(
+      e.canDispatch({
+        type: "set-selection",
+        payload: { selection: { mode: "caret", anchor: point, focus: point } },
+      }),
+      offset !== 2,
+      "surrogate selection",
+    );
+    const result = e.dispatch(command);
+    assertEquals(result.changed, offset !== 2, "surrogate split");
+    if (offset === 2) continue;
+    assert(
+      result.document.blocks.every((block) => !block.meta?.sourceRange),
+      "split ranges",
+    );
+    assert(
+      e.dispatch({
+        type: merge.type,
+        payload: { ...merge.payload, sourceBlockId: "a-split" },
+      }).changed,
+      "merge",
+    );
+    assertEquals(
+      e.getDocument().blocks[0].data.text,
+      [marked],
+      "marks and text",
+    );
+    e.undo();
+    assertEquals(e.undo().document, source, "restore range");
+  }
+  for (
+    const meta of [
+      { sourceRange: { start: -1, end: 0 } },
+      { sourceRange: { start: 2, end: 1 } },
+      { sourceRange: { start: 1.5, end: 2 } },
+      { validationState: "typo" },
+    ]
+  ) {
+    const command = { type: "update-block", payload: { blockId: "a", meta } };
+    assert(
+      !e.canDispatch(command) && !e.dispatch(command).changed,
+      "invalid metadata",
+    );
+  }
+  const damaged = api.createEditor({
+    document: doc(code("original"), paragraph("unreadable", "b")),
+  });
+  assert(
+    !damaged.canDispatch(edit("change")) &&
+      !damaged.dispatch(edit("change")).changed,
+    "invalid sibling",
+  );
+  const locked = api.createEditor({
+    document: doc({ ...code(""), data: { code: 4 }, meta: { locked: true } }),
+  });
+  const unlock = {
+    type: "update-block",
+    payload: { blockId: "a", meta: { locked: false } },
+  };
+  assert(
+    !locked.canDispatch(unlock) && !locked.dispatch(unlock).changed,
+    "invalid locked data",
+  );
+  locked.setDocument(doc(code("restored")));
+  assert(
+    locked.canDispatch(edit("working")) &&
+      locked.dispatch(edit("working")).changed,
+    "recovered draft",
+  );
+  const draft = api.createEditor({ document: doc(code("old")) });
+  draft.dispatch(edit("unsaved"));
+  const sparse = Object.assign([1, 2], { extra: "hidden" });
+  delete sparse[0];
+  for (
+    const replacement of [
+      doc({ ...code(""), data: {} }),
+      doc({ ...code(""), data: { code: "", annotation: 42 } }),
+      doc(
+        api.createBlock("unsupported", {
+          originalType: "legacy",
+          originalData: [1],
+        }, "a"),
+      ),
+      { ...doc(code("new")), meta: { sparse } },
+    ]
+  ) {
+    assert(!api.validateDocument(replacement).valid, "invalid import");
+    draft.setDocument(replacement);
+    assertEquals(draft.getDocument(), doc(code("unsaved")), "draft retained");
+  }
+  assert(
+    draft.getSaveState().dirty && draft.undo().changed,
+    "import retains undo",
+  );
+  const raw = {
+    marks: [{ type: "link", href: "javascript:opaque" }],
+    nested: [{ value: 4 }],
+  };
+  const unknown = doc(api.createBlock("legacy", raw, "a"));
+  draft.setDocument(unknown);
+  const stored = draft.save().document;
+  assertEquals(
+    api.validateDocument(unknown).warnings,
+    api.validateDocument(stored).warnings,
+    "warning stability",
+  );
+  assertEquals(
+    api.sanitizeDocument(stored).blocks[0].data.originalData,
+    raw,
+    "opaque data",
+  );
+  draft.setDocument(stored);
+  assertEquals(draft.getDocument(), stored, "unknown round trip");
+  let action = () => {};
+  const tools = [{
+    type: "guard",
+    kind: "block" as const,
+    validate: () => {
+      action();
+      return true;
+    },
+  }];
+  const guarded = api.createEditor({
+    tools,
+    document: doc(code("base"), api.createBlock("guard", {}, "b")),
+  });
+  let nested = true;
+  action = () => {
+    action = () => {};
+    nested = guarded.dispatch(edit("inner")).changed;
+  };
+  assert(
+    guarded.dispatch(edit("outer")).changed && !nested,
+    "validator reentry",
+  );
+  action = () => guarded.setReadOnly(true);
+  assert(!guarded.dispatch(edit("blocked")).changed, "read-only at commit");
+  guarded.setReadOnly(false);
+  action = () => {
+    throw Error("validation");
+  };
+  assert(!guarded.dispatch(edit("exception")).changed, "exception");
+  action = () => {};
+  assertEquals(
+    guarded.undo().document.blocks[0],
+    code("base"),
+    "only accepted history",
+  );
+  const changes: unknown[] = [];
+  let first = true;
+  guarded.subscribe((event) => {
+    if (event.type === "validation:changed" && first) {
+      first = false;
+      guarded.dispatch(edit("B"));
+    }
+    if (event.type === "document:changed") {
+      changes.push(event.document.blocks[0].data.code);
+    }
+  });
+  assertEquals(
+    guarded.dispatch(edit("A")).document.blocks[0],
+    code("A"),
+    "return value",
+  );
+  assertEquals(changes, ["A", "B"], "ordered delivery");
+  assertEquals(guarded.undo().document.blocks[0], code("A"), "nested history");
+
+  const pending: Array<(value: boolean) => void> = [];
+  const delayed = api.createEditor({
+    document: doc(code("base")),
+    tools: [{
+      kind: "block",
+      type: "later",
+      validate: () => new Promise<boolean>((resolve) => pending.push(resolve)),
+    }],
+  });
+  const replace = (id: string) =>
+    delayed.setDocument(doc(api.createBlock("later", {}, id)));
+  async function settle(index: number, ok: boolean) {
+    pending[index](ok);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+  delayed.dispatch(edit("draft"));
+  replace("bad");
+  assertEquals(
+    delayed.getDocument(),
+    doc(code("draft")),
+    "pending retains data",
+  );
+  await settle(0, false);
+  assert(
+    delayed.getSaveState().dirty && delayed.undo().changed,
+    "rejected candidate retains history",
+  );
+  replace("outdated");
+  delayed.dispatch(edit("live"));
+  await settle(1, true);
+  assertEquals(delayed.getDocument(), doc(code("live")), "edit wins");
+  replace("old");
+  replace("new");
+  await settle(3, true);
+  await settle(2, true);
+  assertEquals(
+    delayed.getDocument().blocks[0].id,
+    "new",
+    "latest replacement wins",
+  );
+  assert(!delayed.undo().changed, "accepted replacement clears history");
+
+  const request = e.save();
+  e.completeSave(request.state);
+  const next = e.save();
+  assert(e.completeSave().saving, "ID required after identified response");
+  assert(!e.completeSave(next.state).saving, "current ID");
+  const publish = e.requestPublish();
+  e.dispatch(split);
+  assert(!e.completePublish(publish.state).lastCompletedAt, "older revision");
+  for (const kind of ["save", "requestPublish"] as const) {
+    let rejected = false;
+    try {
+      e[kind]({ reason: "manual", extra: NaN } as { reason: "manual" });
+    } catch (error) {
+      rejected = error instanceof TypeError;
+    }
+    assert(rejected, "non-JSON context");
+  }
+  let rejected = false;
+  try {
+    await api.handlePaste(
+      { type: "file", data: { name: "image" } },
+      api.createDefaultBlockRegistry(),
+    );
+  } catch (error) {
+    rejected = error instanceof TypeError;
+  }
+  assert(rejected, "unsupported file");
+  const normalized = await api.handlePaste(
+    { type: "text", data: "raw" },
+    api.createDefaultBlockRegistry([{
+      type: "custom",
+      kind: "block",
+      onPaste: () => ({ raw: true }),
+      normalize: () => ({ ok: true }),
+      validate: (data) => (data as { ok: boolean }).ok,
+    }]),
+  );
+  assertEquals(normalized[0].data, { ok: true }, "validate normalized paste");
+  const registry = api.createDefaultBlockRegistry([{
+    type: "custom",
+    kind: "block",
+    validate: () => false,
+  }]);
+  const invalid = api.applyCommand(
+    doc(code("draft"), api.createBlock("custom", {}, "b")),
+    edit("rejected"),
+    registry,
+  );
+  assert(
+    !invalid.changed && invalid.errors.length === 1,
+    "synchronous validation",
+  );
+}
+
+Deno.test("public preparation and invalid results never alias input", () => {
+  const input: EditorDocument = {
+    id: "d",
+    schemaVersion: "1",
+    blocks: [createBlock("code", { code: "source" }, "a")],
+  };
+  const command = { type: "set-document-meta", payload: { meta: { key: 1 } } };
+  const output = prepareCommand(input, command);
+  output.document.blocks[0].data.code = "changed";
+  assertEquals(input.blocks[0].data.code, "source", "public ownership");
+  input.meta = { value: NaN, cycle: input };
+  const result = applyCommand(input, command);
+  assert(
+    !result.changed && result.document.meta?.cycle === result.document &&
+      Number.isNaN(result.document.meta.value),
+    "detached invalid data",
+  );
+  result.document.blocks.length = 0;
+  assertEquals(input.blocks.length, 1, "failure ownership");
+});
+
+editorTest(
+  "A06 validation cannot start or finish requests on a failed edit",
+  (api) => {
+    const guard = api.createBlock("guard", {}, "guard");
+    let action = () => {};
+    const editor = api.createEditor({
+      document: manuscript("start", guard),
+      tools: [{
+        kind: "block",
+        type: "guard",
+        validate: () => {
+          action();
+          return true;
+        },
+      }],
+    });
+    editor.dispatch(editCode("draft"));
+    const requests: string[] = [];
+    editor.subscribe((event) => {
+      if (event.type.endsWith(":requested")) requests.push(event.type);
+    });
+    const attempts: unknown[] = [];
+    action = () => {
+      attempts.push(
+        editor.save().state.saving,
+        editor.requestPublish().state.publishing,
+        !!editor.dispatch({ type: "save", payload: {} }).request,
+      );
+      throw Error("failed validation");
+    };
+    assert(!editor.dispatch(editCode("invalid")).changed, "failed edit");
+    assertEquals(attempts, [false, false, false], "no synchronous request");
+    assertEquals(requests, [], "no external request");
+    const save = editor.save(), publish = editor.requestPublish();
+    assertEquals(
+      [save.state.requestId, publish.state.requestId],
+      [1, 2],
+      "no consumed ID",
+    );
+    const before = [editor.getSaveState(), editor.getPublishState()];
+    action = () => {
+      editor.completeSave(save.state);
+      editor.failSave("failed", save.state.requestId);
+      editor.completePublish(publish.state);
+      editor.failPublish("failed", publish.state.requestId);
+      throw Error("reject");
+    };
+    assert(!editor.dispatch(editCode("invalid")).changed, "failed again");
+    assertEquals(
+      [editor.getSaveState(), editor.getPublishState()],
+      before,
+      "original requests remain active",
+    );
+    assertEquals(editor.getDocument(), manuscript("draft", guard), "draft");
+    action = () => {};
+    assert(!editor.completeSave(save.state).dirty, "valid retry");
+    assert(
+      !editor.completePublish(publish.state).publishing,
+      "valid publish retry",
+    );
+    assert(
+      editor.undo().changed && editor.getSaveState().dirty,
+      "only committed history",
+    );
+    assert(
+      editor.redo().changed && !editor.getSaveState().dirty,
+      "saved baseline",
+    );
+  },
+);
+
+editorTest(
+  "A07 restored selection and requests survive a read-only transition",
+  (api) => {
+    for (const direction of ["undo", "redo"] as const) {
+      let lock = () => {};
+      const editor = api.createEditor({
+        document: manuscript("a", api.createBlock("guard", {}, "g")),
+        tools: [{
+          type: "guard",
+          kind: "block",
+          validate: () => {
+            lock();
+            return true;
+          },
+        }],
+      });
+      const pos = { blockId: "c" };
+      editor.setSelection({ mode: "block", anchor: pos, focus: pos });
+      editor.dispatchBatch([editCode("b"), {
+        type: "set-selection",
+        payload: { selection: null },
+      }]);
+      if (direction === "redo") editor.undo();
+      const state = () => [
+        editor.getDocument(),
+        editor.getSelection(),
+        editor.getSaveState(),
+      ];
+      const before = state();
+      lock = () => editor.setReadOnly(true);
+      assert(!editor[direction]().changed, "rejected");
+      assertEquals(state(), before, "unchanged direction " + direction);
+      lock = () => {};
+      editor.setReadOnly(false);
+      assert(editor[direction]().changed, "retry");
+      assertEquals(
+        editor.getSelection()?.anchor.blockId,
+        direction === "undo" ? "c" : undefined,
+        "restored endpoint",
+      );
+      assert(!editor[direction]().changed, "one step consumed");
+    }
+  },
+);
+
+editorTest(
+  "A08 each asynchronous error belongs to the current revision",
+  async (api) => {
+    for (const replaceOn of ["validation:changed", "error"]) {
+      let fail = false;
+      const editor = api.createEditor({
+        document: manuscript(
+          "a",
+          api.createBlock("guard", {}, "g"),
+          api.createBlock("guard", {}, "h"),
+        ),
+        tools: [{
+          kind: "block",
+          type: "guard",
+          validate: () => fail ? Promise.resolve(false) : true,
+        }],
+      });
+      const errors: string[] = [];
+      editor.subscribe((event) => {
+        if (event.type === "error") {
+          errors.push(editor.getDocument().id + "-" + event.error.blockId);
+        }
+        if (
+          event.type === replaceOn && ((event.type === "error") ||
+            (event.type === "validation:changed" &&
+              event.validation.errors.some((x) =>
+                x.code === "block.data.invalid"
+              )))
+        ) {
+          editor.setDocument({ ...manuscript("ok"), id: "B" });
+        }
+      });
+      fail = true;
+      editor.dispatch(editCode("b"));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      assertEquals(
+        editor.getDocument().id,
+        "B",
+        "subscriber replaced document",
+      );
+      assertEquals(
+        errors,
+        replaceOn === "error" ? ["A-g"] : [],
+        "no stale errors",
+      );
+      assert(editor.getValidationSummary().valid, "replacement valid");
+    }
+  },
+);
+
+editorTest(
+  "A09 response accessors cannot start a request or roll back an ID",
+  (api) => {
+    const e = api.createEditor();
+    const s = e.save(), p = e.requestPublish();
+    let hits = 0;
+    for (const name of ["requestId", "error", "lastRequestedAt", "extra"]) {
+      const response = (id?: number) =>
+        Object.defineProperty({ requestId: id }, name, {
+          get() {
+            hits++;
+            e.save();
+            e.requestPublish();
+            return id;
+          },
+        });
+      e.completeSave(response(s.state.requestId));
+      e.completePublish(response(p.state.requestId));
+    }
+    assertEquals(hits, 0, "no accessor called");
+    assertEquals(
+      [e.getSaveState(), e.getPublishState()],
+      [s.state, p.state],
+      "neither request lost",
+    );
+    assert(
+      !e.completeSave(s.state).saving && !e.completePublish(p.state).publishing,
+      "genuine responses",
+    );
+  },
+);
+
+editorTest(
+  "A10 completion accepts only request identity and a string error",
+  (api) => {
+    const e = api.createEditor({ document: manuscript("start") });
+    const s = e.save(), p = e.requestPublish();
+    const shared = { nested: [1] };
+    for (const bad of [{ error: shared }, { requestId: "2" }, { error: 0 }]) {
+      e.completeSave({ ...s.state, ...bad } as unknown as typeof s.state);
+      e.completePublish({ ...p.state, ...bad } as unknown as typeof p.state);
+    }
+    assert(
+      e.getSaveState().saving && e.getPublishState().publishing,
+      "invalid responses ignored",
+    );
+    e.dispatch(editCode("after"));
+    const overrides = {
+      extra: shared,
+      lastRequestedAt: shared,
+      dirty: false,
+      lastCompletedAt: "wrong",
+    };
+    e.completeSave(
+      Object.assign(
+        { requestId: s.state.requestId },
+        overrides,
+      ) as unknown as typeof s.state,
+    );
+    e.completePublish(
+      Object.assign(
+        { requestId: p.state.requestId },
+        overrides,
+      ) as unknown as typeof p.state,
+    );
+    shared.nested.push(2);
+    assertEquals(
+      e.getSaveState(),
+      { ...s.state, saving: false, dirty: true },
+      "request and baseline owned",
+    );
+    assertEquals(
+      e.getPublishState(),
+      { ...p.state, publishing: false },
+      "no stale completion time or alias",
+    );
+  },
+);
+
+editorTest(
+  "A11 request context validation agrees across entry points",
+  (api) => {
+    const e = api.createEditor();
+    const events: string[] = [];
+    e.subscribe((event) => {
+      if (event.type.endsWith(":requested")) events.push(event.type);
+    });
+    for (const type of ["save", "request-publish"] as const) {
+      const run = type === "save" ? e.save.bind(e) : e.requestPublish.bind(e);
+      const invalid = [null, 42, [], {}, { reason: "unknown" }, {
+        reason: "manual",
+        baseVersion: 7,
+      }, { reason: type === "save" ? "after-save" : "autosave" }];
+      for (const context of invalid) {
+        let rejected = false;
+        try {
+          run(context as { reason: "manual" });
+        } catch (error) {
+          rejected = error instanceof TypeError;
+        }
+        assert(rejected, "direct call rejected");
+      }
+      for (
+        const payload of [
+          null,
+          123,
+          [],
+          ...invalid.map((context) => ({ context })),
+        ]
+      ) {
+        const command = { type, payload };
+        assert(
+          !e.canDispatch(command) && !e.dispatch(command).request,
+          "invalid command",
+        );
+      }
+    }
+    assertEquals(events, [], "no invalid request");
+    for (
+      const [type, context] of [
+        ["save", { reason: "autosave", baseVersion: "v1" }],
+        ["save", { reason: "before-publish" }],
+        ["request-publish", { reason: "after-save" }],
+      ] as const
+    ) {
+      const command = { type, payload: { context } };
+      assert(e.canDispatch(command), "valid context");
+      assertEquals(
+        e.dispatch(command).request?.context,
+        context,
+        "exact request",
+      );
+    }
+    assertEquals(e.dispatch({ type: "save", payload: {} }).request?.context, {
+      reason: "manual",
+    }, "default");
+  },
+);
+
+editorTest(
+  "A12 reject getters and excessive depth before inspecting the document",
+  (api) => {
+    const e = api.createEditor({ document: manuscript("original") });
+    e.dispatch(editCode("draft"));
+    let reads = 0;
+    const input = manuscript("bad");
+    Object.defineProperty(input.blocks[0], "data", {
+      enumerable: true,
+      get() {
+        reads++;
+        throw Error("accessed");
+      },
+    });
+    const deep = manuscript("deep");
+    for (let n = 0; n < 140; n++) deep.meta = { nested: deep.meta ?? {} };
+    for (const doc of [input, deep]) {
+      e.setDocument(doc);
+      assert(!api.validateDocument(doc).valid, "invalid format");
+      assertEquals(e.getDocument(), manuscript("draft"), "draft retained");
+    }
+    assertEquals(reads, 0, "never evaluated");
+    assert(
+      e.undo().changed && e.dispatch(editCode("ok")).changed,
+      "editing remains available",
+    );
+  },
+);
+
+editorTest(
+  "A13 paste keeps the value submitted for asynchronous validation",
+  async (api) => {
+    const entered = Promise.withResolvers<void>();
+    const pending = Promise.withResolvers<boolean>();
+    const shared = { nested: { text: "original" } };
+    const tool = {
+      kind: "block" as const,
+      type: "custom",
+      onPaste: () => ({}),
+      normalize: () => shared,
+      validate: (value: unknown) => {
+        assertEquals(value, { nested: { text: "original" } }, "validated copy");
+        entered.resolve();
+        return pending.promise;
+      },
+    };
+    const paste = api.handlePaste(
+      { type: "text", data: "original" },
+      api.createDefaultBlockRegistry([tool]),
+    );
+    await entered.promise;
+    shared.nested.text = "changed";
+    pending.resolve(true);
+    const [result] = await paste;
+    shared.nested.text = "again";
+    assertEquals(
+      result.data,
+      { nested: { text: "original" } },
+      "only approved value returned",
+    );
+    const editor = api.createEditor({ tools: [tool] });
+    const insert = { type: "insert-block", payload: { block: result } };
+    assert(
+      !editor.dispatch(insert).changed,
+      "changed normalizer cannot substitute unverified data",
+    );
+    assertEquals(
+      editor.getDocument().blocks,
+      [],
+      "rejection preserves the document",
+    );
+    shared.nested.text = "original";
+    assert(editor.dispatch(insert).changed, "restored normalizer can insert");
+    const saved = editor.save().document;
+    shared.nested.text = "changed again";
+    const restored = api.createEditor({ document: saved, tools: [tool] });
+    assertEquals(restored.getDocument(), saved, "reload retains the original");
+    assert(
+      !restored.requestPublish().state.publishing,
+      "inconsistent reload stays a draft",
+    );
+  },
+);
+
+editorTest(
+  "A14 unstable paste normalization is rejected before insertion",
+  async (api) => {
+    const tool = {
+      kind: "block" as const,
+      type: "suffix",
+      onPaste: () => ({ text: "TEST" }),
+      normalize: (data: unknown) => ({
+        text: (data as { text: string }).text + "!",
+      }),
+    };
+    const event = { type: "text" as const, data: "TEST" };
+    let refused = false;
+    try {
+      await api.handlePaste(event, api.createDefaultBlockRegistry([tool]));
+    } catch (error) {
+      refused = error instanceof TypeError;
+    }
+    assert(refused, "non-idempotent tool");
+    assertEquals(event.data, "TEST", "source unchanged");
+    const stable = { ...tool, normalize: () => ({ text: "TEST!" }) };
+    const [block] = await api.handlePaste(
+      event,
+      api.createDefaultBlockRegistry([stable]),
+    );
+    const e = api.createEditor({ tools: [stable] });
+    assert(
+      e.dispatch({ type: "insert-block", payload: { block } }).changed,
+      "stable insertion",
+    );
+    const saved = e.save().document;
+    const restored = api.createEditor({ document: saved, tools: [stable] });
+    assertEquals(restored.getDocument().blocks, [block], "exact reload");
+  },
+);
+
+editorTest(
+  "A15 fallback normalizes custom data and rejects lossy types",
+  async (api) => {
+    const input = { type: "text" as const, data: "Hello 😀" };
+    let validations = 0;
+    const custom = {
+      kind: "block" as const,
+      type: "custom",
+      normalize: (raw: unknown) => {
+        const data = raw as { body?: string; text?: { text: string }[] };
+        return { body: data.body ?? data.text?.[0].text };
+      },
+      validate: (raw: unknown) => {
+        validations++;
+        return (raw as { body: string }).body === input.data;
+      },
+    };
+    const registry = api.createDefaultBlockRegistry([custom]);
+    const [heading] = await api.handlePaste(input, registry, "heading");
+    assertEquals(heading.data, {
+      level: 2,
+      text: [{ type: "text", text: input.data }],
+    }, "heading retains the text");
+    for (const type of ["divider", "file", "image", "unsupported"]) {
+      let rejected = false;
+      try {
+        await api.handlePaste(input, registry, type);
+      } catch {
+        rejected = true;
+      }
+      assert(rejected, "cannot store pasted text in " + type);
+    }
+    for (const type of ["custom", "paragraph", "code"]) {
+      const [block] = await api.handlePaste(input, registry, type);
+      assertEquals(block.type, type, "fallback type");
+      assertEquals(
+        block.data,
+        type === "code"
+          ? { code: input.data }
+          : type === "custom"
+          ? { body: input.data }
+          : { text: [{ type: "text", text: input.data }] },
+        "original preserved",
+      );
+      if (type === "custom") assertEquals(validations, 1, "one validation");
+      assert(api.validateBlock(block, registry).valid, "valid output");
+      const e = api.createEditor({ tools: [custom] });
+      assert(
+        e.dispatch({ type: "insert-block", payload: { block } }).changed,
+        "insert fallback",
+      );
+      assertEquals(e.getDocument().blocks, [block], "raw text retained");
+    }
+  },
+);
+
+editorTest("A16 split never duplicates application-owned block data", (api) => {
+  const position = { blockId: "x", path: ["text", 0, "text"], offset: 1 };
+  for (const type of ["component", "custom"]) {
+    const block = api.createBlock(type, {
+      text: [{ type: "text", text: "ABC" }],
+      serial: "UNIQUE",
+      payload: [1, 2],
+    }, "x");
+    const doc = manuscript("safe", block);
+    const tools = [{ kind: "block" as const, type: "custom" }];
+    const e = api.createEditor({ document: doc, tools });
+    const split = { type: "split-block", payload: { blockId: "x", position } };
+    assert(
+      !e.canDispatch(split) && !e.dispatch(split).changed,
+      "split refused",
+    );
+    assert(
+      !api.applyCommand(doc, split, api.createDefaultBlockRegistry(tools))
+        .changed,
+      "standalone",
+    );
+    assert(!e.dispatchBatch([editCode("no"), split]).changed, "rollback");
+    assertEquals(e.getDocument(), doc, "opaque fields preserved");
+    assert(!e.undo().changed, "no history");
+  }
+});
+
+editorTest(
+  "A17 URL, fragment, mailto and tel share control character checks",
+  (api) => {
+    for (
+      const prefix of [
+        "./file",
+        "https://example.test/",
+        "#x",
+        "mailto:a",
+        "tel:12",
+      ]
+    ) {
+      for (const ch of ["", "\u0000", "\u001F", "\u007F"]) {
+        const mark = { type: "link", href: prefix + ch + "x" };
+        const part = { type: "text", text: "label" };
+        const raw = manuscript(
+          "keep",
+          api.createBlock(
+            "paragraph",
+            { text: [{ ...part, marks: [mark] }] },
+            "link",
+          ),
+        );
+        const source = structuredClone(raw);
+        const e = api.createEditor({ document: raw });
+        assertEquals(
+          api.validateDocument(raw).valid,
+          !ch,
+          "validation " + prefix,
+        );
+        assertEquals(
+          e.requestPublish().state.publishing,
+          !ch,
+          "publish " + prefix,
+        );
+        assertEquals(
+          api.sanitizeDocument(raw).blocks[1].data.text,
+          ch ? [part] : [{ ...part, marks: [mark] }],
+          "display",
+        );
+        assertEquals(raw, source, "input unchanged");
+        assertEquals(e.getDocument(), source, "draft unchanged");
+      }
+    }
+  },
+);
+
+editorTest(
+  "A18 standard fields survive overriding tools or remain recoverable",
+  (api) => {
+    const tool = {
+      kind: "block" as const,
+      type: "code",
+      normalize: () => ({}),
+      validate: () => true,
+    };
+    const original = manuscript("start");
+    const e = api.createEditor({ document: original, tools: [tool] });
+    assertEquals(e.getDocument(), original, "initial draft");
+    assert(
+      !e.requestPublish().state.publishing,
+      "cannot publish rejected normalization",
+    );
+    assert(!e.dispatch(editCode("second")).changed, "no lossy update");
+    const changeMeta = {
+      type: "set-document-meta",
+      payload: { meta: { title: "new" } },
+    };
+    assert(
+      !e.canDispatch(changeMeta) && !e.dispatch(changeMeta).changed,
+      "metadata cannot clear failed import",
+    );
+    assert(!e.requestPublish().state.publishing, "draft still protected");
+    e.setDocument(manuscript("third"));
+    assertEquals(e.getDocument(), original, "no lossy replacement");
+    e.setDocument(api.createEmptyDocument());
+    assert(
+      e.dispatch(changeMeta).changed && e.requestPublish().state.publishing,
+      "valid replacement restores editing",
+    );
+    const invalid = manuscript("bad");
+    invalid.blocks[0].data = {};
+    assert(
+      !api.validateDocument(invalid, api.createDefaultBlockRegistry([tool]))
+        .valid,
+      "tool cannot omit standard field",
+    );
+    const empty = api.createEditor({ tools: [tool] });
+    assert(
+      !empty.dispatch({
+        type: "insert-block",
+        payload: { block: original.blocks[0] },
+      }).changed,
+      "no invalid insertion",
+    );
+    const valid = { ...tool, normalize: (data: unknown) => data };
+    const accepted = api.createEditor({
+      tools: [tool, valid],
+      document: original,
+    });
+    assert(accepted.requestPublish().state.publishing, "compatible override");
+  },
+);
+
+editorTest(
+  "A19 registered tools keep the original callbacks until re-registration",
+  (api) => {
+    const transform = (input: unknown) => ({ ...input as object, p: 1 });
+    const tool = {
+      kind: "block" as const,
+      type: "custom",
+      normalize: transform,
+      sanitize: { rules: { active: true } },
+    };
+    const registry = api.createDefaultBlockRegistry([tool]);
+    const e = api.createEditor({ tools: [tool] });
+    tool.normalize = () => ({ p: 99 });
+    tool.sanitize.rules.active = false;
+    const listed = registry.list().find((t) => t.type === "custom")!;
+    listed.normalize = () => ({ p: 77 });
+    registry.get("custom")!.normalize = () => ({ p: 88 });
+    const block = api.createBlock("custom", { text: "source" }, "x");
+    e.setDocument(manuscript("keep", block));
+    const expected = { text: "source", p: 1 };
+    assertEquals(e.getDocument().blocks[1].data, expected, "later import");
+    assertEquals(
+      api.normalizeBlock(block, registry).data,
+      expected,
+      "no aliases",
+    );
+    assertEquals(
+      registry.get("custom")?.sanitize,
+      { rules: { active: true } },
+      "settings isolated",
+    );
+    registry.register(tool);
+    assertEquals(
+      api.normalizeBlock(block, registry).data,
+      { p: 99 },
+      "explicit override",
+    );
+  },
+);
+
+editorTest(
+  "A20 only the first request of each kind accepts an omitted ID",
+  (api) => {
+    const e = api.createEditor({ document: manuscript("a") });
+    e.dispatch(editCode("A"));
+    const first = e.save();
+    assert(!e.completeSave().dirty, "first save");
+    e.dispatch(editCode("B"));
+    const second = e.save();
+    const publication = e.requestPublish();
+    assert(
+      !e.completePublish().publishing,
+      "first publish counted independently",
+    );
+    const next = e.requestPublish();
+    for (
+      const id of [
+        undefined,
+        first.state.requestId,
+        publication.state.requestId,
+      ]
+    ) {
+      assert(
+        e.completeSave({ requestId: id }).saving &&
+          e.failSave("stale", id).saving,
+        "save still pending",
+      );
+      assert(
+        e.completePublish({ requestId: id }).publishing &&
+          e.failPublish("stale", id).publishing,
+        "publish pending",
+      );
+    }
+    assert(e.getSaveState().dirty, "old notice did not accept B");
+    assert(!e.completeSave(second.state).dirty, "identified save");
+    assertEquals(
+      e.failPublish("no", next.state.requestId).error,
+      "no",
+      "identified failure",
+    );
+    e.setDocument({ ...manuscript("c"), id: "other" });
+    e.save();
+    e.requestPublish();
+    assert(
+      e.completeSave().saving && e.completePublish().publishing,
+      "replacement does not reset IDs",
+    );
+  },
+);
+
+editorTest(
+  "A21 reflecting a draft back retains history but invalidates old requests",
+  (api) => {
+    for (const active of [false, true]) {
+      const e = api.createEditor({ document: manuscript("a") });
+      e.dispatch(editCode("b"));
+      const point = { blockId: "c" };
+      e.setSelection({ mode: "block", anchor: point, focus: point });
+      e.dispatch(editCode("c"));
+      e.undo();
+      const sel = e.getSelection();
+      const save = active ? e.save() : undefined,
+        publish = active ? e.requestPublish() : undefined;
+      const changes: string[] = [];
+      e.subscribe((event) => changes.push(event.type));
+      e.setDocument(e.getDocument());
+      assertEquals(changes, [], "no redundant change");
+      assertEquals(e.getSelection(), sel, "selection");
+      assert(
+        !e.getSaveState().saving && !e.getPublishState().publishing,
+        "old requests expired",
+      );
+      if (save && publish) {
+        e.completeSave(save.state);
+        e.completePublish(publish.state);
+        assert(!e.getPublishState().lastCompletedAt, "stale publish ignored");
+      }
+      assert(e.getSaveState().dirty, "still dirty");
+      assertEquals(e.redo().document, manuscript("c"), "redo intact");
+      e.undo();
+      assertEquals(e.undo().document, manuscript("a"), "undo intact");
+      assert(!e.getSaveState().dirty, "saved baseline");
+    }
+  },
+);
+
+editorTest("A22 failed public operations never replace the original", (api) => {
+  const original = { ...manuscript("unsaved"), meta: { f: () => 1 } };
+  const result = api.applyCommand(original, editCode("attempt"));
+  assert(!result.changed && result.errors.length > 0, "explicit failure");
+  const adopted = result.changed && !result.errors.length
+    ? result.document
+    : original;
+  assertEquals(adopted.blocks, manuscript("unsaved").blocks, "keep original");
+  const malformed = api.createBlock("paragraph", { text: "retain" }, "p");
+  assert(!api.validateBlock(malformed).valid, "validate before normalization");
+  const copy = api.normalizeBlock(malformed, api.createDefaultBlockRegistry());
+  assertEquals(copy.data, { text: [] }, "normalization is not validation");
+  assertEquals(malformed.data, { text: "retain" }, "input retained");
+});
+
+editorTest("A23 only an omitted position defaults to the end", (api) => {
+  for (const type of ["paragraph", "code"]) {
+    const path = type === "code" ? ["code"] : ["text", 0, "text"];
+    const block = api.createBlock(
+      type,
+      type === "code"
+        ? { code: "ABC" }
+        : { text: [{ type: "text", text: "ABC" }] },
+      "c",
+    );
+    const doc = { ...manuscript(""), blocks: [block] };
+    const e = api.createEditor({ document: doc });
+    for (
+      const position of [{ blockId: "c", path }, { blockId: "c", offset: 1 }, {
+        path,
+        offset: 1,
+      }, { blockId: "c", path, offset: 1.5 }]
+    ) {
+      const command = {
+        type: "split-block",
+        payload: { blockId: "c", position },
+      };
+      assert(
+        !e.canDispatch(command) && !e.dispatch(command).changed &&
+          !api.applyCommand(doc, command).changed,
+        "partial position",
+      );
+      assertEquals(e.getDocument(), doc, "original retained");
+    }
+    const split = { type: "split-block", payload: { blockId: "c" } };
+    assert(e.canDispatch(split) && e.dispatch(split).changed, "default at end");
+    assertEquals(
+      e.getDocument().blocks[1].data,
+      type === "code" ? { code: "" } : { text: [] },
+      "empty suffix",
+    );
+    assertEquals(e.undo().document, doc, "undo");
+  }
+});
+
+editorTest(
+  "A24 invalid date types remain recoverable and cannot be published",
+  (api) => {
+    for (
+      const meta of [{ createdAt: 0 }, { updatedAt: false }, {
+        createdAt: null,
+      }]
+    ) {
+      const bad = manuscript("source");
+      bad.blocks[0].meta =
+        meta as unknown as EditorDocument["blocks"][number]["meta"];
+      const e = api.createEditor({ document: bad });
+      assertEquals(e.getDocument(), bad, "recover without coercion");
+      assert(!e.requestPublish().state.publishing, "invalid metadata");
+      const valid = manuscript("valid");
+      valid.blocks[0].meta = {
+        createdAt: "2026-01-02",
+        updatedAt: "2026-01-03",
+      };
+      e.setDocument(valid);
+      assert(e.requestPublish().state.publishing, "corrected dates");
+      e.dispatch(editCode("draft"));
+      const before = e.getDocument();
+      e.setDocument(bad);
+      const update = { type: "update-block", payload: { blockId: "c", meta } };
+      assert(
+        !e.canDispatch(update) && !e.dispatch(update).changed,
+        "reject update",
+      );
+      assertEquals(e.getDocument(), before, "rejected replacement");
+      assertEquals(e.undo().document, valid, "prior history");
+    }
+  },
+);
+
+editorTest(
+  "A25 mode endpoints and selection lifetime follow the document",
+  (api) => {
+    const doc = manuscript(
+      "abc",
+      api.createBlock("code", { code: "xyz" }, "d"),
+    );
+    const e = api.createEditor({ document: doc });
+    const anchor = { blockId: "c", path: ["code"], offset: 1 };
+    const other = { ...anchor, blockId: "d" };
+    const select = (mode: string, focus: typeof anchor) => ({
+      type: "set-selection",
+      payload: { selection: { mode, anchor, focus } },
+    });
+    for (
+      const command of [
+        select("caret", { ...anchor, offset: 2 }),
+        select("block", other),
+      ]
+    ) {
+      assert(
+        !e.canDispatch(command) && !e.dispatch(command).changed,
+        "mode boundary",
+      );
+      assert(
+        !e.dispatchBatch([editCode("def"), command]).changed,
+        "batch rollback",
+      );
+    }
+    assert(e.dispatch(select("caret", { ...anchor })).changed, "collapsed");
+    assert(e.dispatch(select("range", other)).changed, "cross block range");
+    const range = e.getSelection();
+    e.dispatch(editCode("def"));
+    e.undo();
+    assertEquals(e.getSelection(), range, "history selection");
+    const changes: unknown[] = [];
+    e.subscribe((event) => {
+      if (event.type === "selection:changed") changes.push(event.selection);
+    });
+    e.setDocument({ ...doc, id: "B" });
+    e.setDocument({ ...doc, id: "C" });
+    assertEquals(changes, [null], "one clear despite shared block ID");
+    assertEquals(e.getSelection(), null, "no stale selection");
+    assert(!e.undo().changed, "new document clears history");
+  },
+);
+
+editorTest(
+  "A26 character positions use the current normalized version",
+  (api) => {
+    const text = ["left", "right"].map((text) => ({ type: "text", text }));
+    const source = {
+      ...manuscript(""),
+      blocks: [api.createBlock("paragraph", { text }, "p")],
+    };
+    const split = (index: number, offset: number) => ({
+      type: "split-block",
+      payload: {
+        blockId: "p",
+        position: { blockId: "p", path: ["text", index, "text"], offset },
+      },
+    });
+    const raw = api.applyCommand(source, split(1, 2));
+    assert(raw.changed, "raw point");
+    const e = api.createEditor({ document: source });
+    assert(!e.canDispatch(split(1, 2)), "old point unavailable");
+    const before = e.getDocument();
+    assertEquals(before.blocks[0].data.text, [{
+      type: "text",
+      text: "leftright",
+    }], "one text run");
+    assertEquals(
+      e.dispatch(split(0, 6)).document,
+      raw.document,
+      "same boundary",
+    );
+    assertEquals(e.undo().document, before, "undo on normalized version");
+  },
+);
+
+editorTest(
+  "A27 moving or deleting the last child survives reload and history",
+  (api) => {
+    const parent = {
+      ...api.createBlock("component", {}, "p"),
+      children: [api.createBlock("code", { code: "child" }, "kid")],
+    };
+    const initial = manuscript("original", parent);
+    for (
+      const command of [{ type: "delete-block", payload: { blockId: "kid" } }, {
+        type: "move-block",
+        payload: { blockId: "kid", fromParentBlockId: "p", toIndex: 2 },
+      }]
+    ) {
+      const e = api.createEditor({ document: initial });
+      assert(e.dispatch(command).changed, "child removed from parent");
+      const saved = e.save();
+      const after = saved.document;
+      assert(!Object.hasOwn(after.blocks[1], "children"), "no empty array");
+      assertEquals(
+        after.blocks.map((b) => b.id),
+        command.type === "delete-block" ? ["c", "p"] : ["c", "p", "kid"],
+        "IDs and order",
+      );
+      assertEquals(
+        api.createEditor({ document: after }).getDocument(),
+        after,
+        "reload",
+      );
+      e.completeSave(saved.state);
+      assertEquals(e.undo().document, initial, "original nesting");
+      assert(e.getSaveState().dirty, "undo differs");
+      assertEquals(e.redo().document, after, "redo same shape");
+      assert(!e.getSaveState().dirty, "redo to saved");
+    }
+  },
+);
+
+editorTest(
+  "A28 original source ranges survive edits and moves, not ambiguous splits",
+  (api) => {
+    const doc = manuscript(
+      "keep",
+      api.createBlock("code", { code: "second" }, "d"),
+    );
+    const sourceRange = { start: 4, end: 8 };
+    doc.blocks[0].meta = { sourceRange };
+    const e = api.createEditor({ document: doc });
+    e.dispatch(editCode("a longer replacement"));
+    assertEquals(
+      e.getDocument().blocks[0].meta?.sourceRange,
+      sourceRange,
+      "edit",
+    );
+    const moved = e.dispatch({
+      type: "move-block",
+      payload: { blockId: "c", toIndex: 1 },
+    });
+    assert(moved.changed, "moved");
+    assertEquals(
+      moved.document.blocks[1].meta?.sourceRange,
+      sourceRange,
+      "move",
+    );
+    const split = e.dispatch({
+      type: "split-block",
+      payload: { blockId: "c" },
+    });
+    assert(
+      split.changed && split.document.blocks.every((b) => !b.meta?.sourceRange),
+      "ambiguous",
+    );
+    assertEquals(e.undo().document, moved.document, "range restored");
+    e.undo();
+    assertEquals(e.undo().document, doc, "full recovery");
+  },
+);
+
+editorTest(
+  "A29 read-only blocks editing but permits valid external requests",
+  (api) => {
+    const doc = manuscript("view");
+    const e = api.createEditor({ document: doc, readOnly: true });
+    assert(
+      !e.canDispatch(editCode("no")) && !e.dispatch(editCode("no")).changed,
+      "read only",
+    );
+    for (const type of ["save", "request-publish"]) {
+      const command = { type, payload: {} };
+      assert(e.canDispatch(command), "allowed");
+      const request = e.dispatch(command).request;
+      assert(request?.state.requestId, "valid request");
+      assertEquals(request.document, doc, "correct snapshot");
+    }
+    assert(
+      e.getSaveState().saving && e.getPublishState().publishing,
+      "not automatically completed",
+    );
+    assertEquals(e.getDocument(), doc, "original preserved");
+  },
+);
+
+editorTest(
+  "A30 JSON signed zeros compare equal without accepting non-finite values",
+  (api) => {
+    const doc = { ...manuscript("draft"), meta: { score: 0 } };
+    const e = api.createEditor({ document: doc });
+    const events: string[] = [];
+    e.subscribe((event) => events.push(event.type));
+    const update = (score: number) => ({
+      type: "set-document-meta",
+      payload: { meta: { score } },
+    });
+    e.setDocument({ ...doc, meta: { score: -0 } });
+    assert(!e.dispatch(update(-0)).changed, "equal update");
+    assert(
+      !api.applyCommand({ ...doc, meta: { score: -0 } }, update(0)).changed,
+      "raw equality",
+    );
+    assertEquals(events, [], "no changes");
+    assert(!e.getSaveState().dirty && !e.undo().changed, "no history");
+    for (const n of [NaN, Infinity, -Infinity]) {
+      assert(
+        !e.canDispatch(update(n)) && !e.dispatch(update(n)).changed,
+        "finite numbers only",
+      );
+    }
+    assertEquals(e.getDocument(), doc, "unchanged");
+  },
+);
+
+editorTest(
+  "Q19 repeated lookup preserves replacement, locks and bounded history",
+  async (api) => {
+    const row = (i: number) =>
+      api.createBlock("code", { code: String(i) }, "item-" + i);
+    const doc = manuscript(
+      "seed",
+      ...Array.from({ length: 999 }, (_, i) => row(i)),
+    );
+    doc.blocks.push(doc.blocks.shift()!);
+    const e = api.createEditor({ document: doc, historyLimit: 1 });
+    const before = e.getDocument();
+    for (let i = 0; i < 20; i++) {
+      assert(e.canDispatch(editCode("next")), "same revision");
+    }
+    assertEquals(e.getDocument(), before, "preflight retained document");
+    assert(!e.undo().changed, "preflight retained history");
+    assert(e.dispatch(editCode("first")).changed, "tail edit");
+    const saved = e.getDocument();
+    const change = e.dispatch(editCode("second"));
+    assert(change.changed, "second edit");
+    change.document.blocks[0].data.code = "caller mutation";
+    assert(e.undo().changed && !e.undo().changed, "bounded undo");
+    assertEquals(e.getDocument(), saved, "unmodified siblings");
+    assert(e.redo().changed, "redo");
+    const modified = e.getDocument();
+    assertEquals(modified.blocks.at(-1)?.data.code, "second", "restored tail");
+    assertEquals(
+      modified.blocks.slice(0, -1),
+      before.blocks.slice(0, -1),
+      "sibling isolation",
+    );
+    const tail = doc.blocks.pop()!;
+    tail.meta = { locked: true };
+    doc.blocks.unshift(tail);
+    await e.setDocument(doc);
+    assert(
+      !e.canDispatch(editCode("locked")) &&
+        !e.dispatch(editCode("locked")).changed,
+      "replaced target is locked",
+    );
+    assert(!e.undo().changed, "no stale history after replacement");
+  },
+);

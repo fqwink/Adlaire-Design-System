@@ -68,7 +68,7 @@ export const COMPONENTS_PLATFORM_DEVELOPER_CSS = `
 .adlaire-integration-setup-checklist,
 .adlaire-production-readiness-checklist,
 .adlaire-migration-step-list {
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
 }
 
 .adlaire-webhook-event-row,

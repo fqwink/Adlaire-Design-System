@@ -1,24 +1,20 @@
-# Adlaire-Design-System WYSIWYG Editor UI Catalog
+# Adlaire-Design-System WYSIWYG 編集画面カタログ
 
-This catalog governs WYSIWYG Editor UI components and states for Adlaire-Design-System.
+当面のリポジトリ名は `Adlaire-Design`。[全体仕様](Master_Spec) に基づき、[エディター仕様](Editor_Master_Spec) に従い、編集画面の部品と状態を定める。
 
-The current repository name is `Adlaire-Design`. The formal system name is `Adlaire-Design-System`.
+## 管理範囲
 
-`Docs/Editor_Master_Spec` governs editor details. `Docs/Master_Spec` governs the whole system. This catalog is a catalog source within that authority model, not a separate source of truth.
-
-## Scope
-
-| Owns | Does not own |
+| 担当する範囲 | 他の仕様で扱う範囲 |
 | --- | --- |
-| WYSIWYG editor shell | Generic public UI |
-| Editor toolbar and inline toolbar | Admin-only UI |
-| Block selection, insertion, transform, and reorder UI | Official SVG icon files |
-| Mobile editor toolbar and bottom sheet | Editor runtime internals |
-| Editor warning, error, readonly, disabled, locked, and save states | Brand asset files |
+| 編集画面の枠 | 汎用の公開画面 |
+| 通常とインラインのツールバー | 管理専用の画面 |
+| ブロックの選択、挿入、変換、並べ替え | 公式 SVG ファイル |
+| モバイルのツールバーとシート | エディター本体 |
+| 警告、エラー、読み取り専用、無効、ロック、保存状態 | ブランド資産 |
 
-## Implemented Groups
+## 実装済みの部品群
 
-| Group | Examples | State |
+| 分類 | 部品例（識別用の英語表記） | 状態 |
 | --- | --- | --- |
 | Shell | editor surface, header, canvas, status | 実装済み |
 | Toolbar | toolbar, inline toolbar, selection toolbar | 実装済み |
@@ -30,7 +26,7 @@ The current repository name is `Adlaire-Design`. The formal system name is `Adla
 | State UI | readonly, disabled, locked, alert, warning, save state, empty state | 実装済み |
 | Collaboration and Review State UI | suggestion card, save banner, lock banner, comment and diff states | 実装済み |
 
-## Required Class Families
+## 必須クラス
 
 - `.adlaire-wysiwyg`
 - `.adlaire-wysiwyg-header`
@@ -63,19 +59,41 @@ The current repository name is `Adlaire-Design`. The formal system name is `Adla
 
 [編集画面の見本](../Samples/design/index.html) の初期 HTML には上記の必須クラスがすべて含まれる。選択や開閉で変化する状態は操作前後に確認する。例えば `adlaire-wysiwyg-block-selected` は選択先と一致すること、読み取り専用では表示と編集制限が一致することを [エディター仕様](Editor_Master_Spec) に従って検査する。
 
-## Catalog Governance
+## カタログの管理規則
 
-| Item | Rule |
+状態は `実装済み`、`策定済み`、`対象外` で示す。上記の管理範囲に従い、変更時は `Docs/Master_Spec`、`Docs/Editor_Master_Spec`、このカタログ、TypeScript 正本、対応する生成 CSS・JavaScript と検査をまとめて確認する。見本は動作と外観を確認するために使う。
+
+必須クラスは配布 CSS と照合する。操作では、次の6属性を `TypeScript/EditorUI/wysiwyg.ts` と `EditorUI/wysiwyg.js` の両方で確認する。
+
+| 操作 | 必須属性 |
 | --- | --- |
-| Implementation state | Use `実装済み`, `策定済み`, or `対象外`. |
-| Required class families | Treat listed classes as a check-covered contract between this catalog and generated CSS. |
-| Required hooks | `data-adlaire-wysiwyg-mode`, `data-adlaire-wysiwyg-toggle`, `data-adlaire-wysiwyg-select`, `data-adlaire-wysiwyg-toolbar-group`, `data-adlaire-wysiwyg-slash-item`, and `data-adlaire-wysiwyg-suggestion` move with `TypeScript/EditorUI/wysiwyg.ts` and `EditorUI/wysiwyg.js`. |
-| Out of scope | Generic UI, Admin UI, official SVG icon files, editor runtime internals, brand assets. |
-| Synchronization | Update `Docs/Master_Spec`, `Docs/Editor_Master_Spec`, generated EditorUI files, TypeScript source, and checks when needed. |
-| Change unit | Specification, catalog, implementation, and check updates are reviewed together. |
-
-Samples can demonstrate WYSIWYG Editor UI, but Samples are not the source of truth.
+| モード変更、パネル開閉 | `data-adlaire-wysiwyg-mode`、`data-adlaire-wysiwyg-toggle` |
+| 選択、ツールバー | `data-adlaire-wysiwyg-select`、`data-adlaire-wysiwyg-toolbar-group` |
+| スラッシュメニュー、提案 | `data-adlaire-wysiwyg-slash-item`、`data-adlaire-wysiwyg-suggestion` |
 
 ## 操作と表示の同期
 
 モードを保持する親と操作用ボタンを区別し、最も近い操作対象を優先する。入力欄・編集領域での文字操作と変換中のキーは本文の移動に使わない。モバイルシートの候補は上下キー、Home、End で移動し、無効・非表示の項目を飛ばす。Escape は内側の候補やパネルから閉じる。読み取り専用、ロック、処理中は編集操作を抑止する。既に開いているパネルの Escape による終了は可能。見た目を切り替える側は `aria-readonly`、`aria-busy` と本体の編集可否を同期する。
+
+### 複数の編集領域がある場合の受け入れ条件
+
+- `contenteditable` は空属性、`plaintext-only`、親からの継承も含めて実際の編集可否を確認する。編集中の上下キーは文字移動に使う。
+- 選択、フォーカス、`tabindex` の更新は操作対象を含む最も近いエディターに限る。親を選択しても内側の選択を解除しない。
+- 同じパネルの複数のボタンは、パネルの実際の表示状態に合わせて `aria-expanded` をそろえる。別のボタンからも閉じられることを確認する。
+
+### モード移動とパネルを閉じた後の復帰先
+
+[全体仕様の受け入れ条件](Master_Spec#ui-の状態変化とデータ保全) に従い、隣接する編集領域と入れ子の編集領域でも次の操作を試す。他の編集領域のモード、選択、展開状態を保つ。どの領域でも本文は変えない。
+
+| ID | 優先度 | 試験条件 | 合格条件 |
+| --- | --- | --- | --- |
+| B08 | P1 | 3個のモードボタンのうち中央を、ボタン自身または祖先の `hidden`、`display: none`、`visibility: hidden` で隠す。先頭から右矢印を押し、逆方向と Home・End も試す。 | 右矢印で末尾へ移り、左矢印で先頭に戻る。各操作で表示中かつ有効なボタンだけを対象とし、親の `data-adlaire-wysiwyg-mode`、ボタンの `aria-pressed`、`tabindex` とフォーカスが一致する。 |
+| B09 | P2 | 同じ補助パネルを2個のボタンから交互に開き、パネル内で Escape を押す。開いたボタンの削除・非表示・無効化も個別に試す。 | 閉じるたびに全操作元の `aria-expanded` が false になり、今回開いたボタンに戻る。そのボタンが使えない場合に限り、同じパネルの別の有効な操作元を優先し、なければ同じ編集領域内の操作可能な要素を選ぶ。 |
+
+### 候補と提案の選択
+
+[フォーカスと操作状態（D06）](Generic_Component_Catalog#フォーカスと操作状態) はスラッシュメニュー、モバイルシートのコマンド候補、提案カードにも適用する。
+
+1. 候補を選ぶ一覧には用途が分かる名前と `listbox` の役割を与え、各候補は `option` の役割で選択状態を示す。現在の候補を示す `aria-selected`、選択表示、`tabindex="0"` は同じ項目にそろえる。
+2. 上下キー、Home、End、クリックで候補を移動し、その一覧内だけで選択とフォーカスが移ることを確かめる。隣接する一覧、入れ子の編集領域、本文と本文の選択範囲を保つ。候補の移動でコマンドを実行したり、提案を本文に適用したりしない。
+3. 実行や適用のためのボタンは操作名を伝える。候補の選択状態をそのボタンに重複して付けない。操作を禁止している間も、本文を変更せずにパネルを閉じられることを確認する。

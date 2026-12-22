@@ -3,18 +3,22 @@ import {
   cloneJson,
   collectBlockIds,
   createDefaultBlockRegistry,
+  createEmptyDocument,
   findBlock,
   findBlockLocation,
   flattenBlocks,
   isRecord,
-  isSafeResource,
   jsonValue,
   normalizeBlock,
   sameData,
   type ToolRegistry,
-  validateInlineContent,
+  validBlockData,
 } from "./document.ts";
-import { inspectStructure } from "./validation.ts";
+import {
+  inspectDocument,
+  inspectStructure,
+  validBlockMeta,
+} from "./validation.ts";
 import { isValidPosition } from "./selection.ts";
 import { editorError } from "./events.ts";
 import type {
@@ -85,17 +89,31 @@ export function applyCommand(
   registry?: ToolRegistry,
 ): CommandResult {
   if (!jsonValue(document)) {
+    let copy: EditorDocument;
+    try {
+      copy = structuredClone(document);
+    } catch {
+      copy = createEmptyDocument();
+    }
     return failed(
-      document,
+      copy,
       editorError("document.invalid", "Expected a JSON document."),
     );
   }
-  const result = prepareCommand(document, command, registry);
+  const result = prepareRevision(document, command, registry);
+  if (result.changed) {
+    const error = inspectDocument(result.document, registry).current.errors
+      .find((e) => e.code !== "validation.pending");
+    if (error) return failed(cloneJson(document), error);
+  }
   return { ...result, document: cloneJson(result.document) };
 }
 
-// Only the controller may share untouched subtrees between immutable revisions.
-export function prepareCommand(
+// Keep the original public entry point detached even for failed commands.
+export const prepareCommand = applyCommand;
+
+// Internal only. The controller owns immutable revisions and validates the final batch.
+export function prepareRevision(
   document: EditorDocument,
   command: EditorCommand,
   registry: ToolRegistry = createDefaultBlockRegistry(),
@@ -143,7 +161,9 @@ export function prepareCommand(
           editorError("block.locked", "Block is locked.", block.id),
         );
       }
-      block = findBlockLocation(document.blocks, block.id)?.parent ?? null;
+      block = block === location.block
+        ? location.parent
+        : findBlockLocation(document.blocks, block.id)?.parent ?? null;
     }
     if (
       ["delete-block", "move-block", "merge-block"].includes(command.type) &&
@@ -278,7 +298,7 @@ function runInsertBlock(
   for (const child of flattenBlocks({ ...document, blocks: [payload.block] })) {
     if (
       (Object.keys(child.data).length ||
-        ["image", "file"].includes(child.type)) &&
+        ["image", "file", "list", "unsupported"].includes(child.type)) &&
       !validUpdate(child.type, child.data)
     ) {
       return failed(
@@ -288,7 +308,7 @@ function runInsertBlock(
     }
   }
   const block = registry
-    ? normalizeBlock(payload.block, registry)
+    ? normalizeBlock(payload.block, registry, true)
     : cloneJson(payload.block);
   const ids = collectBlockIds(document.blocks);
   for (const child of flattenBlocks({ ...document, blocks: [block] })) {
@@ -383,17 +403,18 @@ function runUpdateBlock(
   }
   if (
     (payload.data !== undefined && !validUpdate(target.type, payload.data)) ||
-    (payload.meta !== undefined &&
-      (!isRecord(payload.meta) ||
-        (payload.meta.locked !== undefined &&
-          typeof payload.meta.locked !== "boolean")))
+    (payload.meta !== undefined && !validBlockMeta(payload.meta))
   ) {
     return failed(
       document,
       editorError("block.data.invalid", "Invalid data or metadata.", target.id),
     );
   }
-  if (target.type === "unsupported" && payload.data !== undefined) {
+  // Recovery drafts can still contain the original, unregistered type.
+  if (
+    payload.data !== undefined &&
+    (target.type === "unsupported" || !registry?.has(target.type, "block"))
+  ) {
     return failed(
       document,
       editorError(
@@ -550,7 +571,10 @@ function runSplitBlock(
       ),
     );
   }
-  if (location.block.type === "unsupported") {
+  if (
+    location.block.type === "unsupported" ||
+    !registry?.has(location.block.type, "block")
+  ) {
     return failed(
       document,
       editorError(
@@ -592,7 +616,17 @@ function runSplitBlock(
     blockId: payload.blockId,
     ...(payload.position === undefined ? {} : { position: payload.position }),
   };
-  const split = splitBlockData(location.block, splitPayload);
+  if (!validUpdate(location.block.type, location.block.data)) {
+    return failed(
+      document,
+      editorError(
+        "block.data.invalid",
+        "Invalid split source.",
+        location.block.id,
+      ),
+    );
+  }
+  const split = splitBlockData(withoutRange(location.block), splitPayload);
   if ("error" in split) return failed(document, split.error);
   const [left, right] = split.blocks;
   right.id = newId;
@@ -611,6 +645,15 @@ function runSplitBlock(
       (parent) => ({ ...parent, children: nextSiblings }),
     ),
   });
+}
+
+function withoutRange(block: EditorBlock): EditorBlock {
+  if (!block.meta?.sourceRange) return block;
+  const meta = { ...block.meta };
+  delete meta.sourceRange;
+  const copy: EditorBlock = { ...block, meta };
+  if (!Object.keys(meta).length) delete copy.meta;
+  return copy;
 }
 
 function runMergeBlock(
@@ -676,9 +719,18 @@ function runMergeBlock(
       ),
     );
   }
+  for (const block of [target, source]) {
+    if (!validUpdate(block.type, block.data)) {
+      return failed(
+        document,
+        editorError("block.data.invalid", "Invalid merge source.", block.id),
+      );
+    }
+  }
   const tool = registry?.get(target.type, "block");
   if (
-    !tool?.merge || !sameData(target.meta, source.meta) ||
+    !tool?.merge ||
+    !sameData(withoutRange(target).meta, withoutRange(source).meta) ||
     (target.type === "heading" && target.data.level !== source.data.level) ||
     (target.type === "list" && target.data.style !== source.data.style) ||
     (target.type === "code" && target.data.language !== source.data.language)
@@ -709,8 +761,11 @@ function runMergeBlock(
       target.id,
       (block) =>
         registry
-          ? normalizeBlock({ ...block, data: mergedData }, registry)
-          : { ...block, data: mergedData },
+          ? normalizeBlock(
+            { ...withoutRange(block), data: mergedData },
+            registry,
+          )
+          : { ...withoutRange(block), data: mergedData },
     ),
   });
 }
@@ -773,6 +828,7 @@ function splitBlockData(
     };
   }
   if (
+    ["paragraph", "heading", "quote", "callout"].includes(block.type) &&
     position?.path?.length === 3 && position.path[0] === "text" &&
     typeof position.path[1] === "number" &&
     position.path[2] === "text"
@@ -850,40 +906,7 @@ function indexInRange(index: number, size: number): boolean {
   return Number.isSafeInteger(index) && index >= 0 && index <= size;
 }
 export function validUpdate(type: string, data: unknown): boolean {
-  if (!isRecord(data)) return false;
-  switch (type) {
-    case "code":
-      return typeof data.code === "string" &&
-        (data.language === undefined || typeof data.language === "string");
-    case "heading":
-      return typeof data.level === "number" &&
-        [1, 2, 3, 4, 5, 6].includes(data.level) &&
-        validateInlineContent(data.text);
-    case "callout":
-      return (data.tone === undefined || typeof data.tone === "string") &&
-        validateInlineContent(data.text);
-    case "paragraph":
-    case "quote":
-      return validateInlineContent(data.text);
-    case "image":
-      return isSafeResource(data.src) &&
-        (data.alt === undefined || typeof data.alt === "string");
-    case "file":
-      return isSafeResource(data.href) &&
-        (data.label === undefined || typeof data.label === "string");
-    case "list":
-      return (data.style === undefined ||
-        (typeof data.style === "string" &&
-          ["ordered", "unordered", "checklist"].includes(data.style))) &&
-        Array.isArray(data.items) &&
-        data.items.every((item) =>
-          isRecord(item) &&
-          (item.checked === undefined || typeof item.checked === "boolean") &&
-          validateInlineContent(item.content)
-        );
-    default:
-      return true;
-  }
+  return validBlockData(type, data);
 }
 
 function insertAt(
@@ -930,10 +953,12 @@ function removeBlockById(
     }
     if (!block.children) return [block];
     const childResult = removeBlockById(block.children, blockId);
-    if (childResult.block) removed = childResult.block;
-    return childResult.block
-      ? [{ ...block, children: childResult.blocks }]
-      : [block];
+    if (!childResult.block) return [block];
+    removed = childResult.block;
+    const parent = { ...block };
+    if (childResult.blocks.length) parent.children = childResult.blocks;
+    else delete parent.children;
+    return [parent];
   });
   return { blocks: next, block: removed };
 }
@@ -943,16 +968,23 @@ function updateBlockById(
   blockId: string,
   updater: (block: EditorBlock) => EditorBlock,
 ): EditorBlock[] {
-  return blocks.map((block) => {
-    if (block.id === blockId) return updater(cloneJson(block));
-    if (block.children) {
-      return {
-        ...block,
-        children: updateBlockById(block.children, blockId, updater),
-      };
+  // Rebuild only the path to this unique ID. A miss keeps the original subtree.
+  for (let i = 0; i < blocks.length; i++) {
+    const block = blocks[i];
+    let next: EditorBlock;
+    if (block.id === blockId) {
+      next = updater(cloneJson(block));
+    } else {
+      if (!block.children) continue;
+      const children = updateBlockById(block.children, blockId, updater);
+      if (children === block.children) continue;
+      next = { ...block, children };
     }
-    return block;
-  });
+    const result = blocks.slice();
+    result[i] = next;
+    return result;
+  }
+  return blocks;
 }
 
 function changed(document: EditorDocument): CommandResult {
@@ -964,7 +996,6 @@ function failed(document: EditorDocument, error: EditorError): CommandResult {
 }
 
 function validOffset(value: unknown, length: number): number | null {
-  if (value === undefined) return length;
   if (typeof value !== "number" || !Number.isInteger(value)) return null;
   return value >= 0 && value <= length ? value : null;
 }

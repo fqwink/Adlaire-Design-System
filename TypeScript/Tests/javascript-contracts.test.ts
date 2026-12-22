@@ -1,10 +1,13 @@
 import {
   checkGeneratedJavaScriptTargets,
   GENERATED_JAVASCRIPT_TARGETS,
+  generationLock,
   getGeneratedJavaScriptCompilerManifest,
+  parseUniqueJson,
 } from "../JavaScript/index.ts";
 
-import { assert, assertEquals, unique } from "./assertions.ts";
+import { generateSafely, interaction } from "../JavaScript/generate.ts";
+import { assert, assertEquals, unique, withGlobals } from "./assertions.ts";
 
 Deno.test("generated JavaScript compiler manifest mirrors integrity targets", () => {
   const manifest = getGeneratedJavaScriptCompilerManifest();
@@ -112,7 +115,7 @@ Deno.test("contract comparison ignores record order but preserves array order an
   }
 });
 
-Deno.test("standalone UI outputs contain only required clipboard state", () => {
+Deno.test("standalone UI outputs keep their own trigger lookup and clipboard dependencies", () => {
   for (
     const file of [
       "UI/forms.js",
@@ -123,6 +126,15 @@ Deno.test("standalone UI outputs contain only required clipboard state", () => {
   ) {
     const text = Deno.readTextFileSync(file);
     assertEquals(
+      text.match(/function closestBoundTrigger\([^)]*\)/g),
+      [
+        file === "EditorUI/wysiwyg.js"
+          ? "function closestBoundTrigger(source, bindings)"
+          : "function closestBoundTrigger(source, bindings, startIndex = 0)",
+      ],
+      "trigger lookup " + file,
+    );
+    assertEquals(
       text.includes("const copyRequests ="),
       file === "UI/components.js" || file === "UI/content.js",
       file,
@@ -132,4 +144,146 @@ Deno.test("standalone UI outputs contain only required clipboard state", () => {
       "standalone closure " + file,
     );
   }
+});
+
+function mustReject(action: () => unknown, reason: RegExp) {
+  try {
+    action();
+  } catch (error) {
+    assert(reason.test(String(error)), String(error));
+    return;
+  }
+  throw Error("Expected rejection: " + reason);
+}
+
+Deno.test("G02 check decoded names in each object before parsing the contract", () => {
+  for (
+    const text of [
+      '{"k":1,"k":2}',
+      '{"nested":[{"key":1,"\\u006bey":2}]}',
+      '{"a\\"b":1,"a\\u0022b":2}',
+      '{"__proto__":1,"__proto__":2}',
+    ]
+  ) mustReject(() => parseUniqueJson(text), /Duplicate JSON key/);
+  const valid = '{"k":"{\\":}","other":{"k":"k"},"rows":[{"k":1},{"k":2}]}';
+  assertEquals(
+    parseUniqueJson(valid),
+    JSON.parse(valid),
+    "keys have object scope",
+  );
+});
+
+Deno.test("G08 refuse ambiguous shared imports and clipboard helper boundaries", () => {
+  const path = "TypeScript/UI/forms.ts";
+  const source = 'import { booleanState } from "./dom.ts";';
+  const shared = "export function booleanState() {}\n";
+  const clipboard =
+    "export const writeClipboardText = (() => {\n return function writeClipboardText() {};\n})();";
+  const ok = () => interaction(path, source, shared + clipboard);
+  assert(
+    ok().includes("function booleanState(") &&
+      !ok().includes("writeClipboardText"),
+    "helper selection",
+  );
+  mustReject(
+    () =>
+      interaction(
+        path,
+        source.replace("booleanState", "booleanState as formState"),
+        shared + clipboard,
+      ),
+    /Unsupported DOM import/,
+  );
+  mustReject(
+    () => interaction(path, source, shared),
+    /clipboard helper boundaries/,
+  );
+  mustReject(
+    () => interaction(path, source, shared + shared + clipboard),
+    /duplicate DOM dependency/,
+  );
+  mustReject(() => interaction(path, source, clipboard), /Missing/);
+});
+
+// Exercise the real entry point with a failed compiler. The normal test runner
+// has no write or subprocess permission, so any unmodelled I/O fails the test.
+Deno.test("G03 G07 type check fails before writes and releases only its own lock", async () => {
+  const deno = Deno;
+  let lock: Uint8Array | undefined;
+  const files: string[] = [];
+  const io = {
+    version: deno.version,
+    build: deno.build,
+    errors: deno.errors,
+    execPath: deno.execPath,
+    readFileSync: (path: string) =>
+      path === generationLock && lock ? lock : deno.readFileSync(path),
+    lstatSync: (path: string) =>
+      path === generationLock && lock ? { isFile: true } : deno.lstatSync(path),
+    writeFile(path: string, bytes: Uint8Array) {
+      assert(path === generationLock && !lock, "unexpected write " + path);
+      lock = bytes;
+    },
+    remove(path: string) {
+      assert(path === generationLock && lock, "unexpected removal");
+      lock = undefined;
+    },
+    Command: class {
+      constructor(_exec: string, { args }: { args: string[] }) {
+        assert(
+          lock && args[0] === "check" && args.includes("--no-npm"),
+          "type check must run while locked",
+        );
+        files.push(...args);
+      }
+      output() {
+        return { success: false };
+      }
+    },
+  };
+  await withGlobals({ Deno: io }, async () => {
+    for (
+      const mode of ["generate-all", "generate-css", "generate-js"] as const
+    ) {
+      files.length = 0;
+      let failed = false;
+      try {
+        await generateSafely(mode);
+      } catch (error) {
+        assert(
+          String(error).includes("Deno failed: check"),
+          "unexpected failure " + String(error),
+        );
+        failed = true;
+      }
+      assert(failed && !lock, "type failure or lock not handled");
+      assert(
+        files.includes("TypeScript/JavaScript/generate.ts"),
+        "generator missing",
+      );
+      if (mode !== "generate-css") {
+        assert(
+          files.includes("TypeScript/UI/forms.ts") &&
+            files.includes("TypeScript/UI/dom.ts"),
+          "UI entry or dependency missing",
+        );
+      }
+      if (mode !== "generate-js") {
+        assert(files.includes("TypeScript/CSS/tokens.ts"), "tokens missing");
+      }
+    }
+    lock = new TextEncoder().encode("other");
+    await generateSafely("generate-js").then(() => {
+      throw Error("concurrent write");
+    }, (error) => {
+      assert(
+        String(error).includes("recovery pending"),
+        "unexpected conflict result",
+      );
+    });
+    assert(
+      new TextDecoder().decode(lock) === "other",
+      "other writer lock removed",
+    );
+  });
 });

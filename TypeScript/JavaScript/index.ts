@@ -1,4 +1,5 @@
 import {
+  assertReadable,
   GENERATED_JAVASCRIPT_TARGETS,
   generatedJavaScriptSourcePaths,
   type GeneratedJavaScriptTarget,
@@ -116,11 +117,10 @@ export async function verifyGeneratedJavaScriptTarget(
 
 export async function checkGeneratedJavaScriptTargets(
   readFile: (path: string) => Promise<Uint8Array>,
+  targets: readonly GeneratedJavaScriptTarget[] = GENERATED_JAVASCRIPT_TARGETS,
 ): Promise<readonly GeneratedJavaScriptIntegrityFailure[]> {
   const results = await Promise.all(
-    GENERATED_JAVASCRIPT_TARGETS.map((target) =>
-      verifyGeneratedJavaScriptTarget(target, readFile)
-    ),
+    targets.map((target) => verifyGeneratedJavaScriptTarget(target, readFile)),
   );
   return results.flat();
 }
@@ -148,12 +148,14 @@ async function main(args: readonly string[]): Promise<void> {
     if (typeof Deno === "undefined" || !Deno.readFile) {
       throw new Error("check-generated-js requires Deno.readFile.");
     }
+    assertReadable(args[1]);
     const failures = await checkGeneratedJavaScriptTargets(Deno.readFile);
     failures.forEach(printFailure);
     if (failures.length > 0) {
       Deno.exit?.(1);
       return;
     }
+    assertReadable(args[1]);
     printLine("check-generated-js-ok");
     return;
   }

@@ -148,11 +148,23 @@ export const CONTENT_FOUNDATION_BASE_CSS =
 }
 
 .adlaire-meta-row {
-  display: grid;
-  grid-template-columns: minmax(120px, 180px) 1fr;
+  display: flex;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
   gap: 20px;
   padding: 16px 0;
   border-bottom: 1px solid var(--adlaire-surface-border);
+}
+
+.adlaire-meta-row > * {
+  min-width: 0;
+  max-width: 100%;
+  margin-inline: 0;
+  flex: 1 1 10rem;
+}
+
+.adlaire-meta-row > :first-child {
+  flex: 0 1 11.25rem;
 }
 
 .adlaire-meta-row:last-child {

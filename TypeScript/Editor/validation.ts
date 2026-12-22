@@ -7,6 +7,7 @@ import {
   jsonValue,
   normalizeBlock,
   type ToolRegistry,
+  validBlockData,
 } from "./document.ts";
 import { isValidSelection } from "./selection.ts";
 import { editorError } from "./events.ts";
@@ -35,7 +36,14 @@ export function sanitizeBlock(
 ): EditorBlock {
   const normalized = registry ? normalizeBlock(block, registry) : block;
   const data = cloneJson(normalized.data ?? {});
-  sanitizeValue(data);
+  if (["paragraph", "quote", "heading", "callout"].includes(normalized.type)) {
+    sanitizeValue(data.text);
+  }
+  if (normalized.type === "list" && Array.isArray(data.items)) {
+    for (const item of data.items) {
+      if (isRecord(item)) sanitizeValue(item.content);
+    }
+  }
   if (normalized.type === "image" && !isSafeResource(data.src)) data.src = "";
   if (normalized.type === "file" && !isSafeResource(data.href)) data.href = "";
   return {
@@ -57,6 +65,22 @@ function result(
 ): EditorValidationResult {
   return { valid: errors.length === 0, errors, warnings };
 }
+export function validBlockMeta(meta: unknown): boolean {
+  if (!isRecord(meta)) return false;
+  const range = meta.sourceRange;
+  return (meta.createdAt === undefined || typeof meta.createdAt === "string") &&
+    (meta.updatedAt === undefined || typeof meta.updatedAt === "string") &&
+    (meta.locked === undefined || typeof meta.locked === "boolean") &&
+    (meta.validationState === undefined ||
+      ["valid", "invalid", "warning"].some((v) =>
+        v === meta.validationState
+      )) &&
+    (range === undefined ||
+      (isRecord(range) && typeof range.start === "number" &&
+        typeof range.end === "number" && Number.isSafeInteger(range.start) &&
+        Number.isSafeInteger(range.end) &&
+        range.start >= 0 && range.end >= range.start));
+}
 export function inspectStructure(
   document: EditorDocument,
   registry?: ToolRegistry,
@@ -70,6 +94,16 @@ export function inspectStructure(
   if (
     typeof document.schemaVersion !== "string" || !document.schemaVersion.trim()
   ) return editorError("document.schemaVersion.required", "Missing schema.");
+  if (
+    Object.keys(document).some((key) =>
+      !["id", "blocks", "schemaVersion", "meta"].includes(key)
+    )
+  ) {
+    return editorError(
+      "document.invalid",
+      "Use document metadata for extension fields.",
+    );
+  }
   if (document.meta !== undefined && !isRecord(document.meta)) {
     return editorError("document.meta.invalid", "Invalid document metadata.");
   }
@@ -79,21 +113,29 @@ export function inspectStructure(
     path: (string | number)[],
   ): EditorError | undefined {
     for (const [index, block] of blocks.entries()) {
-      const at = [...path, index];
+      const at = () => [...path, index];
       if (
         !isRecord(block) || typeof block.id !== "string" || !block.id.trim() ||
         typeof block.type !== "string" || !block.type.trim() ||
         !isRecord(block.data) ||
-        (block.meta !== undefined &&
-          (!isRecord(block.meta) ||
-            (block.meta.locked !== undefined &&
-              typeof block.meta.locked !== "boolean")))
+        Object.keys(block).some((key) =>
+          !["id", "type", "data", "meta", "children"].includes(key)
+        ) ||
+        (block.meta !== undefined && !isRecord(block.meta))
       ) {
         return editorError(
           "block.invalid",
           "Invalid block, ID, type or data.",
           undefined,
-          at,
+          at(),
+        );
+      }
+      if (block.meta !== undefined && !validBlockMeta(block.meta)) {
+        return editorError(
+          "block.meta.invalid",
+          "Invalid block metadata.",
+          block.id,
+          at(),
         );
       }
       if (ids.has(block.id)) {
@@ -101,20 +143,20 @@ export function inspectStructure(
           "block.id.duplicate",
           "Duplicate block ID.",
           block.id,
-          at,
+          at(),
         );
       }
       ids.add(block.id);
       if (block.children !== undefined) {
-        if (!Array.isArray(block.children) || at.length > 120) {
+        if (!Array.isArray(block.children) || path.length >= 120) {
           return editorError(
             "block.children.invalid",
             "Invalid or too deeply nested children.",
             block.id,
-            at,
+            at(),
           );
         }
-        const error = visit(block.children, [...at, "children"]);
+        const error = visit(block.children, [...at(), "children"]);
         if (error) return error;
         if (
           block.children.length && registry &&
@@ -124,7 +166,7 @@ export function inspectStructure(
             "block.children.notAllowed",
             "Nested blocks not allowed.",
             block.id,
-            at,
+            at(),
           );
         }
       }
@@ -142,16 +184,16 @@ export function inspectDocument(
     warnings: EditorError[] = [],
     pending: Pending = [];
   registry ??= createDefaultBlockRegistry();
-  const issue = inspectStructure(document, registry);
+  const issue = jsonValue(document)
+    ? inspectStructure(document, registry)
+    : editorError("document.invalid", "Expected finite JSON values.");
   if (issue) errors.push(issue);
-  else if (!jsonValue(document)) {
-    errors.push(
-      editorError("document.invalid", "Expected finite JSON values."),
-    );
-  } else {
+  else {
     const visit = (blocks: EditorBlock[]) => {
       for (const block of blocks) {
-        if (block.type === "unsupported") {
+        if (
+          block.type === "unsupported" || !registry?.has(block.type, "block")
+        ) {
           warnings.push(
             editorError(
               "block.unsupported",
@@ -160,8 +202,18 @@ export function inspectDocument(
             ),
           );
         }
+        const validFields = validBlockData(block.type, block.data);
+        if (!validFields) {
+          errors.push(
+            editorError(
+              "block.data.invalid",
+              "Invalid block fields.",
+              block.id,
+            ),
+          );
+        }
         const validate = registry?.get(block.type, "block")?.validate;
-        if (validate) {
+        if (validate && validFields) {
           const error = editorError(
             "block.data.invalid",
             "Block data is invalid.",
@@ -260,5 +312,4 @@ function sanitizeValue(value: unknown): void {
   ) {
     delete record.href;
   }
-  for (const key of Object.keys(record)) sanitizeValue(record[key]);
 }
