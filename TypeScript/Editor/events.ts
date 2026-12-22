@@ -8,7 +8,8 @@ export class EventBus {
     return () => this.#listeners.delete(listener);
   }
 
-  #queue: EditorEvent[] = [];
+  #queue: Array<() => void> = [];
+  #generation = 0;
   #draining = false;
 
   // Flush complete transactions in commit order, including edits by subscribers.
@@ -19,7 +20,7 @@ export class EventBus {
       return work();
     } finally {
       try {
-        for (const event of this.#queue) this.#deliver(event);
+        for (const deliver of this.#queue) deliver();
       } finally {
         this.#queue.length = 0;
         this.#draining = false;
@@ -27,18 +28,26 @@ export class EventBus {
     }
   }
 
-  emit(event: EditorEvent): void {
-    // A subscriber can receive and mutate the returned request before the
-    // current batch drains. Keep that reference out of the queue.
-    const queued = event.type === "save:requested" ||
-        event.type === "publish:requested"
-      ? structuredClone(event)
-      : event;
-    this.batch(() => this.#queue.push(queued));
+  emit(event: EditorEvent, current: () => boolean = () => true): void {
+    const generation = this.#generation;
+    // With no listeners an unobserved document need not be cloned.
+    if (!this.#listeners.size && !this.#draining) return;
+    const queued = event.type === "document:changed" && !this.#listeners.size
+      ? event
+      : structuredClone(event);
+    this.batch(() =>
+      this.#queue.push(() =>
+        this.#deliver(
+          queued,
+          () => generation === this.#generation && current(),
+        )
+      )
+    );
   }
 
-  #deliver(event: EditorEvent): void {
+  #deliver(event: EditorEvent, current: () => boolean): void {
     for (const listener of [...this.#listeners]) {
+      if (!current()) break;
       try {
         listener(structuredClone(event));
       } catch (error) {
@@ -48,6 +57,7 @@ export class EventBus {
   }
 
   clear(): void {
+    this.#generation++;
     this.#listeners.clear();
   }
 }

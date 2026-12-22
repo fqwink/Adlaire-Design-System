@@ -130,12 +130,18 @@ export class HeadlessEditorController implements EditorController {
     const defaultBlock = config.defaultBlock ?? "paragraph";
     this.#registry = createDefaultBlockRegistry(config.tools ?? []);
     // Checking a button must never run application callbacks.
+    const builtins = createDefaultBlockRegistry();
     this.#preflight = createDefaultBlockRegistry(
       (config.tools ?? []).map((tool) => ({
         type: tool.type,
         kind: tool.kind,
         allowsChildren: tool.allowsChildren,
-        ...(tool.merge ? { merge: (left: unknown) => left } : {}),
+        ...(tool.merge
+          ? {
+            merge: builtins.get(tool.type, "block")?.merge ??
+              ((left: unknown) => left),
+          }
+          : {}),
       })),
     );
     if (!this.#registry.has(defaultBlock)) {
@@ -239,7 +245,7 @@ export class HeadlessEditorController implements EditorController {
     }
     let candidate: EditorDocument;
     try {
-      candidate = normalizeDocument(document, this.#registry);
+      candidate = normalizeDocument(cloneDocument(document), this.#registry);
     } catch {
       this.#emitError(
         editorError("block.data.invalid", "Unable to normalize document."),
@@ -325,7 +331,7 @@ export class HeadlessEditorController implements EditorController {
       "single",
     );
     if (!validation.ok) return this.#fail(validation.error);
-    const dispatchCommand = validation.command;
+    const dispatchCommand = cloneJson(validation.command);
     if (dispatchCommand.type === "set-selection") {
       return this.#setSelection(commandSelection(dispatchCommand));
     }
@@ -407,7 +413,7 @@ export class HeadlessEditorController implements EditorController {
         : !sameData(before.document, document);
       const selected = !sameSelection(before.selection, selection);
       if (changed) {
-        check = inspectDocument(document, this.#registry);
+        check = inspectDocument(document, this.#registry, selection);
         const error = check.current.errors.find((e) =>
           e.code !== "validation.pending"
         );
@@ -639,7 +645,9 @@ export class HeadlessEditorController implements EditorController {
     };
     if (response.error !== undefined) {
       this.#saveState.error = response.error.trim() || "Save failed.";
+      const failure = this.getSaveState();
       this.#emitError(editorError("save.failed", this.#saveState.error));
+      return failure;
     }
     return this.getSaveState();
   }
@@ -718,28 +726,20 @@ export class HeadlessEditorController implements EditorController {
       this.#publishState.error = response.error.trim() || "Publish failed.";
       delete this.#publishState.lastCompletedAt;
       const failure = this.getPublishState();
-      this.#emitError(
-        editorError(
-          "publish.failed",
-          this.#publishState.error ?? "Publish failed.",
-        ),
-      );
-      this.#events.emit({
-        type: "publish:failed",
-        state: failure,
+      this.#events.batch(() => {
+        this.#emitError(editorError("publish.failed", failure.error!));
+        this.#events.emit({ type: "publish:failed", state: failure });
       });
-      return this.getPublishState();
+      return failure;
     }
     if (this.#publishingRevision === this.#revision) {
       this.#publishState.lastCompletedAt = new Date().toISOString();
     } else {
       delete this.#publishState.lastCompletedAt;
     }
-    this.#events.emit({
-      type: "publish:completed",
-      state: this.getPublishState(),
-    });
-    return this.getPublishState();
+    const completed = this.getPublishState();
+    this.#events.emit({ type: "publish:completed", state: completed });
+    return completed;
   }
 
   failPublish(error: string, requestId?: number): PublishState {
@@ -753,7 +753,24 @@ export class HeadlessEditorController implements EditorController {
 
   destroy(): void {
     this.#epoch++;
+    this.#revision++;
     this.#events.clear();
+    this.#saving = undefined;
+    this.#publishingRevision = -1;
+    this.#saveState = { dirty: this.#saveState.dirty, saving: false };
+    this.#publishState = { publishing: false };
+    if (this.#validation.errors.some((e) => e.code === "validation.pending")) {
+      this.#validation = {
+        valid: false,
+        errors: [
+          editorError(
+            "validation.cancelled",
+            "Validation cancelled. Reload or edit the document to revalidate.",
+          ),
+        ],
+        warnings: [],
+      };
+    }
   }
 
   #setSelection(
@@ -843,10 +860,13 @@ export class HeadlessEditorController implements EditorController {
     const report = (validation: EditorValidationResult) => {
       if (this.#revision !== revision) return;
       this.#validation = validation;
-      this.#events.emit({ type: "validation:changed", validation });
+      const current = () => this.#revision === revision;
+      this.#events.emit({ type: "validation:changed", validation }, current);
       for (const error of validation.errors) {
         if (revision !== this.#revision) return;
-        if (error.code !== "validation.pending") this.#emitError(error);
+        if (error.code !== "validation.pending") {
+          this.#events.emit({ type: "error", error }, current);
+        }
       }
     };
     report(check.current);

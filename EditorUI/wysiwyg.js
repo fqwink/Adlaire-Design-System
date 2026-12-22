@@ -17,7 +17,10 @@ function booleanState(active) {
   return active ? "true" : "false";
 }
 function setBooleanAttribute(target, attribute, active) {
-  target.setAttribute(attribute, booleanState(active));
+  const value = booleanState(active);
+  if (target.getAttribute(attribute) !== value) {
+    target.setAttribute(attribute, value);
+  }
 }
 function setOpenState(target, open) {
   if (target.hidden !== !open) target.hidden = !open;
@@ -113,16 +116,20 @@ function setOptionalText(target, value) {
   function editingText(source) {
     return source?.closest("input,textarea,select") || (source instanceof HTMLElement ? source.isContentEditable : source?.parentElement?.isContentEditable);
   }
+  function syncModeEntry(root) {
+    const items = editorItems(root, "[data-adlaire-wysiwyg-mode]");
+    const available = items.filter(isAvailableItem);
+    const entry = available.find((item)=>item.getAttribute("data-adlaire-wysiwyg-mode") === root.getAttribute("data-adlaire-wysiwyg-mode")) ?? available[0];
+    for (const item of items)item.tabIndex = item === entry ? 0 : -1;
+  }
   function setMode(root, mode) {
     root.setAttribute("data-adlaire-wysiwyg-mode", mode);
     editorItems(root, "[data-adlaire-wysiwyg-mode]").forEach((trigger)=>{
       const selected = trigger.getAttribute("data-adlaire-wysiwyg-mode") === mode;
       setBooleanAttribute(trigger, "aria-pressed", selected);
-      if (trigger instanceof HTMLElement) {
-        trigger.setAttribute("tabindex", selected ? "0" : "-1");
-      }
       trigger.classList.toggle("is-selected", selected);
     });
+    syncModeEntry(root);
   }
   function targetFor(trigger) {
     const selector = trigger.getAttribute("data-adlaire-wysiwyg-target") ?? trigger.getAttribute("aria-controls");
@@ -362,6 +369,37 @@ function setOptionalText(target, value) {
       if (selectedBlock) selectBlock(selectedBlock);
     });
   }
+  new MutationObserver((records)=>{
+    const roots = new Set();
+    for (const record of records){
+      if (!(record.target instanceof Element)) continue;
+      const owner = editorRoot(record.target);
+      if (owner) roots.add(owner);
+      for (const node of record.type === "childList" ? Array.from(record.addedNodes) : [
+        record.target
+      ]){
+        if (!(node instanceof Element)) continue;
+        if (node.matches(".adlaire-wysiwyg")) roots.add(node);
+        for (const nested of safeScopedQueryAll(node, ".adlaire-wysiwyg")){
+          roots.add(nested);
+        }
+      }
+    }
+    for (const root of roots)syncModeEntry(root);
+  }).observe(document, {
+    subtree: true,
+    childList: true,
+    attributeFilter: [
+      "disabled",
+      "aria-disabled",
+      "inert",
+      "hidden",
+      "aria-hidden",
+      "style",
+      "class",
+      "data-adlaire-wysiwyg-mode"
+    ]
+  });
   initializeWysiwygState();
   initializeCompositeState(".adlaire-wysiwyg-slash-menu, .adlaire-wysiwyg-mobile-sheet", "[data-adlaire-wysiwyg-slash-item], .adlaire-wysiwyg-slash-item");
   initializeCompositeState(".adlaire-wysiwyg-suggestion-card, .adlaire-wysiwyg-assist-panel", "[data-adlaire-wysiwyg-suggestion], .adlaire-wysiwyg-suggestion, .adlaire-wysiwyg-assist-suggestion");

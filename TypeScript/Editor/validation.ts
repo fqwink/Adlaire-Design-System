@@ -260,19 +260,37 @@ export function inspectDocument(
     : undefined;
   return { current, ready };
 }
+// Public validation must refer to one version, including across callbacks.
+function inspectInput(
+  document: EditorDocument,
+  registry?: ToolRegistry,
+  selection?: EditorSelection | null,
+) {
+  if (!jsonValue(document)) return inspectDocument(document, registry);
+  if (selection !== undefined && !jsonValue(selection)) {
+    return {
+      current: result(
+        [editorError("selection.invalid", "Invalid selection.")],
+        [],
+      ),
+      ready: undefined,
+    };
+  }
+  return inspectDocument(cloneJson(document), registry, cloneJson(selection));
+}
 export function validateDocument(
   document: EditorDocument,
   registry?: ToolRegistry,
   selection?: EditorSelection | null,
 ): EditorValidationResult {
-  return inspectDocument(document, registry, selection).current;
+  return inspectInput(document, registry, selection).current;
 }
 export async function validateDocumentAsync(
   document: EditorDocument,
   registry?: ToolRegistry,
   selection?: EditorSelection | null,
 ): Promise<EditorValidationResult> {
-  const { current, ready } = inspectDocument(document, registry, selection);
+  const { current, ready } = inspectInput(document, registry, selection);
   return ready ? await ready : current;
 }
 export function validateBlock(

@@ -16,9 +16,46 @@ import {
 import {
   assertReadable,
   generationLock,
+  pendingPath,
   recoveryPath,
 } from "../JavaScript/manifest.ts";
 import { assert, assertEquals, unique, withGlobals } from "./assertions.ts";
+
+Deno.test("V10 responsive conditions use the approved inclusive breakpoints", () => {
+  const widths = { sm: 480, md: 768, lg: 1024, xl: 1200 };
+  const tokens = Deno.readTextFileSync("Tokens/breakpoints.css");
+  assertEquals(
+    [...tokens.matchAll(/--adlaire-breakpoint-(\w+):\s*(\d+)px;/g)].map(
+      (m) => [m[1], +m[2]],
+    ),
+    Object.entries(widths),
+    "V10 Tokens/breakpoints.css",
+  );
+  const { sm, md, lg } = widths;
+  const expected: Record<string, number[]> = {
+    "UI/layout.css": [lg, md, sm, md],
+    "UI/grid.css": [md, sm],
+    "UI/components.css": [sm, sm],
+    "UI/forms.css": [sm],
+    "UI/content.css": [sm, lg, md, sm],
+    "UI/site.css": [md, sm],
+    "EditorUI/wysiwyg.css": [md, sm],
+    "UI/components.js": [md, md],
+    "TypeScript/UI/components.ts": [md, md],
+  };
+  for (const [path, limits] of Object.entries(expected)) {
+    const declarations = [
+      ...Deno.readTextFileSync(path).matchAll(
+        /\((min|max)-width:\s*(\d+)px\)/g,
+      ),
+    ];
+    assertEquals(
+      declarations.map((m) => m[0]),
+      limits.map((w) => "(max-width: " + w + "px)"),
+      "V10 " + path,
+    );
+  }
+});
 
 Deno.test("CSS compiler manifest mirrors generated CSS targets", () => {
   const manifest = getCssCompilerManifest();
@@ -247,6 +284,11 @@ Deno.test("G01 G06 G07 placement, recovery and verification across failures", as
       names.length,
       "input",
       "backup",
+      "atRename",
+      "atRestore",
+      "atRemoval",
+      "duringLink",
+      "short",
       "restore",
       "external",
       "postcheck",
@@ -255,7 +297,7 @@ Deno.test("G01 G06 G07 placement, recovery and verification across failures", as
     ]
   ) {
     const overlay = new Map(originals);
-    let count = 0;
+    let count = 0, injected = false;
     const read = (p: string) => overlay.get(p) ?? deno.readFileSync(p);
     const io = {
       version: deno.version,
@@ -267,7 +309,8 @@ Deno.test("G01 G06 G07 placement, recovery and verification across failures", as
       readTextFileSync: (p: string) => new TextDecoder().decode(read(p)),
       writeFile(p: string, b: Uint8Array) {
         assert(!overlay.has(p), "file already exists " + p);
-        if (p === recoveryPath && fault === "backup") {
+        if (p === pendingPath && fault === "backup") {
+          overlay.set(p, b.slice(0, 19));
           throw Error("backup failure");
         }
         overlay.set(p, b);
@@ -278,17 +321,32 @@ Deno.test("G01 G06 G07 placement, recovery and verification across failures", as
         return {
           close() {},
           write(b: Uint8Array) {
-            overlay.set(p, b);
-            return b.length;
+            const n = fault === "short" ? Math.min(3, b.length) : b.length;
+            const prior = overlay.get(p)!;
+            overlay.set(p, new Uint8Array([...prior, ...b.subarray(0, n)]));
+            return n;
           },
         };
+      },
+      link(from: string, to: string) {
+        if (fault === "duringLink" && to === first && count === 1) {
+          overlay.set(to, outside);
+        }
+        if (overlay.has(to)) throw Error("injected failure");
+        overlay.set(to, overlay.get(from)!);
       },
       rename(from: string, to: string) {
         assert(overlay.has(recoveryPath), "missing journal before rename");
         count++;
         if (
+          (fault === "atRename" && count === 1) ||
+          (fault === "atRestore" && count === 3)
+        ) overlay.set(from, outside);
+        if (
           count === fault ||
-          (["restore", "external", "corrupt"].includes(String(fault)) &&
+          (["restore", "external", "corrupt", "atRestore"].includes(
+            String(fault),
+          ) &&
             count === 2)
         ) {
           if (fault === "external") overlay.set(first, outside);
@@ -303,6 +361,10 @@ Deno.test("G01 G06 G07 placement, recovery and verification across failures", as
         overlay.delete(from);
       },
       remove(p: string) {
+        if (fault === "atRemoval" && p === recoveryPath && !injected) {
+          injected = true;
+          overlay.set(first, outside);
+        }
         assert(overlay.delete(p), "unexpected cleanup " + p);
       },
     };
@@ -318,7 +380,7 @@ Deno.test("G01 G06 G07 placement, recovery and verification across failures", as
           if (fault === "postcheck") throw Error("verification failure");
           return Promise.resolve();
         });
-      if (fault === "success") await run();
+      if (fault === "success" || fault === "short") await run();
       else {
         await refused(
           run,
@@ -327,6 +389,35 @@ Deno.test("G01 G06 G07 placement, recovery and verification across failures", as
       }
       if (fault === "input" || fault === "backup") {
         assert(count === 0, "premature placement");
+      }
+      if (fault === "backup") {
+        assert(
+          overlay.get(pendingPath)?.length === 19 && !overlay.has(recoveryPath),
+          "R04 distinguish short journal",
+        );
+        await refused(() => assertReadable(), /recovery pending/);
+        overlay.delete(pendingPath);
+      }
+      if (
+        ["atRename", "atRestore", "atRemoval", "duringLink"].includes(
+          String(fault),
+        )
+      ) {
+        assert(
+          overlay.has(recoveryPath) && read(first) === outside,
+          "R01-R03 retain external version " + fault,
+        );
+        await refused(() => generateSafely("recover"), /Concurrent change/);
+        if (fault === "duringLink") {
+          const previous = [...overlay.keys()].find((p) =>
+            p.endsWith(".previous")
+          );
+          assert(previous, "retain displaced file");
+          assertEquals(read(previous), originals.get(first), "same bytes");
+          overlay.delete(previous);
+        }
+        overlay.set(first, originals.get(first)!);
+        await generateSafely("recover");
       }
       if (fault === "input") overlay.delete(input);
       if (["external", "restore", "corrupt"].includes(String(fault))) {
@@ -353,7 +444,11 @@ Deno.test("G01 G06 G07 placement, recovery and verification across failures", as
         !overlay.has(generationLock) && overlay.size === names.length,
         "journal, lock or temporary file leaked",
       );
-      for (const [p, bytes] of fault === "success" ? next : originals) {
+      for (
+        const [p, bytes] of fault === "success" || fault === "short"
+          ? next
+          : originals
+      ) {
         assertEquals(read(p), bytes, "byte mismatch " + fault + " " + p);
       }
     });

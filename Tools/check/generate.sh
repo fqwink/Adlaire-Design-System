@@ -13,10 +13,26 @@ class UniqueKeys < Hash
 end
 
 def check_state(mode)
-  markers = %w[Tokens/.adlaire-generation.lock]
+  markers = %w[Tokens/.adlaire-generation.lock Tokens/.adlaire-recovery.json.pending]
   markers << "Tokens/.adlaire-recovery.json" unless mode == "--recover"
   markers.each do |path|
     abort("[Generation] generation or recovery pending: #{path}") if File.exist?(path) || File.symlink?(path)
+  end
+end
+
+# V02: include untracked inputs and tests. Never follow a link outside this checkout.
+def snapshot(dir, digest)
+  Dir.children(dir).sort.each do |entry|
+    next if entry == ".DS_Store" || (dir == "." && %w[.git Work].include?(entry))
+    path = File.join(dir, entry)
+    stat = File.lstat(path)
+    if stat.directory?
+      snapshot(path, digest)
+    elsif stat.file?
+      digest.update(path).update("\0").update(Digest::SHA256.file(path).digest)
+    else
+      abort("[V02] expected a regular file or directory, got #{stat.ftype}: #{path}")
+    end
   end
 end
 
@@ -35,8 +51,8 @@ if mode == "--inspect-contract"
     inventory.fetch("typescriptSources").values.flatten
   paths.each do |path|
     abort("[Generation] unexpected path: #{path}") unless path.match?(%r{\A(?:UI|EditorUI|Tokens|TypeScript)/(?:[\w-]+/)*[\w-]+(?:\.test)?\.(?:ts|css|js)\z}) && File.lstat(path).file?
-    digest.update(path).update("\0").update(Digest::SHA256.file(path).digest)
   end
+  snapshot(".", digest)
   check_state(mode)
   puts "#{image} #{digest.hexdigest}"
 else

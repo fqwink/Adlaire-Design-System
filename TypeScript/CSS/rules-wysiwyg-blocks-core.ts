@@ -21,6 +21,11 @@ export const WYSIWYG_BLOCKS_CORE_CSS = `
   transition: border-color var(--adlaire-transition-fast), box-shadow var(--adlaire-transition-fast);
 }
 
+/* Keep the mobile single-column rule at the same specificity. */
+.adlaire-wysiwyg-block:where(:has(> .adlaire-wysiwyg-block-label:first-child)) {
+  grid-template-columns: fit-content(45%) minmax(0, 1fr);
+}
+
 .adlaire-wysiwyg-block:hover,
 .adlaire-wysiwyg-block:focus-within,
 .adlaire-wysiwyg-block-selected,
@@ -50,6 +55,10 @@ export const WYSIWYG_BLOCKS_CORE_CSS = `
   min-width: 0;
   color: var(--adlaire-surface-text);
   line-height: 1.8;
+}
+
+.adlaire-wysiwyg-block:not(.adlaire-wysiwyg-block-code) > .adlaire-wysiwyg-block-content {
+  overflow-wrap: anywhere;
 }
 
 .adlaire-wysiwyg-placeholder {

@@ -145,7 +145,7 @@ function createDefaultInlineTools() {
 }
 async function pasteBlock(tool, raw, fallback) {
   if (!isRecord(raw) || !jsonValue(raw)) return;
-  if (fallback !== undefined && blockFields.has(tool.type) && !validBlockData(tool.type, raw)) return;
+  if (blockFields.has(tool.type) && !validBlockData(tool.type, raw)) throw new TypeError("Invalid paste data: " + tool.type);
   const normalized = tool.normalize ? tool.normalize(cloneJson(raw)) : raw;
   if (!isRecord(normalized) || !jsonValue(normalized) || !validBlockData(tool.type, normalized)) return;
   // Take a detached copy before waiting for asynchronous validation.
@@ -358,7 +358,7 @@ function validateInlineContent(value) {
       ].includes(k))) {
       return false;
     }
-    if (item.type !== "text" || typeof item.text !== "string") return false;
+    if (item.type !== "text" || typeof item.text !== "string" || !item.text.isWellFormed()) return false;
     return item.marks === undefined || Array.isArray(item.marks) && item.marks.every(isInlineMark);
   });
 }
@@ -443,7 +443,7 @@ function validBlockData(type, data) {
     case "unsupported":
       return typeof data.originalType === "string" && isRecord(data.originalData);
     case "code":
-      return typeof data.code === "string" && (data.language === undefined || typeof data.language === "string");
+      return typeof data.code === "string" && data.code.isWellFormed() && (data.language === undefined || typeof data.language === "string");
     case "heading":
       return isLevel(data.level) && validateInlineContent(data.text);
     case "callout":
@@ -772,7 +772,7 @@ return { createEmptyDocument, cloneDocument, cloneJson, createBlock, createId, T
 const module_selection = (() => {
 const { findBlock, flattenBlocks } = module_document;
 function textBoundary(text, offset) {
-  return offset <= text.length && !(offset > 0 && /[\uD800-\uDBFF]/.test(text.charAt(offset - 1)) && /[\uDC00-\uDFFF]/.test(text.charAt(offset)));
+  return text.isWellFormed() && offset <= text.length && !(offset > 0 && /[\uD800-\uDBFF]/.test(text.charAt(offset - 1)) && /[\uDC00-\uDFFF]/.test(text.charAt(offset)));
 }
 function isValidPosition(document, position) {
   const block = position && findBlock(document, position.blockId);
@@ -841,7 +841,7 @@ function sameSelection(left, right) {
 function normalizePosition(position) {
   return {
     blockId: position.blockId,
-    ...position.path ? {
+    ...position.path?.length ? {
       path: [
         ...position.path
       ]
@@ -861,6 +861,7 @@ class EventBus {
     return ()=>this.#listeners.delete(listener);
   }
   #queue = [];
+  #generation = 0;
   #draining = false;
   // Flush complete transactions in commit order, including edits by subscribers.
   batch(work) {
@@ -870,23 +871,25 @@ class EventBus {
       return work();
     } finally{
       try {
-        for (const event of this.#queue)this.#deliver(event);
+        for (const deliver of this.#queue)deliver();
       } finally{
         this.#queue.length = 0;
         this.#draining = false;
       }
     }
   }
-  emit(event) {
-    // A subscriber can receive and mutate the returned request before the
-    // current batch drains. Keep that reference out of the queue.
-    const queued = event.type === "save:requested" || event.type === "publish:requested" ? structuredClone(event) : event;
-    this.batch(()=>this.#queue.push(queued));
+  emit(event, current = ()=>true) {
+    const generation = this.#generation;
+    // With no listeners an unobserved document need not be cloned.
+    if (!this.#listeners.size && !this.#draining) return;
+    const queued = event.type === "document:changed" && !this.#listeners.size ? event : structuredClone(event);
+    this.batch(()=>this.#queue.push(()=>this.#deliver(queued, ()=>generation === this.#generation && current())));
   }
-  #deliver(event) {
+  #deliver(event, current) {
     for (const listener of [
       ...this.#listeners
     ]){
+      if (!current()) break;
       try {
         listener(structuredClone(event));
       } catch (error) {
@@ -895,6 +898,7 @@ class EventBus {
     }
   }
   clear() {
+    this.#generation++;
     this.#listeners.clear();
   }
 }
@@ -1082,11 +1086,24 @@ function inspectDocument(document, registry, selection) {
     ready
   };
 }
+// Public validation must refer to one version, including across callbacks.
+function inspectInput(document, registry, selection) {
+  if (!jsonValue(document)) return inspectDocument(document, registry);
+  if (selection !== undefined && !jsonValue(selection)) {
+    return {
+      current: result([
+        editorError("selection.invalid", "Invalid selection.")
+      ], []),
+      ready: undefined
+    };
+  }
+  return inspectDocument(cloneJson(document), registry, cloneJson(selection));
+}
 function validateDocument(document, registry, selection) {
-  return inspectDocument(document, registry, selection).current;
+  return inspectInput(document, registry, selection).current;
 }
 async function validateDocumentAsync(document, registry, selection) {
-  const { current, ready } = inspectDocument(document, registry, selection);
+  const { current, ready } = inspectInput(document, registry, selection);
   return ready ? await ready : current;
 }
 function validateBlock(block, registry) {
@@ -1147,10 +1164,11 @@ function applyCommand(document, command, registry) {
     }
     return failed(copy, editorError("document.invalid", "Expected a JSON document."));
   }
-  const result = prepareRevision(document, command, registry);
+  const original = cloneJson(document);
+  const result = prepareRevision(original, command, registry);
   if (result.changed) {
     const error = inspectDocument(result.document, registry).current.errors.find((e)=>e.code !== "validation.pending");
-    if (error) return failed(cloneJson(document), error);
+    if (error) return failed(original, error);
   }
   return {
     ...result,
@@ -1292,12 +1310,7 @@ function runInsertBlock(document, payload, registry) {
       payload.block
     ]
   })){
-    if ((Object.keys(child.data).length || [
-      "image",
-      "file",
-      "list",
-      "unsupported"
-    ].includes(child.type)) && !validUpdate(child.type, child.data)) {
+    if (!validUpdate(child.type, child.data)) {
       return failed(document, editorError("block.data.invalid", "Invalid block data.", child.id));
     }
   }
@@ -1538,16 +1551,27 @@ function runMergeBlock(document, payload, registry) {
   if (!isRecord(mergedData) || !jsonValue(mergedData) || !validUpdate(target.type, mergedData)) {
     return failed(document, editorError("block.merge.invalid", "Invalid merge result."));
   }
+  const merged = normalizeBlock({
+    ...withoutRange(target),
+    data: mergedData
+  }, registry);
+  // Compare after normalization as well. A user-supplied normalizer can
+  // otherwise discard content even when merge itself was lossless.
+  const defaults = createDefaultBlockRegistry();
+  const standard = defaults.get(target.type, "block");
+  if (standard && target.type !== "component") {
+    const expected = standard.merge?.(cloneJson(target.data), cloneJson(source.data));
+    if (!isRecord(expected) || !sameData(merged.data, normalizeBlock({
+      ...target,
+      data: expected
+    }, defaults).data)) {
+      return failed(document, editorError("block.merge.invalid", "Merge would discard or change content.", target.id));
+    }
+  }
   const withoutSource = removeBlockById(document.blocks, source.id).blocks;
   return changed({
     ...document,
-    blocks: updateBlockById(withoutSource, target.id, (block)=>registry ? normalizeBlock({
-        ...withoutRange(block),
-        data: mergedData
-      }, registry) : {
-        ...withoutRange(block),
-        data: mergedData
-      })
+    blocks: updateBlockById(withoutSource, target.id, ()=>merged)
   });
 }
 function runSetDocumentMeta(document, payload) {
@@ -1938,12 +1962,13 @@ class HeadlessEditorController {
     const defaultBlock = config.defaultBlock ?? "paragraph";
     this.#registry = createDefaultBlockRegistry(config.tools ?? []);
     // Checking a button must never run application callbacks.
+    const builtins = createDefaultBlockRegistry();
     this.#preflight = createDefaultBlockRegistry((config.tools ?? []).map((tool)=>({
         type: tool.type,
         kind: tool.kind,
         allowsChildren: tool.allowsChildren,
         ...tool.merge ? {
-          merge: (left)=>left
+          merge: builtins.get(tool.type, "block")?.merge ?? ((left)=>left)
         } : {}
       })));
     if (!this.#registry.has(defaultBlock)) {
@@ -2030,7 +2055,7 @@ class HeadlessEditorController {
     }
     let candidate;
     try {
-      candidate = normalizeDocument(document, this.#registry);
+      candidate = normalizeDocument(cloneDocument(document), this.#registry);
     } catch  {
       this.#emitError(editorError("block.data.invalid", "Unable to normalize document."));
       return;
@@ -2120,7 +2145,7 @@ class HeadlessEditorController {
   #dispatch(command) {
     const validation = validateDispatchCommand(command, this.#readOnly, "single");
     if (!validation.ok) return this.#fail(validation.error);
-    const dispatchCommand = validation.command;
+    const dispatchCommand = cloneJson(validation.command);
     if (dispatchCommand.type === "set-selection") {
       return this.#setSelection(commandSelection(dispatchCommand));
     }
@@ -2201,7 +2226,7 @@ class HeadlessEditorController {
       const changed = commands.length === 1 ? before.document !== document : !sameData(before.document, document);
       const selected = !sameSelection(before.selection, selection);
       if (changed) {
-        check = inspectDocument(document, this.#registry);
+        check = inspectDocument(document, this.#registry, selection);
         const error = check.current.errors.find((e)=>e.code !== "validation.pending");
         if (error) return this.#fail(error);
         if (this.#readOnly || epoch !== this.#epoch || before.document !== this.#document) {
@@ -2414,7 +2439,9 @@ class HeadlessEditorController {
     };
     if (response.error !== undefined) {
       this.#saveState.error = response.error.trim() || "Save failed.";
+      const failure = this.getSaveState();
       this.#emitError(editorError("save.failed", this.#saveState.error));
+      return failure;
     }
     return this.getSaveState();
   }
@@ -2495,23 +2522,26 @@ class HeadlessEditorController {
       this.#publishState.error = response.error.trim() || "Publish failed.";
       delete this.#publishState.lastCompletedAt;
       const failure = this.getPublishState();
-      this.#emitError(editorError("publish.failed", this.#publishState.error ?? "Publish failed."));
-      this.#events.emit({
-        type: "publish:failed",
-        state: failure
+      this.#events.batch(()=>{
+        this.#emitError(editorError("publish.failed", failure.error));
+        this.#events.emit({
+          type: "publish:failed",
+          state: failure
+        });
       });
-      return this.getPublishState();
+      return failure;
     }
     if (this.#publishingRevision === this.#revision) {
       this.#publishState.lastCompletedAt = new Date().toISOString();
     } else {
       delete this.#publishState.lastCompletedAt;
     }
+    const completed = this.getPublishState();
     this.#events.emit({
       type: "publish:completed",
-      state: this.getPublishState()
+      state: completed
     });
-    return this.getPublishState();
+    return completed;
   }
   failPublish(error, requestId) {
     if (typeof error !== "string") return this.getPublishState();
@@ -2525,7 +2555,26 @@ class HeadlessEditorController {
   }
   destroy() {
     this.#epoch++;
+    this.#revision++;
     this.#events.clear();
+    this.#saving = undefined;
+    this.#publishingRevision = -1;
+    this.#saveState = {
+      dirty: this.#saveState.dirty,
+      saving: false
+    };
+    this.#publishState = {
+      publishing: false
+    };
+    if (this.#validation.errors.some((e)=>e.code === "validation.pending")) {
+      this.#validation = {
+        valid: false,
+        errors: [
+          editorError("validation.cancelled", "Validation cancelled. Reload or edit the document to revalidate.")
+        ],
+        warnings: []
+      };
+    }
   }
   #setSelection(selection) {
     const normalized = normalizeSelection(this.#document, selection);
@@ -2600,13 +2649,19 @@ class HeadlessEditorController {
     const report = (validation)=>{
       if (this.#revision !== revision) return;
       this.#validation = validation;
+      const current = ()=>this.#revision === revision;
       this.#events.emit({
         type: "validation:changed",
         validation
-      });
+      }, current);
       for (const error of validation.errors){
         if (revision !== this.#revision) return;
-        if (error.code !== "validation.pending") this.#emitError(error);
+        if (error.code !== "validation.pending") {
+          this.#events.emit({
+            type: "error",
+            error
+          }, current);
+        }
       }
     };
     report(check.current);

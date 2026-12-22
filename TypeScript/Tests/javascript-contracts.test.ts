@@ -203,6 +203,22 @@ Deno.test("G08 refuse ambiguous shared imports and clipboard helper boundaries",
     /duplicate DOM dependency/,
   );
   mustReject(() => interaction(path, source, clipboard), /Missing/);
+  for (
+    const syntax of [
+      "  export default 3;",
+      " import './other.ts';",
+      " export { foo };",
+    ]
+  ) {
+    mustReject(
+      () => interaction(path, source + "\n" + syntax, shared + clipboard),
+      /R06.*Unsupported UI module syntax.*forms.ts.*generated line/,
+    );
+  }
+  mustReject(
+    () => interaction(path, source.replace("{ ", "{\n"), shared + clipboard),
+    /Expected shared DOM import.*forms.ts/,
+  );
 });
 
 // Exercise the real entry point with a failed compiler. The normal test runner

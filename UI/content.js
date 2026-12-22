@@ -17,7 +17,10 @@ function booleanState(active) {
   return active ? "true" : "false";
 }
 function setBooleanAttribute(target, attribute, active) {
-  target.setAttribute(attribute, booleanState(active));
+  const value = booleanState(active);
+  if (target.getAttribute(attribute) !== value) {
+    target.setAttribute(attribute, value);
+  }
 }
 function setOpenState(target, open) {
   if (target.hidden !== !open) target.hidden = !open;
@@ -200,7 +203,7 @@ const writeClipboardText = (()=>{
     };
   }
   function sortBodies(table, headers, active, multi) {
-    const keys = headers.filter((h)=>h === active || multi && h.matches("[aria-sort=ascending], [aria-sort=descending]") && (h.hasAttribute("data-adlaire-sort") || h.querySelector("[data-adlaire-sort]")) && h.hasAttribute("data-adlaire-sort-order")).sort((a, b)=>Number(a.getAttribute("data-adlaire-sort-order")) - Number(b.getAttribute("data-adlaire-sort-order"))).map((h)=>compareRows(columnIndex(h), h.getAttribute("aria-sort") === "descending" ? "desc" : "asc", h.getAttribute("data-adlaire-sort") ?? h.querySelector("[data-adlaire-sort]")?.getAttribute("data-adlaire-sort") ?? "text"));
+    const keys = headers.filter((h)=>h === active || multi && h.matches("[aria-sort=ascending], [aria-sort=descending]") && (h.hasAttribute("data-adlaire-sort") || h.querySelector("[data-adlaire-sort]")) && h.hasAttribute("data-adlaire-sort-order")).sort((a, b)=>Number(a.getAttribute("data-adlaire-sort-order")) - Number(b.getAttribute("data-adlaire-sort-order"))).map((h)=>compareRows(columnIndex(h), h.getAttribute("aria-sort") === "descending" ? "desc" : "asc", sortType(h) ?? "text"));
     for (const body of Array.from(table.tBodies)){
       const rows = Array.from(body.rows).sort((a, b)=>{
         for (const compare of keys){
@@ -268,11 +271,18 @@ const writeClipboardText = (()=>{
     trigger.click();
   });
   // Reject ambiguous layouts before changing either row order or the ARIA state.
+  function sortType(cell) {
+    const values = [
+      cell,
+      ...Array.from(cell.querySelectorAll("[data-adlaire-sort]"))
+    ].filter((el)=>el.closest("table") === cell.closest("table")).map((el)=>el.getAttribute("data-adlaire-sort")).filter(Boolean);
+    return new Set(values).size > 1 ? null : values[0] || "text";
+  }
   function sortableLayout(table) {
     if ((table.tHead?.rows.length ?? 0) > 1) return false;
     for (const row of Array.from(table.rows)){
       if (row.closest("table") !== table) continue;
-      if (row.matches(".adlaire-data-grid-detail-row") || Array.from(row.cells).some((cell)=>cell.rowSpan !== 1)) return false;
+      if (row.matches(".adlaire-data-grid-detail-row") || Array.from(row.cells).some((cell)=>cell.rowSpan !== 1 || cell.matches("th") && !sortType(cell))) return false;
     }
     return true;
   }
@@ -284,7 +294,8 @@ const writeClipboardText = (()=>{
     const headers = Array.from(columnHeader.parentElement.children);
     const index = columnIndex(columnHeader);
     const direction = columnHeader.getAttribute("aria-sort") === "ascending" ? "desc" : "asc";
-    const type = header.getAttribute("data-adlaire-sort") ?? columnHeader.getAttribute("data-adlaire-sort") ?? "text";
+    const type = sortType(columnHeader);
+    if (!type) return;
     const multiSort = table.getAttribute("data-adlaire-sort-multi") === "true";
     if (!multiSort) {
       headers.forEach((item)=>{
@@ -331,7 +342,8 @@ const writeClipboardText = (()=>{
       const index = columnIndex(columnHeader);
       if (index < 0) return;
       const direction = columnHeader.getAttribute("aria-sort") === "descending" ? "desc" : "asc";
-      const type = columnHeader.querySelector("[data-adlaire-sort]")?.getAttribute("data-adlaire-sort") ?? sortTarget.getAttribute("data-adlaire-sort") ?? columnHeader.getAttribute("data-adlaire-sort") ?? "text";
+      const type = sortType(columnHeader);
+      if (!type) return;
       const multiSort = table.getAttribute("data-adlaire-sort-multi") === "true";
       if (!columnHeader.hasAttribute("data-adlaire-sort-order")) {
         columnHeader.setAttribute("data-adlaire-sort-order", String(sortOrder(headers, columnHeader, multiSort)));

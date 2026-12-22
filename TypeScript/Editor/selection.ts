@@ -6,7 +6,7 @@ import type {
 } from "./types.ts";
 
 function textBoundary(text: string, offset: number): boolean {
-  return offset <= text.length &&
+  return text.isWellFormed() && offset <= text.length &&
     !(offset > 0 && /[\uD800-\uDBFF]/.test(text.charAt(offset - 1)) &&
       /[\uDC00-\uDFFF]/.test(text.charAt(offset)));
 }
@@ -125,7 +125,7 @@ export function sameSelection(
 function normalizePosition(position: EditorPosition): EditorPosition {
   return {
     blockId: position.blockId,
-    ...(position.path ? { path: [...position.path] } : {}),
+    ...(position.path?.length ? { path: [...position.path] } : {}),
     ...(typeof position.offset === "number" ? { offset: position.offset } : {}),
   };
 }

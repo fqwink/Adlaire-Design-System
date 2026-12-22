@@ -178,9 +178,8 @@ async function pasteBlock(
 ): Promise<EditorBlock | undefined> {
   if (!isRecord(raw) || !jsonValue(raw)) return;
   if (
-    fallback !== undefined && blockFields.has(tool.type) &&
-    !validBlockData(tool.type, raw)
-  ) return;
+    blockFields.has(tool.type) && !validBlockData(tool.type, raw)
+  ) throw new TypeError("Invalid paste data: " + tool.type);
   const normalized = tool.normalize ? tool.normalize(cloneJson(raw)) : raw;
   if (
     !isRecord(normalized) || !jsonValue(normalized) ||
@@ -424,7 +423,10 @@ export function validateInlineContent(value: unknown): boolean {
     if (Object.keys(item).some((k) => !["type", "text", "marks"].includes(k))) {
       return false;
     }
-    if (item.type !== "text" || typeof item.text !== "string") return false;
+    if (
+      item.type !== "text" || typeof item.text !== "string" ||
+      !item.text.isWellFormed()
+    ) return false;
     return item.marks === undefined ||
       (Array.isArray(item.marks) && item.marks.every(isInlineMark));
   });
@@ -465,7 +467,7 @@ export function validBlockData(type: string, data: unknown): boolean {
       return typeof data.originalType === "string" &&
         isRecord(data.originalData);
     case "code":
-      return typeof data.code === "string" &&
+      return typeof data.code === "string" && data.code.isWellFormed() &&
         (data.language === undefined || typeof data.language === "string");
     case "heading":
       return isLevel(data.level) &&

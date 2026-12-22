@@ -23,6 +23,7 @@ interface GenerationContract {
 export const contractPath = "Tools/check/adlaire-design-contracts.json";
 export const generationLock = "Tokens/.adlaire-generation.lock";
 export const recoveryPath = "Tokens/.adlaire-recovery.json";
+export const pendingPath = recoveryPath + ".pending";
 
 // Check keys before JSON.parse can discard one. Consume whole string tokens,
 // including escaped quotes, so braces and colons inside values are inert.
@@ -52,7 +53,7 @@ export const contractBytes = Deno.readFileSync(
 export const contract = readContract(contractBytes);
 
 export function assertReadable(owner?: string) {
-  for (const path of [generationLock, recoveryPath]) {
+  for (const path of [generationLock, recoveryPath, pendingPath]) {
     try {
       Deno.lstatSync(path);
     } catch (e) {
