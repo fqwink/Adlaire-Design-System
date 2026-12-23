@@ -104,8 +104,13 @@ check_generation_state() {
   fi
 }
 
-TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/adlaire-design-check.XXXXXXXX")
-
+# QA06: resolve the directory once. mktemp preserves repeated separators
+# in TMPDIR, whereas File.expand_path collapses them when resolving links.
+make_check_directory() (
+  directory=$(mktemp -d "$1/adlaire-design-check.XXXXXXXX") || exit 1
+  CDPATH= cd -P -- "$directory" && pwd -P
+)
+TMP_DIR=$(make_check_directory "${TMPDIR:-/tmp}")
 
 fail() {
   family=$1
@@ -2837,41 +2842,8 @@ manifest.fetch("generatedJavaScriptPairs").each do |pair|
 end
 RUBY
 
-ROOT="$ROOT" CONTRACT_MANIFEST="$CONTRACT_MANIFEST" ruby <<'RUBY'
-require "json"
-
+ROOT="$ROOT" ruby <<'RUBY'
 root = ENV.fetch("ROOT")
-manifest = JSON.parse(File.read(File.join(root, ENV.fetch("CONTRACT_MANIFEST"))))
-sample_load_order = manifest.fetch("repositoryInventory").fetch("sampleLoadOrder")
-sample = File.join(root, "Samples/design/index.html")
-html = File.read(sample)
-sample_dir = File.dirname(sample)
-
-def repository_paths_for_sample_hrefs(root, sample_dir, hrefs, label)
-  hrefs.map do |relative|
-    resolved = File.expand_path(relative, sample_dir)
-    unless resolved.start_with?(root + File::SEPARATOR) && File.file?(resolved)
-      abort("[Sample asset/load contract] sample #{label} reference missing repository file: #{relative}")
-    end
-    resolved.delete_prefix(root + File::SEPARATOR)
-  end
-end
-
-images = html.scan(/<img\b[^>]*?\ssrc=["']([^"']+)["']/i).flatten
-repository_paths_for_sample_hrefs(root, sample_dir, images, "image")
-expected_styles = sample_load_order.fetch("stylesheets")
-expected_scripts = sample_load_order.fetch("scripts")
-
-style_hrefs = html.scan(/<link rel="stylesheet" href="([^"]+)">/).flatten
-styles = repository_paths_for_sample_hrefs(root, sample_dir, style_hrefs, "stylesheet")
-abort("[Sample asset/load contract] Samples/design/index.html stylesheet order mismatch: #{styles.join(", ")}") unless styles == expected_styles
-
-scripts = html.scan(/<script src="([^"]+)"([^>]*)><\/script>/)
-script_hrefs = scripts.map(&:first)
-script_sources = repository_paths_for_sample_hrefs(root, sample_dir, script_hrefs, "script")
-abort("[Sample asset/load contract] Samples/design/index.html script order mismatch: #{script_sources.join(", ")}") unless script_sources == expected_scripts
-missing_defer = scripts.reject { |_source, attributes| attributes.include?("defer") }.map(&:first)
-abort("[Sample asset/load contract] sample scripts must all use defer: #{missing_defer.join(", ")}") unless missing_defer.empty?
 
 public_surface_markers = {
   "UI/components.js" => [
@@ -3267,11 +3239,67 @@ fi
 
 require_path "Samples/sample-current.png"
 
-ROOT="$ROOT" CONTRACT_MANIFEST="$CONTRACT_MANIFEST" ruby <<'RUBY'
+check_repository_links() (
+  # Exercise the same temporary directory creation used for release snapshots.
+  mkdir "$TMP_DIR/path check"
+  for suffix in '' / /// /./; do
+    path=$(make_check_directory "$TMP_DIR/path check$suffix")
+    set -- "$@" "$path"
+  done
+  ROOT="$ROOT" CONTRACT_MANIFEST="$CONTRACT_MANIFEST" ruby - "$@" <<'RUBY'
 require "json"
 
 root = ENV.fetch("ROOT")
 manifest = JSON.parse(File.read(File.join(root, ENV.fetch("CONTRACT_MANIFEST"))))
+
+def repository_file(root, directory, relative)
+  full = File.expand_path(relative, directory)
+  full if full.start_with?(root + File::SEPARATOR) && File.file?(full)
+end
+
+# QA06: a sibling whose name starts with "snapshot" is still outside the tree.
+ARGV.each do |parent|
+  tree = File.join(parent, "snapshot")
+  Dir.mkdir(tree)
+  File.write(File.join(tree, "present"), "")
+  File.write(File.join(parent, "snapshot-other"), "")
+  {"Samples/design" => "../../", "Docs" => "../"}.each do |directory, prefix|
+    base = File.join(tree, directory)
+    {"present" => File.join(tree, "present"), "missing" => nil, "../snapshot-other" => nil}.each do |name, expected|
+      actual = repository_file(tree, base, prefix + name)
+      abort("[QA06] #{base}/#{prefix}#{name}: expected #{expected.inspect}, got #{actual.inspect}") unless actual == expected
+    end
+  end
+end
+
+def repository_paths_for_sample_hrefs(root, sample_dir, hrefs, label)
+  hrefs.map do |relative|
+    resolved = repository_file(root, sample_dir, relative)
+    abort("[Sample asset/load contract] sample #{label} reference missing repository file: #{relative}") unless resolved
+    resolved.delete_prefix(root + File::SEPARATOR)
+  end
+end
+
+sample_load_order = manifest.fetch("repositoryInventory").fetch("sampleLoadOrder")
+sample = File.join(root, "Samples/design/index.html")
+html = File.read(sample)
+sample_dir = File.dirname(sample)
+images = html.scan(/<img\b[^>]*?\ssrc=["']([^"']+)["']/i).flatten
+repository_paths_for_sample_hrefs(root, sample_dir, images, "image")
+expected_styles = sample_load_order.fetch("stylesheets")
+expected_scripts = sample_load_order.fetch("scripts")
+
+style_hrefs = html.scan(/<link rel="stylesheet" href="([^"]+)">/).flatten
+styles = repository_paths_for_sample_hrefs(root, sample_dir, style_hrefs, "stylesheet")
+abort("[Sample asset/load contract] Samples/design/index.html stylesheet order mismatch: #{styles.join(", ")}") unless styles == expected_styles
+
+scripts = html.scan(/<script src="([^"]+)"([^>]*)><\/script>/)
+script_hrefs = scripts.map(&:first)
+script_sources = repository_paths_for_sample_hrefs(root, sample_dir, script_hrefs, "script")
+abort("[Sample asset/load contract] Samples/design/index.html script order mismatch: #{script_sources.join(", ")}") unless script_sources == expected_scripts
+missing_defer = scripts.reject { |_source, attributes| attributes.include?("defer") }.map(&:first)
+abort("[Sample asset/load contract] sample scripts must all use defer: #{missing_defer.join(", ")}") unless missing_defer.empty?
+
 governance = manifest.fetch("documentationGovernance")
 terms = governance.fetch("requiredTerms")
 owners = governance.fetch("termOwners")
@@ -3287,7 +3315,7 @@ count = manifest.fetch("assetInventory").fetch("iconCount").to_s
   totals = docs.fetch(path).scan(/(?:official ([\d,]+) SVG icons|公式 SVG アイコン ([\d,]+) 件)/i).flatten.compact.map { |n| n.delete(",") }.uniq
   abort("[Icon inventory] #{path} incorrect official SVG count") unless totals == [count]
 end
-sample = File.read(File.join(root, "Samples/design/index.html")).gsub(/<!--.*?-->/m, "")
+sample = html.gsub(/<!--.*?-->/m, "")
 # Only class selector tokens in the owner's distributed CSS count.
 require "digest"
 def selector_classes(root, folder)
@@ -3514,10 +3542,8 @@ visible.each do |path, body|
     next if url.start_with?("https://", "http://")
     file, fragment = url.split("#", 2)
     file = file.empty? ? File.basename(path) : URI::DEFAULT_PARSER.unescape(file)
-    full = File.expand_path(file, File.dirname(File.join(root, path)))
-    unless full.start_with?(root + "/") && File.file?(full)
-      abort("[Documentation link] #{path}:#{number} has invalid destination: #{url}")
-    end
+    full = repository_file(root, File.dirname(File.join(root, path)), file)
+    abort("[Documentation link] #{path}:#{number} has invalid destination: #{url}") unless full
     destination = full.delete_prefix(root + "/")
     if fragment && !fragment.empty?
       anchors[destination] ||= document_anchors(markdown_body(without_comments(File.read(full))))
@@ -3594,6 +3620,8 @@ unless guides.map { |path| (links.fetch(path) - guides).sort }.uniq.length == 1
   abort("[Reader guide] English and Japanese guides must link to the same repository files")
 end
 RUBY
+)
+check_repository_links
 
 if [ -z "${DOCKER_BIN:-}" ]; then
   DOCKER_BIN=$(command -v docker 2>/dev/null || printf '%s' /Applications/Docker.app/Contents/Resources/bin/docker)

@@ -3453,6 +3453,85 @@
     check(document.activeElement === field, "QA04 workbench focus");
   }
 
+  // QA05: compare the same seven days in ordinary and forced colors, before
+  // the other interaction tests change the initial selection.
+  function checkCalendar(forced: boolean) {
+    const grid = get(".adlaire-calendar-grid");
+    const days = Array.from(grid.querySelectorAll("button"));
+    const [disabled, next, initial] = days;
+    const names = ["27", "28", "29", "30", "1", "2", "3"];
+    const size = () =>
+      days.map((day) => {
+        const { width, height } = day.getBoundingClientRect();
+        return [width, height];
+      });
+    const dimensions = size();
+    const gap = parseFloat(getComputedStyle(grid).columnGap);
+    const verify = (
+      step: string,
+      selected: HTMLButtonElement,
+      focused?: HTMLButtonElement,
+    ) => {
+      check(
+        days.length === names.length && grid.ariaLabel === "Calendar days" &&
+          JSON.stringify(size()) === JSON.stringify(dimensions),
+        "QA05 " + step + " calendar layout",
+      );
+      days.forEach((day, i) => {
+        const label = "QA05 " + step + " day " + names[i];
+        const active = day === selected;
+        const style = getComputedStyle(day);
+        const inner = getComputedStyle(day, "::after");
+        check(
+          visible(day) && day.textContent === names[i] &&
+            day.ariaPressed === String(active) &&
+            day.ariaDisabled === (day === disabled ? "true" : null) &&
+            day.tabIndex === (active ? 0 : -1),
+          label + " name, selection or Tab order",
+        );
+        check(
+          style.forcedColorAdjust === "auto" && style.borderWidth === "1px" &&
+            style.borderStyle ===
+              (forced && day === disabled ? "dashed" : "solid"),
+          label + " outer border " + style.border,
+        );
+        check(
+          forced && active
+            ? style.position === "relative" && inner.content === '""' &&
+              inner.position === "absolute" && inner.inset === "2px" &&
+              inner.borderStyle === "solid" && inner.borderWidth === "1px" &&
+              inner.visibility === "visible" && inner.pointerEvents === "none"
+            : inner.content === "none",
+          label + " selection marker " + inner.content,
+        );
+        check(
+          (document.activeElement === day) === (day === focused) &&
+            day.matches(":focus-visible") === (day === focused) &&
+            (day === focused
+              ? style.outlineStyle === "solid" &&
+                style.outlineWidth === "2px" &&
+                (!forced || (parseFloat(style.outlineOffset) >= 0 &&
+                  parseFloat(style.outlineOffset) + 2 <= gap))
+              : style.outlineStyle === "none"),
+          label + " focus " + style.outline + " offset " + style.outlineOffset,
+        );
+      });
+    };
+    verify("initial", initial);
+    disabled.click();
+    verify("disabled click", initial);
+    checkHit(initial);
+    initial.focus({ preventScroll: true });
+    verify("focus", initial, initial);
+    key(initial, "ArrowLeft");
+    verify("left", next, next);
+    next.blur();
+    verify("blur", next);
+    initial.click();
+    verify("click", initial);
+    return dimensions;
+  }
+
   function checkOperationPoint() {
     checkBoundaries();
     const button = get('[data-adlaire-stepper-action="decrement"]');
@@ -3501,6 +3580,21 @@
     };
   }
   globalThis.addEventListener("load", async () => {
+    if (location.hash === "#calendar") {
+      await document.fonts.ready;
+      const forced = matchMedia("(forced-colors: active)").matches;
+      let dimensions: number[][] = [];
+      try {
+        dimensions = checkCalendar(forced);
+      } catch (error) {
+        errors.push("QA05 calendar " + String(error));
+      }
+      parent.postMessage(
+        { width: innerWidth, forced, dimensions, errors },
+        "*",
+      );
+      return;
+    }
     if (location.hash === "#page-zoom") {
       await document.fonts.ready;
       try {

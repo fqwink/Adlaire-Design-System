@@ -338,6 +338,35 @@ done <"$tmp/viewports"
 
 viewport_plan "$tmp/observed"
 
+# QA05: compare both color modes separately from the ten reference reports.
+height=1440
+reduced=false
+for width in 375 1024 1440; do
+  for forced in false true; do
+    render_frame "#calendar"
+    cp "$tmp/result.html" "$tmp/calendar-$forced.html"
+  done
+  ruby -rjson -rcgi - "$tmp" "$width" <<'RUBY'
+width = Integer(ARGV[1])
+normal, forced = [false, true].map do |mode|
+  label = "[QA05] calendar #{width}px forced=#{mode}"
+  page = File.read(File.join(ARGV[0], "calendar-#{mode}.html"))
+  rows = page.scan(/<pre id="results">(.*?)<\/pre>/m).flatten
+  abort("#{label} expected one report, got #{rows.size}") unless rows.size == 1
+  frame = JSON.parse(CGI.unescapeHTML(rows.first))
+  data = frame.fetch("report")
+  abort("#{label} unexpected report: #{frame.inspect}") unless
+    frame.fetch("forced") == mode && data.values_at("width", "forced", "errors") == [width, mode, []]
+  sizes = data.fetch("dimensions")
+  abort("#{label} invalid day sizes: #{sizes.inspect}") unless sizes.size == 7 &&
+    sizes.all? { |pair| pair.size == 2 && pair.all? { |n| n.is_a?(Numeric) && n.positive? } }
+  sizes
+end
+abort("[QA05] #{width}px day sizes changed: #{normal.inspect} vs #{forced.inspect}") unless normal == forced
+puts "calendar-ok #{width}px normal+forced days=#{normal.size}"
+RUBY
+done
+
 # V08: compare modes at the same dimensions separately from the ten contracted reports.
 operation_checks() {
   kind=$1
