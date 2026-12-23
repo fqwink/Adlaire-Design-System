@@ -11,7 +11,7 @@ import {
   jsonValue,
   normalizeBlock,
   sameData,
-  type ToolRegistry,
+  ToolRegistry,
   validBlockData,
 } from "./document.ts";
 import {
@@ -101,6 +101,7 @@ export function applyCommand(
     );
   }
   const original = cloneJson(document);
+  if (registry) registry = new ToolRegistry(registry.list());
   const result = prepareRevision(original, command, registry);
   if (result.changed) {
     const error = inspectDocument(result.document, registry).current.errors
@@ -438,7 +439,7 @@ function runUpdateBlock(
       // Changing the parent must never re-run normalization on its children.
       const { children, ...single } = next;
       return {
-        ...normalizeBlock(single, registry),
+        ...normalizeBlock(single, registry, true),
         ...(children ? { children } : {}),
       };
     }),

@@ -166,6 +166,10 @@ Deno.test("content keyboard activation delegates once and respects disabled and 
     Element: Trigger,
     HTMLElement: Trigger,
     HTMLButtonElement: Native,
+    HTMLFormElement: Native,
+    MutationObserver: class {
+      observe() {}
+    },
     HTMLAnchorElement: Native,
     HTMLInputElement: Native,
     HTMLSelectElement: Native,

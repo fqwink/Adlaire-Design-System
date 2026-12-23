@@ -9,13 +9,14 @@ fi
 for executable in "$DOCKER_BIN" "$browser"; do
   path=$(command -v "$executable" 2>/dev/null || true)
   if [ ! -f "$path" ] || [ ! -x "$path" ]; then
-    echo "[Browser check] executable unavailable: $executable" >&2
+    echo "[QA08] browser preparation expected executable, unavailable: $executable" >&2
     exit 1
   fi
 done
 DOCKER_BIN=$(command -v "$DOCKER_BIN")
 PATH="$(dirname "$DOCKER_BIN"):$PATH"
 tmp=$(mktemp -d)
+profile_dir=
 trap 'rm -rf "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM
 
@@ -92,7 +93,7 @@ run_browser() {
       end
     end
   ' "$width" "$browser" --headless --disable-gpu --no-first-run --disable-background-networking --disable-sync \
-    --user-data-dir="$tmp/profile" --virtual-time-budget=4000 "$@" --dump-dom "file://$tmp/frame.html" >"$tmp/result.html"
+    --user-data-dir="${profile_dir:-$tmp/profile}" --virtual-time-budget=4000 "$@" --dump-dom "file://$tmp/frame.html" >"$tmp/result.html"
 }
 
 # Exercise each script alone and then all five in the sample's load order.
@@ -201,16 +202,18 @@ File.write(File.join(dir,"frame.html"), <<~HTML)
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 48;
   const ctx = canvas.getContext("2d", {willReadFrequently:true});
-  const counts = images.map(() => -1);
+  const counts = images.map(() => []);
   for (const [index, data] of images.entries()) {
     const image = new Image();
     image.onload = () => {
-      ctx.clearRect(0,0,48,48);
-      ctx.drawImage(image,0,0,48,48);
-      const pixels = ctx.getImageData(0,0,48,48).data;
-      let drawn = 0;
-      for (let i=3;i<pixels.length;i+=4) if (pixels[i]) drawn++;
-      counts[index] = drawn;
+      for (const size of [48,16]) {
+        ctx.clearRect(0,0,48,48);
+        ctx.drawImage(image,0,0,size,size);
+        const pixels = ctx.getImageData(0,0,size,size).data;
+        let drawn = 0;
+        for (let i=3;i<pixels.length;i+=4) if (pixels[i]) drawn++;
+        counts[index].push(drawn);
+      }
     };
     image.src = "data:image/svg+xml;base64," + data;
   }
@@ -224,16 +227,22 @@ dir = ARGV.fetch(0)
 names = JSON.parse(File.read(File.join(dir,"icons.json")))
 counts = JSON.parse(File.read(File.join(dir,"result.html"))[/<pre>(.*?)<\/pre>/m,1] || "[]")
 abort("[Icon drawing] incomplete results") unless counts.size == names.size
-names.zip(counts).each do |name, count|
-  abort("[Icon drawing] #{name}: #{count} pixels") unless count.between?(1,48*48)
-  puts "icon #{name} #{count}" if ENV["ADLAIRE_ICON_DETAILS"] == "1"
+names.zip(counts).each do |name, pair|
+  abort("[QA05] #{name}: expected 48px and 16px, got #{pair.inspect}") unless pair.size == 2
+  [48,16].zip(pair).each do |size, count|
+    abort("[Icon drawing] #{name} #{size}px: #{count} pixels") unless count.between?(1,size*size)
+  end
+  puts "icon #{name} #{pair.first}" if ENV["ADLAIRE_ICON_DETAILS"] == "1"
 end
-puts "icon-drawing-ok #{names.size} pixels=#{counts.min}..#{counts.max}"
+large, small = counts.transpose
+puts "icon-drawing-ok #{names.size} pixels=#{large.min}..#{large.max}"
+puts "QA05 16px #{names.size} pixels=#{small.min}..#{small.max} recognition=manual"
 RUBY
 
 render_frame() {
-  printf '<!doctype html><iframe width="%s" height="%s" src="test.html%s"></iframe><script>window.onmessage=e=>{if(e.source===document.querySelector("iframe").contentWindow){const out=document.createElement("pre");out.id="results";out.textContent=JSON.stringify({report:e.data,reduced:matchMedia("(prefers-reduced-motion: reduce)").matches,forced:matchMedia("(forced-colors: active)").matches});document.body.appendChild(out)}}</script>' "$width" "$height" "$1" >"$tmp/frame.html"
+  printf '<!doctype html><iframe width="%s" height="%s" src="test.html%s"></iframe><script>window.onmessage=e=>{if(e.source===document.querySelector("iframe").contentWindow){const out=document.createElement("pre");out.id="results";out.textContent=JSON.stringify({report:e.data,outerViewport:innerWidth,reduced:matchMedia("(prefers-reduced-motion: reduce)").matches,forced:matchMedia("(forced-colors: active)").matches});document.body.appendChild(out)}}</script>' "$width" "$height" "$1" >"$tmp/frame.html"
   set --
+  if [ -n "${profile_dir:-}" ]; then set -- --window-size=1440,1100; fi
   if [ "$reduced" = true ]; then set -- --force-prefers-reduced-motion; fi
   if [ "$forced" = true ]; then set -- --force-high-contrast; fi
   run_browser "$width" "$@" </dev/null
@@ -288,7 +297,8 @@ while read -r width reduced forced height; do
       capture
     end
     capture = verify_display(data, procedure) if data.fetch("width") == procedure.fetch("viewportWidth")
-    abort(data.fetch("errors").inspect) unless data.fetch("errors")==[]
+    abort("[QA08] #{ARGV[1]}px expected no browser failures, got #{data.fetch("errors").inspect}") unless data.fetch("errors").empty?
+    puts "QA01 QA05 #{ARGV[1]}px #{data.fetch("observations").to_json}" if %w[375 1024 1440].include?(ARGV[1])
     # Derive expectations independently from the declaration and reviewed assignments.
     coverage = contract.fetch("contractCoverage")
     source = File.read("TypeScript/UI/interaction-contracts.ts")
@@ -329,9 +339,11 @@ done <"$tmp/viewports"
 viewport_plan "$tmp/observed"
 
 # V08: compare modes at the same dimensions separately from the ten contracted reports.
-while read -r width height reduced forced; do
-  render_frame "#operation"
-  ruby -rjson -rcgi - "$tmp/result.html" "$width" "$height" "$reduced" "$forced" <<'RUBY'
+operation_checks() {
+  kind=$1
+  while read -r width height reduced forced; do
+    render_frame "#operation"
+    ruby -rjson -rcgi - "$tmp/result.html" "$width" "$height" "$reduced" "$forced" "$kind" <<'RUBY'
 records = File.read(ARGV[0]).scan(/<pre id="results">(.*?)<\/pre>/m).flatten
 abort("[V08] expected one operation report, got #{records.size}") unless records.size == 1
 result = JSON.parse(CGI.unescapeHTML(records.first))
@@ -342,9 +354,11 @@ abort("[V08] expected #{expected.inspect} with decrement and reverse focus, got 
   report.values_at("width","height","reduced","forced").eql?(expected) &&
   result.values_at("reduced","forced") == expected.last(2) && report.fetch("errors") == [] &&
   point.fetch("client").between?(1,expected.first) && point.fetch("hit") == "decrement" && point.fetch("focus") == "sample-tab-overview"
-puts "operation-ok #{expected.join(" ")} client=#{point["client"]} hit=#{point["hit"]} focus=#{point["focus"]}"
+puts "#{ARGV.fetch(5)}-ok #{expected.join(" ")} client=#{point["client"]} hit=#{point["hit"]} focus=#{point["focus"]}"
 RUBY
-done <<'PLAN'
+  done
+}
+operation_checks operation <<'PLAN'
 768 1440 false false
 768 1440 true false
 1024 1440 false false
@@ -353,6 +367,51 @@ done <<'PLAN'
 667 375 false false
 1025 1440 false false
 PLAN
+
+# QA04: account for each edge separately from the contracted viewport plan.
+operation_checks boundary <<'PLAN'
+479 1440 false false
+480 1440 false false
+481 1440 false false
+767 1440 false false
+768 1440 false false
+769 1440 false false
+1023 1440 false false
+1024 1440 false false
+1025 1440 false false
+PLAN
+
+# QA01: Chromium page zoom uses a separate disposable profile for each
+# setting. Verify actual top-level viewport scaling before accepting results.
+width=375
+height=1440
+reduced=false
+forced=false
+for multiplier in 1 2; do
+  profile_dir="$tmp/zoom-$multiplier"
+  mkdir -p "$profile_dir/Default"
+  ruby -rjson -e '
+    level = Math.log(Integer(ARGV[0])) / Math.log(1.2)
+    puts JSON.generate(partition: {default_zoom_level: {x: level}})
+  ' "$multiplier" >"$profile_dir/Default/Preferences"
+  render_frame "#page-zoom"
+  cp "$tmp/result.html" "$tmp/zoom-$multiplier.html"
+done
+ruby -rjson -rcgi - "$tmp" <<'RUBY'
+widths = [1,2].map do |scale|
+  rows = File.read(File.join(ARGV.first, "zoom-#{scale}.html")).scan(/<pre id="results">(.*?)<\/pre>/m).flatten
+  abort("[QA01] expected one page zoom report, got #{rows.size}") unless rows.size == 1
+  frame = JSON.parse(CGI.unescapeHTML(rows.first))
+  data = frame.fetch("report").merge("outerViewport" => frame.fetch("outerViewport"))
+  abort("[QA01] expected #{scale}x, unchanged text settings and no errors, got #{data.inspect}") unless
+    data.values_at("device","visual","width","errors") == [scale,1,375,[]] &&
+    data.fetch("parts").map { |part| part.fetch("font") } == ["16px"] * 3
+  puts "page-zoom-ok #{scale}x #{data.to_json}"
+  data.fetch("outerViewport")
+end
+abort("[QA01] expected a halved top-level viewport, got #{widths.inspect}") unless
+  widths.min > 0 && (widths[0] - 2 * widths[1]).abs <= 2
+RUBY
 
 final_state=$(sh Tools/check/generate.sh --inspect-contract)
 if [ "$initial_state" != "$final_state" ]; then

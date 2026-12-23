@@ -22,10 +22,6 @@ function setBooleanAttribute(target, attribute, active) {
     target.setAttribute(attribute, value);
   }
 }
-function setOpenState(target, open) {
-  if (target.hidden !== !open) target.hidden = !open;
-  target.classList.toggle("is-open", open);
-}
 function isDisabledInteraction(target) {
   return !!target.closest("[inert], [aria-disabled=true], [hidden]") || target.hasAttribute("disabled") || target.matches?.(":disabled") || target.getAttribute("aria-disabled") === "true";
 }
@@ -67,6 +63,8 @@ function logicalSpan(cell, visible) {
 function isNativeInteractive(target) {
   return target instanceof HTMLButtonElement || target instanceof HTMLAnchorElement || target instanceof HTMLInputElement || target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement;
 }
+// aria-controls names one ID here. Only explicit data targets can use
+// selector syntax. Simultaneous references must resolve to the same node.
 function safeDocumentQuery(selector) {
   if (!selector) return null;
   try {
@@ -75,27 +73,16 @@ function safeDocumentQuery(selector) {
     return null;
   }
 }
-function safeScopedQuery(root, selector) {
-  if (!root || !selector) return null;
-  try {
-    return root.querySelector(selector);
-  } catch  {
-    return null;
-  }
-}
 function safeScopedQueryAll(root, selector) {
   if (!root || !selector) return [];
   try {
-    return Array.from(root.querySelectorAll(selector));
+    return Array.from(root instanceof HTMLFormElement ? Element.prototype.querySelectorAll.call(root, selector) : root.querySelectorAll(selector));
   } catch  {
     return [];
   }
 }
 function safeDocumentQueryAll(selector) {
   return safeScopedQueryAll(document, selector);
-}
-function setOptionalText(target, value) {
-  if (target && target.textContent !== value) target.textContent = value;
 }
 const writeClipboardText = (()=>{
   const copyRequests = new WeakMap();
@@ -245,7 +232,7 @@ const writeClipboardText = (()=>{
     ].includes(event.key)) {
       const code = origin.hasAttribute("data-adlaire-code-line");
       const group = origin.closest(code ? ".adlaire-git-code-view" : "[data-adlaire-toc], .adlaire-toc, .legal-toc");
-      const items = safeScopedQueryAll(group, code ? "[data-adlaire-code-line]" : "[data-adlaire-toc-link], .legal-toc-link").filter(isAvailableItem);
+      const items = safeScopedQueryAll(group, code ? "[data-adlaire-code-line]" : "[data-adlaire-toc-link], .legal-toc-link").filter((item)=>isAvailableItem(item) && item.closest(code ? ".adlaire-git-code-view" : tocSelector) === group);
       const index = items.indexOf(origin);
       if (index >= 0) {
         event.preventDefault();
@@ -324,9 +311,14 @@ const writeClipboardText = (()=>{
   }
   function sortOrder(headers, columnHeader, multiSort) {
     if (!multiSort) return 1;
-    const current = Number(columnHeader.getAttribute("data-adlaire-sort-order") ?? "0");
-    if (Number.isFinite(current) && current > 0) return current;
-    return headers.filter((item)=>item.hasAttribute("data-adlaire-sort-order")).length + 1;
+    const priority = (item)=>{
+      const value = Number(item.getAttribute("data-adlaire-sort-order"));
+      return Number.isSafeInteger(value) && value > 0 ? value : Infinity;
+    };
+    const active = headers.filter((item)=>item === columnHeader || item.matches("[aria-sort=ascending],[aria-sort=descending]") && (item.hasAttribute("data-adlaire-sort") || item.querySelector("[data-adlaire-sort]")));
+    active.sort((a, b)=>priority(a) - priority(b));
+    active.forEach((item, index)=>item.setAttribute("data-adlaire-sort-order", String(index + 1)));
+    return active.indexOf(columnHeader) + 1;
   }
   function initializeSortState() {
     const initialized = new Set();
@@ -345,7 +337,7 @@ const writeClipboardText = (()=>{
       const type = sortType(columnHeader);
       if (!type) return;
       const multiSort = table.getAttribute("data-adlaire-sort-multi") === "true";
-      if (!columnHeader.hasAttribute("data-adlaire-sort-order")) {
+      if (multiSort || !columnHeader.hasAttribute("data-adlaire-sort-order")) {
         columnHeader.setAttribute("data-adlaire-sort-order", String(sortOrder(headers, columnHeader, multiSort)));
       }
       columnHeader.classList.add("is-selected");
@@ -375,6 +367,7 @@ const writeClipboardText = (()=>{
     const viewer = line.closest(".adlaire-git-code-view");
     if (!viewer) return;
     safeScopedQueryAll(viewer, "[data-adlaire-code-line], .adlaire-git-line-highlight").forEach((item)=>{
+      if (item.closest(".adlaire-git-code-view") !== viewer) return;
       if (item instanceof HTMLElement) {
         item.setAttribute("tabindex", item === line ? "0" : "-1");
       }
@@ -393,7 +386,7 @@ const writeClipboardText = (()=>{
     return safeScopedQueryAll(root, tocItemSelector).filter((item)=>(item.closest(tocSelector) ?? document) === root);
   }
   function showTocSelection(items, current, location1) {
-    const stop = current ?? items.find(isAvailableItem);
+    const stop = current instanceof HTMLElement && isAvailableItem(current) ? current : items.find(isAvailableItem);
     for (const item of items){
       if (item === current) {
         item.setAttribute("aria-current", location1 ? "location" : "true");
@@ -424,6 +417,20 @@ const writeClipboardText = (()=>{
     }
     syncTocLocation();
     globalThis.addEventListener("hashchange", syncTocLocation);
+    new MutationObserver((records)=>{
+      if (records.some(({ target })=>target instanceof Element && (target.closest(tocSelector) || target.querySelector(tocSelector)))) syncTocLocation();
+    }).observe(document, {
+      subtree: true,
+      childList: true,
+      attributeFilter: [
+        "hidden",
+        "style",
+        "class",
+        "inert",
+        "aria-disabled",
+        "aria-hidden"
+      ]
+    });
   }
   function initializeCopyStatus() {
     safeDocumentQueryAll("[data-adlaire-code-copy][data-adlaire-code-copy-status]").forEach((copy)=>{
@@ -440,7 +447,7 @@ const writeClipboardText = (()=>{
     });
     safeDocumentQueryAll(".adlaire-git-code-view").forEach((viewer)=>{
       if (!viewer.hasAttribute("role")) viewer.setAttribute("role", "listbox");
-      const selected = safeScopedQueryAll(viewer, "[data-adlaire-code-line], .adlaire-git-line-highlight").find((line)=>line.getAttribute("aria-selected") === "true" || line.classList.contains("adlaire-git-line-highlight"));
+      const selected = safeScopedQueryAll(viewer, "[data-adlaire-code-line], .adlaire-git-line-highlight").filter((item)=>item.closest(".adlaire-git-code-view") === viewer).find((line)=>line.getAttribute("aria-selected") === "true" || line.classList.contains("adlaire-git-line-highlight"));
       if (selected) selectCodeLine(selected, false);
     });
   }

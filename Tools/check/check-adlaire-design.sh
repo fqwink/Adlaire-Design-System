@@ -3,6 +3,10 @@ set -eu
 
 TOOL_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 ROOT=$(CDPATH= cd -- "$TOOL_DIR/../.." && pwd)
+SOURCE_ROOT=$ROOT
+SOURCE_TOOL_DIR=$TOOL_DIR
+evidence=
+snapshot_status=未照合
 CONTRACT_MANIFEST=Tools/check/adlaire-design-contracts.json
 RUN_RELEASE_CHECK=0
 
@@ -11,8 +15,13 @@ case "${1:-}" in
     ;;
   "--release-check")
     RUN_RELEASE_CHECK=1
-    RELEASE_SHA=$(git -C "$ROOT" rev-parse HEAD)
-    echo "[Release readiness] checking $RELEASE_SHA"
+    RELEASE_SHA=$(git -C "$SOURCE_ROOT" rev-parse HEAD)
+    if [ -L "$SOURCE_ROOT/Work" ]; then echo "[QA10] Work must be a local directory" >&2; exit 1; fi
+    mkdir -p "$SOURCE_ROOT/Work"
+    evidence=$(mktemp -d "$SOURCE_ROOT/Work/release-$RELEASE_SHA.XXXXXXXX")
+    exec 3>&1 4>&2
+    echo "[Release readiness] checking $RELEASE_SHA, recording $evidence/release.md"
+    exec >"$evidence/output.md" 2>&1
     ;;
   *)
     echo "usage: sh Tools/check/check-adlaire-design.sh [--release-check]" >&2
@@ -35,6 +44,9 @@ release_record() {
 | 項目 | 判定 |
 | --- | --- |
 | 検査の終了値 | $result |
+| 検査入力 | ${initial_state:-取得失敗} |
+| 固定コピーと原本 | ${snapshot_status}。照合の合間の原本変更は未監視 |
+| 実行記録 | [標準出力・標準エラー](output.md)（SHA-256 ${output_sha}） |
 | 通常検査 | $normal |
 | ブラウザ検査 | $browser_status |
 | main と backup/main の同期・作業ツリー・Git 設定 | $sync_status |
@@ -42,6 +54,9 @@ release_record() {
 | GitHub の保護設定 | 保留。設定の照合記録が必要 |
 | D08 目視比較 | 保留。画像の照合値、撮影時の版、実フォント、倍率、撮影範囲、初期状態を確認 |
 | 既知の未解決不具合 | 未確認。件数と根拠を記録 |
+| 未解決 ID | 未確認 |
+| 外部照合の根拠 | 同一 SHA の確認者、日時、対象と結果を追記 |
+| 保留理由 | 目視・実機・GitHub の確認記録が未添付 |
 | 未検証範囲 | 実機、支援技術、外部連携を含む検査対象外の環境 |
 | 配布可否 | ${decision}。全項目の根拠を同一 SHA で確認するまで配布しない |
 MARKDOWN
@@ -49,8 +64,26 @@ MARKDOWN
 finish_check() {
   result=$?
   trap - EXIT
+  cd "$SOURCE_ROOT"
   if [ -n "${TMP_DIR:-}" ]; then rm -rf "$TMP_DIR"; fi
-  release_record "$result"
+  if [ -n "$evidence" ]; then
+    exec 1>&3 2>&4 3>&- 4>&-
+    # Indent the original output as a Markdown code block. Keep a byte
+    # comparison until the saved log has been read back successfully.
+    ruby -e '
+      path = ARGV.fetch(0)
+      raw = File.binread(path)
+      formatted = raw.lines.map { |line| "    " + line }.join
+      File.binwrite(path + ".pending", formatted)
+      abort("[QA10] output verification failed") unless File.binread(path + ".pending").gsub(/^    /, "") == raw
+      File.rename(path + ".pending", path)
+    ' "$evidence/output.md"
+    output_sha=$(ruby -rdigest -e 'puts Digest::SHA256.file(ARGV[0]).hexdigest' "$evidence/output.md")
+    release_record "$result" >"$evidence/release.md"
+    sed 's/^    //' "$evidence/output.md"
+    cat "$evidence/release.md"
+    echo "[QA10] $evidence/release.md"
+  fi
   exit "$result"
 }
 TMP_DIR=
@@ -61,8 +94,14 @@ browser_status=未実施
 sync_status=未確認
 initial_state=$(sh "$TOOL_DIR/generate.sh" --inspect-contract)
 check_generation_state() {
+  snapshot_status=照合失敗
   final_state=$(sh "$TOOL_DIR/generate.sh" --inspect-contract)
   [ "$initial_state" = "$final_state" ] || fail "V02" "Repository inputs changed during validation. Expected $initial_state, got $final_state."
+  if [ "$RUN_RELEASE_CHECK" -eq 1 ]; then
+    source_state=$(sh "$SOURCE_TOOL_DIR/generate.sh" --inspect-contract)
+    [ "$initial_state" = "$source_state" ] || fail "QA06" "Source changed during validation. Expected $initial_state, got $source_state."
+    snapshot_status=照合時点で一致
+  fi
 }
 
 TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/adlaire-design-check.XXXXXXXX")
@@ -99,8 +138,8 @@ require_text() {
 require_local_git_config() {
   key=$1
   expected=$2
-  actual=$(git -C "$ROOT" config --local --get "$key" 2>/dev/null || printf '%s' '<unset>')
-  effective=$(git -C "$ROOT" config --get "$key" 2>/dev/null || printf '%s' '<unset>')
+  actual=$(git -C "$SOURCE_ROOT" config --local --get "$key" 2>/dev/null || printf '%s' '<unset>')
+  effective=$(git -C "$SOURCE_ROOT" config --get "$key" 2>/dev/null || printf '%s' '<unset>')
   if [ "$effective" != "$expected" ]; then
     fail "Release readiness" "effective Git config $key must be $expected; found $effective."
   fi
@@ -109,6 +148,18 @@ require_local_git_config() {
   fi
 }
 
+# QA06: use a single commit tree for static checks, Docker and the browser.
+# Git settings and ignored local artifacts still belong to the real checkout.
+prepare_release_tree() {
+  git -C "$SOURCE_ROOT" archive --format=tar -o "$TMP_DIR/source.tar" "$RELEASE_SHA"
+  ROOT="$TMP_DIR/snapshot"
+  TOOL_DIR="$ROOT/Tools/check"
+  mkdir "$ROOT"
+  tar -xf "$TMP_DIR/source.tar" -C "$ROOT"
+  check_generation_state
+  cd "$ROOT"
+}
+if [ "$RUN_RELEASE_CHECK" -eq 1 ]; then prepare_release_tree; fi
 require_path "$CONTRACT_MANIFEST"
 
 TMP_DIR="$TMP_DIR" ROOT="$ROOT" CONTRACT_MANIFEST="$CONTRACT_MANIFEST" ruby <<'RUBY'
@@ -470,8 +521,8 @@ DENO_DOCKER_REFERENCE=$(cat "$TMP_DIR/dockerReference")
 DENO_REQUIRED_FAILURE_MESSAGE=$(cat "$TMP_DIR/requiredFailureMessage")
 DENO_BUG_FIX_ZERO_PRINCIPLE=$(cat "$TMP_DIR/bugFixZeroPrinciple")
 
-if git -C "$ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-  git -C "$ROOT" ls-files -- Work/ >"$TMP_DIR/tracked-work"
+if git -C "$SOURCE_ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  git -C "$SOURCE_ROOT" ls-files -- Work/ >"$TMP_DIR/tracked-work"
   [ ! -s "$TMP_DIR/tracked-work" ] || fail "Ignored local artifact policy" "Work/ must contain only local, untracked files."
 fi
 
@@ -547,6 +598,8 @@ require_text "Docs/Master_Spec" "出力先（Generated output placement contract
 require_text "Docs/Master_Spec" "全 TypeScript ファイルを JSON 台帳と検査の両方に登録する" "TypeScript source inventory contract"
 require_text "Docs/Master_Spec" "正本・生成物・見本の区分（Source/output/sample boundary contract）を守る" "Source/output/sample boundary contract"
 
+check_local_artifacts() (
+ROOT=$1
 find "$ROOT" \
   \( -path "$ROOT/.git" -o -path "$ROOT/.github" \) -prune -o \
   \( -name 'package.json' \
@@ -606,6 +659,10 @@ if [ -s "$TMP_DIR/forbidden-generated-output-artifacts" ]; then
   cat "$TMP_DIR/forbidden-generated-output-artifacts" >&2
   exit 1
 fi
+
+)
+check_local_artifacts "$ROOT"
+if [ "$RUN_RELEASE_CHECK" -eq 1 ]; then check_local_artifacts "$SOURCE_ROOT"; fi
 
 ROOT="$ROOT" CONTRACT_MANIFEST="$CONTRACT_MANIFEST" ruby >"$TMP_DIR/allowed-css-js-files" <<'RUBY'
 require "json"
@@ -973,7 +1030,7 @@ for wysiwyg_binding_term in \
   'handleFirstWysiwygClick' \
   'moveCompositeSelection' \
   'selectCompositeItem' \
-  'safeDocumentQuery' \
+  'controlledTarget' \
   'safeScopedQueryAll' \
   'setBooleanAttribute' \
   'setOpenState'; do
@@ -982,7 +1039,7 @@ for wysiwyg_binding_term in \
 done
 
 if grep -n -F 'return selector ? document.querySelector(selector) : null' "$ROOT/EditorUI/wysiwyg.js" >/dev/null 2>&1; then
-  fail "Safe WYSIWYG DOM references" "EditorUI/wysiwyg.js must resolve editor target selectors through safeDocumentQuery."
+  fail "Safe WYSIWYG DOM references" "EditorUI/wysiwyg.js must resolve editor target selectors through controlledTarget."
 fi
 
 if grep -n -F 'targetElement(event.target)' "$ROOT/TypeScript/EditorUI/wysiwyg.ts" "$ROOT/EditorUI/wysiwyg.js" >/dev/null 2>&1; then
@@ -3480,19 +3537,48 @@ expected_pairs = manifest.fetch("generatedJavaScriptPairs").map { |pair| pair.va
   pairs = visible.fetch(path).scan(/^\| `(TypeScript\/[^ `]+\.ts)` \| `([^ `]+\.js)` \|$/)
   abort("[Reader guide] #{path} JavaScript source/output pairs differ") unless pairs == expected_pairs
 end
+# QA07: separate meaning from link and command order. Match complete
+# instructions so negation before or after an isolated keyword cannot pass.
+def guide_rules(japanese)
+  if japanese
+    [
+      /(?:^|。)正本を変更した(?:場合に限り|ときだけ)、最初に生成処理を実行し、CSS・JavaScript・検査用 JSON の差分を確認します。/,
+      /^作業ブランチ(?:で|上で)通常検査とブラウザ検査を実行します。/,
+      /。マージ(?:後|した後)はリモートの作業ブランチの自動削除を確認し、ローカルの \x60main\x60 を同期します。/,
+      /ホストの Deno、Node\.js、npm 互換パッケージ、外部フレームワーク、CSS プリプロセッサ、外部ビルド設定は(?:使用しません|使いません)。/,
+      /開発・ビルド・生成・検査の構造化設定は JSON に統一し、YAML を(?:使いません|使用しません)。/,
+      /、検査失敗と既知の未解決不具合がどちらも(?:ゼロ|0)であることを確認します。/,
+      /。外部照合や目視の根拠が不足する場合は配布判定を保留します。/,
+      /。意図した表示変更がある場合だけ、対応するソースや仕様と同じレビューで画像を更新します。/
+    ]
+  else
+    [
+      /(?:^|\. )(?:Only regenerate after changing sources|Regenerate only after changing sources)\./i,
+      /^Run both checks on the (?:work|working) branch\./i,
+      /\. After (?:merging|the merge), verify remote branch deletion, synchronize local \x60main\x60 and remove only the matching merged branch\./i,
+      /\. Host Deno, Node\.js, npm packages, external frameworks, CSS preprocessors and external build configurations are (?:prohibited|forbidden)\./i,
+      /\. Use JSON for development, build, generation and validation settings\. YAML is (?:excluded from|prohibited in) those settings\./i,
+      /\) require (?:zero|0) known check failures and (?:zero|0) unresolved bugs\./i,
+      /\. Keep the release decision pending if external or visual evidence is missing\./i,
+      /\. Update it only for intentional visual changes, in the same review as the corresponding source or specification\./i
+    ]
+  end
+end
+
 guides.each do |path|
   missing = (guides - [path] + %w[README.md LICENSE Docs/Document_Index Docs/Master_Spec Docs/Editor_Master_Spec Samples/README.md]) - links.fetch(path)
   abort("[Reader guide] #{path} missing links: #{missing.join(", ")}") unless missing.empty?
   guide = rendered.fetch(path)
-  conditions = if path.end_with?(".ja.md")
-    [/正本を変更した場合に限り/, /作業ブランチで/, /マージ後/]
-  else
-    [/only regenerate after changing sources/i, /on the work branch/i, /after merging/i]
+  rules = guide_rules(path.end_with?(".ja.md"))
+  conditions = rules.take(3)
+  %w[dependencies settings zero pending screenshot].zip(rules.drop(3)).each do |label, rule|
+    matches = visible.fetch(path).scan(rule)
+    abort("[QA07] #{path} #{label}: expected one #{rule.inspect}, got #{matches.size}") unless matches.size == 1
   end
   actual = []
   guide.scan(/^(\x60{3,}|~{3,})(?:sh|bash|shell)[ \t]*\n(.*?)^\1[ \t]*$/m) do |_, block|
     previous = Regexp.last_match.pre_match.rstrip.split(/\n[ \t]*\n/).last.to_s
-    unless conditions[actual.size] && without_code(previous).match?(conditions[actual.size])
+    unless conditions[actual.size] && previous.scan(conditions[actual.size]).size == 1
       abort("[Reader guide] #{path} incorrect condition for shell block #{actual.size + 1}")
     end
     actual << block.lines.map(&:strip).reject { |line| line.empty? || line.start_with?("#") }.map do |line|
@@ -3524,14 +3610,23 @@ check_generation_state
 if ! PATH="$DOCKER_PATH" "$DOCKER_BIN" run --rm --network none -v "$ROOT:/workspace:ro" -w /workspace \
   -e DENO_FORMAT_TARGETS="$DENO_FORMAT_TARGETS" -e DENO_TYPECHECK_TARGETS="$DENO_TYPECHECK_TARGETS" \
   -e DENO_TEST_TARGETS="$DENO_TEST_TARGETS" --entrypoint sh "$DENO_DOCKER_REFERENCE" -ec '
-    deno --version
-    deno fmt --check $DENO_FORMAT_TARGETS
-    deno lint TypeScript
-    deno check --no-npm $DENO_TYPECHECK_TARGETS
-    deno run --allow-read TypeScript/CSS/index.ts check-generated-css
-    deno run --allow-read TypeScript/JavaScript/index.ts check-generated-js
-    deno run --no-npm --allow-read --allow-run=deno TypeScript/JavaScript/generate.ts check-js
-    deno test --no-npm --allow-read $DENO_TEST_TARGETS
+    validate_stage() {
+      stage=$1
+      shift
+      deno "$@" || {
+        result=$?
+        echo "[QA08] $stage expected exit 0, got $result" >&2
+        exit "$result"
+      }
+    }
+    validate_stage runtime --version
+    validate_stage format fmt --check $DENO_FORMAT_TARGETS
+    validate_stage lint lint TypeScript
+    validate_stage types check --no-npm $DENO_TYPECHECK_TARGETS
+    validate_stage css run --allow-read TypeScript/CSS/index.ts check-generated-css
+    validate_stage javascript run --allow-read TypeScript/JavaScript/index.ts check-generated-js
+    validate_stage parity run --no-npm --allow-read --allow-run=deno TypeScript/JavaScript/generate.ts check-js
+    validate_stage tests test --no-npm --allow-read --allow-write=/tmp --allow-run=deno $DENO_TEST_TARGETS
   '; then
   fail "Deno validation" "$DENO_REQUIRED_FAILURE_MESSAGE $DENO_BUG_FIX_ZERO_PRINCIPLE"
 fi
@@ -3540,7 +3635,7 @@ check_release_remote() {
   # Resolve URL rewriting and push URLs without logging credentials.
   for remote in backup origin; do
     for option in "" "--push"; do
-      url=$(git -C "$ROOT" remote get-url $option --all "$remote") ||
+      url=$(git -C "$SOURCE_ROOT" remote get-url $option --all "$remote") ||
         fail "Release readiness" "missing remote $remote"
       case "${url%.git}" in
         https://github.com/fqwink/Adlaire-Design-System|git@github.com:fqwink/Adlaire-Design-System|ssh://git@github.com/fqwink/Adlaire-Design-System) ;;
@@ -3549,7 +3644,7 @@ check_release_remote() {
     done
   done
   # A partial fetch could also hide merged branches from the stale branch check.
-  rules=$(git -C "$ROOT" config --get-all remote.backup.fetch) ||
+  rules=$(git -C "$SOURCE_ROOT" config --get-all remote.backup.fetch) ||
     fail "Release readiness" "missing backup fetch rule"
   case "$rules" in
     '+refs/heads/*:refs/remotes/backup/*'|'refs/heads/*:refs/remotes/backup/*') ;;
@@ -3559,14 +3654,15 @@ check_release_remote() {
 
 check_release_repository() {
   check_release_remote
-  if ! git -C "$ROOT" fetch backup --prune; then
+  check_local_artifacts "$SOURCE_ROOT"
+  if ! git -C "$SOURCE_ROOT" fetch backup --prune; then
     fail "Release readiness" "git fetch backup --prune failed; release readiness cannot be claimed until backup/main is refreshed."
   fi
-  fetched=$(git -C "$ROOT" rev-parse --git-path FETCH_HEAD)
-  case "$fetched" in /*) ;; *) fetched="$ROOT/$fetched" ;; esac
+  fetched=$(git -C "$SOURCE_ROOT" rev-parse --git-path FETCH_HEAD)
+  case "$fetched" in /*) ;; *) fetched="$SOURCE_ROOT/$fetched" ;; esac
   main_sha=$(awk -F '\t' '$3 ~ /^branch \047main\047 of / {print $1}' "$fetched")
   [ "$main_sha" = "$RELEASE_SHA" ] &&
-    [ "$main_sha" = "$(git -C "$ROOT" rev-parse refs/remotes/backup/main)" ] ||
+    [ "$main_sha" = "$(git -C "$SOURCE_ROOT" rev-parse refs/remotes/backup/main)" ] ||
     fail "Release readiness" "freshly fetched main differs from release or backup/main"
   require_local_git_config "fetch.prune" "true"
   require_local_git_config "pull.ff" "only"
@@ -3575,31 +3671,31 @@ check_release_repository() {
   require_local_git_config "push.autoSetupRemote" "true"
   require_local_git_config "branch.main.remote" "backup"
   require_local_git_config "branch.main.merge" "refs/heads/main"
-  [ "$(git -C "$ROOT" rev-parse HEAD)" = "$RELEASE_SHA" ] ||
+  [ "$(git -C "$SOURCE_ROOT" rev-parse HEAD)" = "$RELEASE_SHA" ] ||
     fail "Release readiness" "HEAD changed during validation."
-  git -C "$ROOT" diff --check
-  git -C "$ROOT" status --porcelain --untracked-files=all >"$TMP_DIR/git-worktree-status"
+  git -C "$SOURCE_ROOT" diff --check
+  git -C "$SOURCE_ROOT" status --porcelain --untracked-files=all >"$TMP_DIR/git-worktree-status"
   if [ -s "$TMP_DIR/git-worktree-status" ]; then
     echo "[Release readiness] release check requires a clean git worktree:" >&2
     cat "$TMP_DIR/git-worktree-status" >&2
     exit 1
   fi
-  current_branch="$(git -C "$ROOT" symbolic-ref --quiet --short HEAD || printf '%s' HEAD)"
+  current_branch="$(git -C "$SOURCE_ROOT" symbolic-ref --quiet --short HEAD || printf '%s' HEAD)"
   if [ "$current_branch" != "main" ]; then
     fail "Release readiness" "release check must run on local main; current branch is $current_branch."
   fi
-  if ! git -C "$ROOT" rev-parse --verify backup/main >/dev/null 2>&1; then
+  if ! git -C "$SOURCE_ROOT" rev-parse --verify backup/main >/dev/null 2>&1; then
     fail "Release readiness" "release check requires backup/main."
   fi
-  if ! git -C "$ROOT" rev-parse --verify main >/dev/null 2>&1; then
+  if ! git -C "$SOURCE_ROOT" rev-parse --verify main >/dev/null 2>&1; then
     fail "Release readiness" "release check requires local main."
   fi
-  if [ "$(git -C "$ROOT" rev-parse refs/heads/main)" != "$RELEASE_SHA" ] ||
-     [ "$(git -C "$ROOT" rev-parse refs/remotes/backup/main)" != "$RELEASE_SHA" ] ||
-     [ "$(git -C "$ROOT" rev-parse --symbolic-full-name 'main@{upstream}')" != "refs/remotes/backup/main" ]; then
+  if [ "$(git -C "$SOURCE_ROOT" rev-parse refs/heads/main)" != "$RELEASE_SHA" ] ||
+     [ "$(git -C "$SOURCE_ROOT" rev-parse refs/remotes/backup/main)" != "$RELEASE_SHA" ] ||
+     [ "$(git -C "$SOURCE_ROOT" rev-parse --symbolic-full-name 'main@{upstream}')" != "refs/remotes/backup/main" ]; then
     fail "Release readiness" "release check requires local main to match backup/main."
   fi
-  git -C "$ROOT" status --ignored --short >"$TMP_DIR/git-ignored-status"
+  git -C "$SOURCE_ROOT" status --ignored --short >"$TMP_DIR/git-ignored-status"
   grep -E '^!! ' "$TMP_DIR/git-ignored-status" | sed 's/^!! //' >"$TMP_DIR/ignored-artifacts" || true
   grep -v -E '^\.DS_Store$|^Work/$' "$TMP_DIR/ignored-artifacts" >"$TMP_DIR/unexpected-ignored-artifacts" || true
   if [ -s "$TMP_DIR/unexpected-ignored-artifacts" ]; then
@@ -3607,14 +3703,14 @@ check_release_repository() {
     cat "$TMP_DIR/unexpected-ignored-artifacts" >&2
     exit 1
   fi
-  git -C "$ROOT" for-each-ref --merged=backup/main --format='%(refname:short)' refs/heads >"$TMP_DIR/merged-local-branches"
+  git -C "$SOURCE_ROOT" for-each-ref --merged=backup/main --format='%(refname:short)' refs/heads >"$TMP_DIR/merged-local-branches"
   grep -v -E '^main$' "$TMP_DIR/merged-local-branches" >"$TMP_DIR/stale-local-branches" || true
   if [ -s "$TMP_DIR/stale-local-branches" ]; then
     echo "[Release readiness] release check found stale merged local branches:" >&2
     cat "$TMP_DIR/stale-local-branches" >&2
     exit 1
   fi
-  git -C "$ROOT" for-each-ref --merged=backup/main --format='%(refname:short)' refs/remotes/backup >"$TMP_DIR/merged-backup-branches"
+  git -C "$SOURCE_ROOT" for-each-ref --merged=backup/main --format='%(refname:short)' refs/remotes/backup >"$TMP_DIR/merged-backup-branches"
   grep -v -E '^backup$|^backup/(HEAD|main)$' "$TMP_DIR/merged-backup-branches" >"$TMP_DIR/stale-backup-branches" || true
   if [ -s "$TMP_DIR/stale-backup-branches" ]; then
     echo "[Release readiness] release check found stale merged backup remote-tracking branches:" >&2

@@ -68,6 +68,12 @@ body {
   padding-bottom: 48px;
 }
 
+.adlaire-wysiwyg-canvas > [role="listbox"] {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
 .sample-showcase-nav {
   position: sticky;
   top: 0;

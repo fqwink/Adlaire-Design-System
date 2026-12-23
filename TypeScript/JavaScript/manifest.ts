@@ -1,4 +1,9 @@
 interface GenerationContract {
+  denoValidation: {
+    dockerImage: string;
+    dockerDigest: string;
+    dockerReference: string;
+  };
   generatedCssTargets: { path: string; firstLine: string; kind: string }[];
   generatedJavaScriptPairs: {
     -readonly [K in keyof GeneratedJavaScriptTarget]:
@@ -53,6 +58,17 @@ export const contractBytes = Deno.readFileSync(
 export const contract = readContract(contractBytes);
 
 export function assertReadable(owner?: string) {
+  if (!owner) {
+    for (const dir of ["Tokens", "UI", "EditorUI", "Tools/check"]) {
+      for (const item of Deno.readDirSync(dir)) {
+        if (item.name.endsWith(".tmp.previous")) {
+          throw Error(
+            "Generation or recovery pending: " + dir + "/" + item.name,
+          );
+        }
+      }
+    }
+  }
   for (const path of [generationLock, recoveryPath, pendingPath]) {
     try {
       Deno.lstatSync(path);

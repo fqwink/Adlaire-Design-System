@@ -6,7 +6,7 @@ import {
   isSafeResource,
   jsonValue,
   normalizeBlock,
-  type ToolRegistry,
+  ToolRegistry,
   validBlockData,
 } from "./document.ts";
 import { isValidSelection } from "./selection.ts";
@@ -23,6 +23,9 @@ export function sanitizeDocument(
   document: EditorDocument,
   registry?: ToolRegistry,
 ): EditorDocument {
+  if (!jsonValue(document)) throw new TypeError("Expected JSON document.");
+  document = cloneJson(document);
+  if (registry) registry = new ToolRegistry(registry.list());
   return {
     ...document,
     ...(document.meta ? { meta: cloneJson(document.meta) } : {}),
@@ -107,6 +110,7 @@ export function inspectStructure(
   if (document.meta !== undefined && !isRecord(document.meta)) {
     return editorError("document.meta.invalid", "Invalid document metadata.");
   }
+  let recoverable: EditorError | undefined;
   const ids = new Set<string>();
   function visit(
     blocks: EditorBlock[],
@@ -131,7 +135,7 @@ export function inspectStructure(
         );
       }
       if (block.meta !== undefined && !validBlockMeta(block.meta)) {
-        return editorError(
+        recoverable ??= editorError(
           "block.meta.invalid",
           "Invalid block metadata.",
           block.id,
@@ -139,7 +143,7 @@ export function inspectStructure(
         );
       }
       if (ids.has(block.id)) {
-        return editorError(
+        recoverable ??= editorError(
           "block.id.duplicate",
           "Duplicate block ID.",
           block.id,
@@ -162,7 +166,7 @@ export function inspectStructure(
           block.children.length && registry &&
           !registry.get(block.type, "block")?.allowsChildren
         ) {
-          return editorError(
+          recoverable ??= editorError(
             "block.children.notAllowed",
             "Nested blocks not allowed.",
             block.id,
@@ -172,7 +176,7 @@ export function inspectStructure(
       }
     }
   }
-  return visit(document.blocks, ["blocks"]);
+  return visit(document.blocks, ["blocks"]) ?? recoverable;
 }
 
 export function inspectDocument(
@@ -199,6 +203,16 @@ export function inspectDocument(
               "block.unsupported",
               "Unsupported block is preserved.",
               block.id,
+            ),
+          );
+        }
+        if (block.meta && Object.hasOwn(block.meta, "lock")) {
+          warnings.push(
+            editorError(
+              "block.meta.lock",
+              "Only meta.locked protects a block.",
+              block.id,
+              ["meta", "lock"],
             ),
           );
         }
@@ -276,7 +290,11 @@ function inspectInput(
       ready: undefined,
     };
   }
-  return inspectDocument(cloneJson(document), registry, cloneJson(selection));
+  return inspectDocument(
+    cloneJson(document),
+    registry && new ToolRegistry(registry.list()),
+    cloneJson(selection),
+  );
 }
 export function validateDocument(
   document: EditorDocument,

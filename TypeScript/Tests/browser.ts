@@ -38,6 +38,7 @@
   }
   let layoutCount = 0, gridCount = 0;
   let capture: Record<string, unknown> | undefined;
+  const observations: Record<string, unknown> = {};
 
   globalThis.addEventListener(
     "error",
@@ -154,6 +155,432 @@
     fixtures.append(...Array.from(parsed.body.children));
     document.body.append(fixtures);
   });
+  async function checkRevision164() {
+    const fixture = document.createElement("div");
+    const wait = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const field = (id: string) => get<HTMLInputElement>("#rev-" + id);
+    const fire = (el: HTMLElement, name = "input") =>
+      el.dispatchEvent(new Event(name, { bubbles: true }));
+    const markup = `
+    <form id="rev-b"></form><form id="rev-a">
+    <div data-adlaire-combobox>
+      <div data-adlaire-combobox><input id="rev-child" data-adlaire-combobox-input><div role="listbox"><button type="button" data-adlaire-combobox-option="inner">child</button></div></div>
+      <input data-adlaire-combobox-input id="rev-combo"><div role="listbox"><button type="button" id="rev-apple" data-adlaire-combobox-option="apple">apple</button><button type="button" id="rev-orange" data-adlaire-combobox-option="orange">orange</button></div>
+    </div>
+    <div data-adlaire-stepper><div data-adlaire-stepper><input id="rev-ten" type="number" value="10"></div><input type="number" id="rev-twenty" value="20"><button type="button" id="rev-plus" data-adlaire-stepper-action="increment">+</button></div>
+    <div data-adlaire-token-input><input id="rev-tags" value="X"><button type="button" id="rev-add" data-adlaire-token-add>Add</button>
+    <div class="adlaire-token-list" id="rev-list"><div data-adlaire-token-input><input><button type="button" class="adlaire-token" data-adlaire-token-remove="X">X</button></div></div></div>
+    <div data-adlaire-token-input><input><button type="button" id="rev-tag" class="adlaire-token" data-adlaire-token-remove="x">x</button></div>
+    <div data-adlaire-date-picker>
+      <input id="rev-start" type="date" value="2026-05-30"><input id="rev-end" type="date" value="2026-04-30">
+      <button type="button" data-adlaire-date-preset id="rev-period" data-adlaire-date-start="#rev-start" data-adlaire-date-end="#rev-end" data-adlaire-date-start-value="2026-05-30" data-adlaire-date-end-value="2026-04-30">preset</button>
+      <div data-adlaire-date-picker><input type="date" id="rev-n1" value="2026-05-01"><input type="date" id="rev-n2" value="2026-05-02"><button type="button" id="rev-inner" aria-pressed="true" data-adlaire-date-preset data-adlaire-date-start="#rev-n1" data-adlaire-date-end="#rev-n2" data-adlaire-date-start-value="2026-05-01" data-adlaire-date-end-value="2026-05-02">valid</button></div>
+    </div>
+    <label>Required<input name="querySelector" id="rev-required" required data-adlaire-validate></label><div id="rev-summary" data-adlaire-validate-summary></div>
+    <div data-adlaire-range id="rev-range"><input data-adlaire-range-input type="range" min="-1e308" max="1e308" value="0" id="rev-large"></div>
+    <input maxlength="0" id="rev-zero" data-adlaire-character-count="#rev-count"><span id="rev-count"></span>
+    </form>
+    <div data-adlaire-pagination><button data-adlaire-page-select="1" aria-current="page">1</button><span style="display:none"><button data-adlaire-page-select="2">2</button></span><button id="rev-last" data-adlaire-page-select="3">3</button><button id="rev-next" data-adlaire-page-select="next">next</button>
+    <div data-adlaire-pagination><button id="rev-page" data-adlaire-page-select="1" aria-current="page">a</button></div></div>
+    <div data-adlaire-saved-view-root><button id="rev-view" data-adlaire-saved-view-apply="a">a</button><div data-adlaire-saved-view-root><button aria-pressed="true" data-adlaire-saved-view-apply="b" id="rev-view2">b</button></div></div>
+    <div class="adlaire-milestone-tracker"><button id="rev-step" data-adlaire-milestone-select>Step</button><div class="adlaire-milestone-tracker"><button id="rev-step2" data-adlaire-milestone-select aria-current="step">Inner</button></div></div>
+    <div class="adlaire-git-code-view"><button id="rev-first" data-adlaire-code-line>1</button><div class="adlaire-git-code-view"><button id="rev-private" data-adlaire-code-line aria-selected="true">inner</button></div><button id="rev-second" data-adlaire-code-line>2</button></div>
+    <div data-adlaire-toc><a data-adlaire-toc-link hidden href="#rev-test">start</a><a id="rev-link" data-adlaire-toc-link href="#rev-middle">active</a></div>
+    <div role="tablist"><button data-adlaire-tab aria-controls="rev-panel" id="rev-tab">A</button><button data-adlaire-tab="#rev-panel">B</button></div><div id="rev-panel">panel</div>
+    <button id="rev-tree" data-adlaire-tree-toggle="article" aria-expanded="true">Tree</button>
+    <div class="adlaire-toast"><button id="rev-dismiss" data-adlaire-toast-dismiss data-adlaire-target="#missing">Close</button></div>
+    <div data-adlaire-column-manager><button id="rev-column" aria-checked="true" data-adlaire-column-toggle="x">column</button>
+    <table data-adlaire-sort-multi="true"><thead><tr><th data-adlaire-column="x" aria-sort="ascending" data-adlaire-sort-order="2" data-adlaire-sort="number" id="rev-sort">A</th><th id="rev-sort2" data-adlaire-sort="number">B</th></tr></thead>
+    <tbody><tr><td id="rev-cell" hidden>2</td><td>1</td></tr><tr><td>1</td><td>2</td></tr></tbody></table></div>
+    <div class="adlaire-wysiwyg" data-adlaire-wysiwyg-mode="b"><button data-adlaire-wysiwyg-mode="a" aria-pressed="true" id="rev-mode1">a</button><button data-adlaire-wysiwyg-mode="b" id="rev-mode2">b</button>
+    <div data-adlaire-wysiwyg-select tabindex="0" id="rev-block" aria-selected="true"><button id="rev-button">child</button></div><div data-adlaire-wysiwyg-select tabindex="-1" id="rev-other">other</div>
+    <div class="adlaire-wysiwyg-slash-menu" role="listbox"><button role="option" data-adlaire-wysiwyg-slash-item="a" id="rev-option1">1</button><button role="option" data-adlaire-wysiwyg-slash-item="b" id="rev-option2">2</button></div>
+    </div>`;
+    fixture.append(
+      ...Array.from(
+        new DOMParser().parseFromString(markup, "text/html").body.children,
+      ),
+    );
+    async function checkFormOwnership() {
+      const combo = field("combo"), orange = field("orange");
+      let outerEvents = 0, innerEvents = 0;
+      combo.addEventListener("change", () => outerEvents++);
+      field("child").addEventListener("change", () => innerEvents++);
+      fire(combo);
+      combo.readOnly = true;
+      orange.click();
+      check(
+        !combo.value && !field("child").value && !outerEvents && !innerEvents,
+        "FM01 read-only",
+      );
+      combo.readOnly = false;
+      fire(combo);
+      orange.click();
+      check(
+        combo.value === "orange" && !field("child").value &&
+          outerEvents === 1 && innerEvents === 0,
+        "FM01 outer input",
+      );
+      combo.value = "ora";
+      orange.id = "rev-apple";
+      fire(combo);
+      key(combo, "ArrowDown");
+      check(!combo.hasAttribute("aria-activedescendant"), "FM09 duplicate ID");
+      key(combo, "Enter");
+      check(combo.value === "ora", "FM09 ambiguous commit");
+      orange.id = "rev-orange";
+      fire(combo);
+      key(combo, "ArrowDown");
+      check(
+        combo.getAttribute("aria-activedescendant") === orange.id,
+        "FM09 corrected reference",
+      );
+      key(combo, "Enter");
+      check(combo.value === "orange", "FM09 corrected commit");
+      const plus = field("plus");
+      const duplicate = field("twenty").cloneNode() as HTMLInputElement;
+      duplicate.removeAttribute("id");
+      plus.before(duplicate);
+      plus.click();
+      duplicate.remove();
+      plus.setAttribute("form", "rev-b");
+      plus.click();
+      plus.removeAttribute("form");
+      plus.dataset.adlaireStepperAction = "other";
+      plus.click();
+      plus.dataset.adlaireStepperAction = "increment";
+      check(
+        field("twenty").value === "20",
+        "FM02 reject ambiguous target, foreign owner and unknown action",
+      );
+      field("plus").click();
+      field("twenty").readOnly = true;
+      field("plus").click();
+      check(
+        field("twenty").value === "21" && field("ten").value === "10",
+        "FM02 stepper owner",
+      );
+      const foreign = document.createElement("input");
+      foreign.name = "other";
+      foreign.value = "memo";
+      foreign.setAttribute("form", "rev-b");
+      field("list").append(foreign);
+      const nextForeign = foreign.cloneNode() as HTMLInputElement;
+      nextForeign.value = "second";
+      foreign.after(nextForeign);
+      let foreignEvents = 0;
+      foreign.addEventListener("input", () => foreignEvents++);
+      foreign.addEventListener("change", () => foreignEvents++);
+      const formA = get<HTMLFormElement>("#rev-a");
+      const tag = field("tag");
+      tag.click();
+      formA.addEventListener("reset", (event) => event.preventDefault(), {
+        once: true,
+      });
+      formA.reset();
+      await wait();
+      check(!tag.isConnected, "FM04 removed");
+      field("add").setAttribute("form", "rev-b");
+      field("add").click();
+      check(field("tags").value === "X", "FM05 cross-form token");
+      field("add").removeAttribute("form");
+      field("add").click();
+      check(
+        field("tags").value === "" &&
+          field("list").querySelectorAll(".adlaire-token").length === 2,
+        "FM06 isolated duplicates",
+      );
+      field("tags").value = "X";
+      field("add").click();
+      check(
+        field("list").querySelectorAll(".adlaire-token").length === 2,
+        "FM06 no local duplicates",
+      );
+      foreign.focus();
+      foreign.setSelectionRange(1, 3);
+      formA.reset();
+      formA.reset();
+      await wait();
+      check(
+        foreign.parentElement === field("list") &&
+          foreign.nextElementSibling === nextForeign &&
+          document.activeElement === foreign && foreign.selectionStart === 1 &&
+          foreign.selectionEnd === 3 && !foreignEvents &&
+          new FormData(get<HTMLFormElement>("#rev-b")).getAll("other").join(
+              ",",
+            ) === "memo,second",
+        "FM03 foreign value",
+      );
+      check(
+        tag.isConnected && fixture.querySelectorAll("#rev-tag").length === 1,
+        "FM04 restored",
+      );
+      formA.reset();
+      field("add").click();
+      await wait();
+      check(
+        field("list").querySelectorAll(".adlaire-token").length === 2,
+        "FM04 post reset add",
+      );
+    }
+    async function checkFormValues() {
+      const formA = get<HTMLFormElement>("#rev-a");
+      const period = field("period");
+      fire(field("start"), "change");
+      check(period.ariaPressed === "false", "FM07 reversed range");
+      period.dataset.adlaireDateStartValue = "2026-04-01";
+      period.dataset.adlaireDateStart = "#rev-start,#rev-end";
+      period.click();
+      check(
+        field("start").value === "2026-05-30" && period.ariaPressed === "false",
+        "FM07 ambiguous dates",
+      );
+      period.dataset.adlaireDateStart = "#rev-start";
+      period.setAttribute("form", "rev-b");
+      period.click();
+      check(field("start").value === "2026-05-30", "FM05 date owner");
+      period.removeAttribute("form");
+      period.click();
+      check(
+        field("start").value === "2026-04-01" &&
+          field("inner").ariaPressed === "true",
+        "FM08 local range",
+      );
+      for (
+        const name of ["querySelector", "querySelectorAll", "elements", "reset"]
+      ) {
+        const required = field("required");
+        required.name = name;
+        required.value = "";
+        fire(required);
+        check(!!field("summary").textContent, "FM10 " + name);
+        required.value = "ok";
+        fire(required);
+        check(!field("summary").textContent, "FM10 clear " + name);
+        for (const initial of ["", "valid"]) {
+          required.defaultValue = initial;
+          required.value = initial ? "" : "ok";
+          fire(required);
+          HTMLFormElement.prototype.reset.call(formA);
+          await wait();
+          check(
+            required.value === initial &&
+              required.ariaInvalid === String(!initial) &&
+              field("summary").hidden === !!initial &&
+              !!field("summary").textContent === !initial,
+            "FM10 reset " + name + " expected initial " +
+              JSON.stringify(initial) +
+              " got " + required.value + " " + required.ariaInvalid + " " +
+              field("summary").textContent,
+          );
+        }
+      }
+      fire(field("large"));
+      check(
+        field("range").style.getPropertyValue("--adlaire-range-value") ===
+          "50%",
+        "FM11 midpoint",
+      );
+      const large = field("large");
+      for (
+        const [min, max, value, expected] of [
+          ["-1e308", "1e308", "-1e308", "0%"],
+          ["-1e308", "1e308", "1e308", "100%"],
+          ["-0.5", "0.5", "0", "50%"],
+          ["3", "3", "3", "0%"],
+        ]
+      ) {
+        large.step = "any";
+        large.min = min;
+        large.max = max;
+        large.value = value;
+        const before = large.value;
+        fire(large);
+        const actual = field("range").style.getPropertyValue(
+          "--adlaire-range-value",
+        );
+        check(
+          before === large.value && actual === expected,
+          "FM11 expected " + expected + " got " + actual + " value=" + before,
+        );
+      }
+      fire(field("zero"));
+      check(field("count").textContent === "0/0", "FM12 zero");
+      const zero = field("zero");
+      zero.removeAttribute("maxlength");
+      zero.value = "🍎";
+      fire(zero);
+      check(field("count").textContent === "2", "FM12 omitted");
+      zero.maxLength = 3;
+      zero.value += "x";
+      fire(zero);
+      check(field("count").textContent === "3/3", "FM12 emoji");
+    }
+    async function checkNestedControls() {
+      field("next").click();
+      field("step").click();
+      field("view").click();
+      check(
+        field("page").ariaCurrent === "page" &&
+          field("step2").ariaCurrent === "step" &&
+          field("view2").ariaPressed === "true",
+        "UX01 nested groups",
+      );
+      check(field("last").ariaCurrent === "page", "UX02 visible pages");
+      check(
+        field("view").ariaPressed === "true" && !field("view").ariaCurrent,
+        "UX11 one active state",
+      );
+      key(field("first"), "ArrowDown");
+      check(
+        document.activeElement === field("second") &&
+          field("private").ariaSelected === "true",
+        "UX03 lines",
+      );
+      const link = field("link"),
+        start = link.previousElementSibling as HTMLElement;
+      check(link.tabIndex === 0, "UX04 toc entry");
+      const prior = location.href;
+      history.replaceState(null, "", prior.split("#")[0] + "#rev-middle");
+      dispatchEvent(new HashChangeEvent("hashchange"));
+      link.hidden = true;
+      start.hidden = false;
+      await wait();
+      check(
+        link.ariaCurrent === "location" && link.tabIndex === -1 &&
+          start.tabIndex === 0,
+        "UX04 hidden current",
+      );
+      link.hidden = false;
+      await wait();
+      check(link.tabIndex === 0 && start.tabIndex === -1, "UX04 restore entry");
+      history.replaceState(null, "", prior);
+      dispatchEvent(new HashChangeEvent("hashchange"));
+      field("tab").click();
+      check(
+        !field("panel").hidden && field("tab").ariaSelected === "true",
+        "UX05 one panel",
+      );
+      field("tree").click();
+      check(field("tree").ariaExpanded === "true", "UX06 missing ID");
+      field("tree").dataset.adlaireTreeToggle = "";
+      field("tree").setAttribute("aria-controls", "rev-panel");
+      field("tree").click();
+      check(field("panel").hidden, "UX10 empty hook");
+      field("tree").dataset.adlaireTreeToggle = "#rev-view";
+      field("tree").click();
+      check(
+        field("panel").hidden && field("tree").ariaExpanded === "false",
+        "UX10 conflicting references",
+      );
+      field("dismiss").click();
+      check(!!fixture.querySelector("#rev-dismiss"), "UX07 invalid target");
+      field("column").click();
+      field("column").click();
+      check(field("cell").hidden, "UX08 original hidden");
+      field("sort2").click();
+      check(
+        field("sort").dataset.adlaireSortOrder === "1" &&
+          field("sort2").dataset.adlaireSortOrder === "2",
+        "UX09 priorities",
+      );
+    }
+    async function checkEditorEntries() {
+      const panel = field("block").closest(".adlaire-wysiwyg")!;
+      const toggle = document.createElement("button");
+      toggle.setAttribute("data-adlaire-wysiwyg-toggle", "");
+      toggle.setAttribute("aria-controls", "section");
+      toggle.ariaExpanded = "true";
+      panel.append(toggle);
+      toggle.click();
+      check(
+        toggle.ariaExpanded === "true" && !get("section").hidden,
+        "UX06 missing editor ID",
+      );
+      check(
+        key(field("button"), "Enter") && key(field("button"), " ") &&
+          key(field("button"), "ArrowDown"),
+        "WE01 native keys",
+      );
+      field("other").click();
+      field("button").click();
+      check(field("other").ariaSelected === "true", "WE01 child control");
+      field("other").hidden = true;
+      field("option1").disabled = true;
+      await wait();
+      check(
+        field("block").tabIndex === 0 && field("other").tabIndex === -1,
+        "WE02 Tab",
+      );
+      check(
+        field("option1").tabIndex === -1 && field("option2").tabIndex === 0 &&
+          field("option2").ariaSelected === "true",
+        "WE03 menu",
+      );
+      check(
+        field("mode1").ariaPressed === "false" &&
+          field("mode2").ariaPressed === "true",
+        "WE04 modes",
+      );
+      field("mode2").disabled = true;
+      field("block").hidden = true;
+      field("option2").hidden = true;
+      await wait();
+      check(
+        field("mode2").ariaPressed === "true" &&
+          field("mode2").tabIndex === -1 &&
+          field("mode1").tabIndex === 0,
+        "WE04 disabled current mode",
+      );
+      check(
+        field("block").tabIndex === -1 && field("other").tabIndex === -1 &&
+          field("other").ariaSelected === "true",
+        "WE02 all unavailable",
+      );
+      check(
+        field("option1").tabIndex === -1 && field("option2").tabIndex === -1,
+        "WE03 all unavailable",
+      );
+      field("other").hidden = false;
+      field("option2").hidden = false;
+      field("mode2").disabled = false;
+      await wait();
+      check(
+        field("other").tabIndex === 0 && field("option2").tabIndex === 0 &&
+          field("mode2").tabIndex === 0,
+        "WE02 WE03 WE04 restored",
+      );
+      for (
+        const item of document.querySelectorAll(
+          ".adlaire-wysiwyg-canvas [data-adlaire-wysiwyg-select]",
+        )
+      ) check(!!item.closest("[role=listbox][aria-label]"), "WE05 named owner");
+    }
+    let stage = "preparation";
+    try {
+      document.body.append(fixture);
+      await wait();
+      for (
+        const [id, test] of [
+          ["FM01–06", checkFormOwnership],
+          ["FM07–12", checkFormValues],
+          ["UX01–11", checkNestedControls],
+          ["WE01–05", checkEditorEntries],
+        ] as const
+      ) {
+        stage = id + " operation";
+        await test();
+      }
+    } catch (error) {
+      errors.push(
+        "QA08 " + stage + " expected successful execution, got " +
+          String(error),
+      );
+    } finally {
+      fixture.remove();
+    }
+  }
+
   async function checkFixtures() {
     const active = (el: HTMLElement) => document.activeElement === el;
     const open = get("#open-a"),
@@ -337,6 +764,7 @@
     await checkSurfaceChanges();
     await checkFieldChanges();
     await checkSharedControls();
+    if ([375, 1440].includes(innerWidth)) await checkRevision164();
     const search = get<HTMLInputElement>("#test-search input");
     search.value = "beta";
     search.dispatchEvent(new Event("input", { bubbles: true }));
@@ -2336,7 +2764,7 @@
 
   function checkEditorBlocks(standard: boolean) {
     const blocks = Array.from(document.querySelectorAll<HTMLElement>(
-      ".adlaire-wysiwyg-canvas > .adlaire-wysiwyg-block",
+      '.adlaire-wysiwyg-canvas > [role="listbox"] > .adlaire-wysiwyg-block',
     ));
     const inspect = (block: HTMLElement, name: string, singleLine: boolean) => {
       const [leading, content] = block.children;
@@ -2387,6 +2815,82 @@
 
     if (![375, 1440].includes(innerWidth)) return;
     // Test the distributed skin without the sample shell's inherited word wrapping.
+    const host = document.createElement("div");
+    host.style.width = "150px";
+    const canvas = document.createElement("div");
+    canvas.className = "adlaire-wysiwyg-canvas";
+    host.append(canvas);
+    const narrow = blocks[0].cloneNode(true) as HTMLElement;
+    narrow.firstElementChild!.textContent = "編集見出し MixedHeading".repeat(3);
+    narrow.lastElementChild!.textContent = "表示本文 MixedContent".repeat(3);
+    canvas.append(narrow);
+    document.body.append(host);
+    try {
+      const parts = Array.from(narrow.children) as HTMLElement[];
+      const measure = (mode: string) => {
+        observations[mode] = [document.documentElement, ...parts].map((el) => {
+          const { width, height } = el.getBoundingClientRect();
+          return { font: getComputedStyle(el).fontSize, width, height };
+        });
+      };
+      measure(standard ? "normal" : "root200");
+      if (location.hash === "#page-zoom") {
+        for (const part of [narrow, ...parts]) {
+          check(
+            part.scrollWidth <= part.clientWidth + 1,
+            "QA01 page zoom overflow " + part.className,
+          );
+        }
+        return;
+      }
+      if (standard) {
+        const width = narrow.getBoundingClientRect().width;
+        host.style.zoom = "2";
+        measure("cssZoom200");
+        check(
+          Math.abs(narrow.getBoundingClientRect().width - width * 2) <= 1,
+          "QA01 CSS zoom width",
+        );
+        host.style.zoom = "";
+      }
+      for (const part of parts) {
+        part.style.fontSize = "32px";
+      }
+      measure(standard ? "text32" : "root200text32");
+      for (const part of [narrow, ...Array.from(narrow.children)]) {
+        if (part !== narrow) {
+          check(
+            getComputedStyle(part).fontSize === "32px",
+            "QA01 actual text size",
+          );
+        }
+        check(
+          part.scrollWidth <= part.clientWidth + 1,
+          "WE06 parent 150 " + part.className + " " + part.scrollWidth + "/" +
+            part.clientWidth,
+        );
+      }
+      check(
+        narrow.firstElementChild!.getBoundingClientRect().bottom <=
+          narrow.lastElementChild!.getBoundingClientRect().top,
+        "WE06 stack",
+      );
+      for (const width of [200, 280]) {
+        host.style.width = width + "px";
+        for (const font of [16, 32]) {
+          for (const part of parts) part.style.fontSize = font + "px";
+          for (const part of [narrow, ...parts]) {
+            check(
+              part.scrollWidth <= part.clientWidth + 1,
+              "WE06 parent " + width + " font " + font + " " + part.className +
+                " " + part.scrollWidth + "/" + part.clientWidth,
+            );
+          }
+        }
+      }
+    } finally {
+      host.remove();
+    }
     const copy = blocks[0].cloneNode(true) as HTMLElement;
     const [lead, body] = copy.children;
     body.textContent = "本文 " + "Item123".repeat(6);
@@ -2678,7 +3182,28 @@
     );
     const foreground =
       getComputedStyle(get(".sample-backdrop-preview strong")).color;
-    if (matchMedia("(forced-colors: active)").matches) {
+    const forced = matchMedia("(forced-colors: active)").matches;
+    for (
+      const [state, selector] of [["disabled", "[aria-disabled=true]"], [
+        "selected",
+        "[aria-pressed=true]",
+      ]]
+    ) {
+      const style = getComputedStyle(get(".adlaire-calendar-day" + selector));
+      const { color, backgroundColor } = style;
+      const a = light(color), b = light(backgroundColor);
+      const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+      observations[state] = { forced, color, backgroundColor, ratio };
+      check(
+        forced
+          ? style.forcedColorAdjust === "auto"
+          : (style.opacity === "1" && color.startsWith("rgb(") &&
+            backgroundColor.startsWith("rgb(") &&
+            ratio >= (state === "selected" ? 4.5 : 1)),
+        "QA05 " + state + " " + JSON.stringify(observations[state]),
+      );
+    }
+    if (forced) {
       check(
         layer.forcedColorAdjust === "auto" &&
           layer.backgroundColor !== foreground,
@@ -2700,6 +3225,11 @@
       Math.round(n * (1 - alpha) + overlay[i] * alpha)
     );
     const fg = light(foreground), bg = light(background.join(","));
+    observations.overlay = {
+      foreground,
+      background,
+      ratio: (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05),
+    };
     check(
       (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05) >= 4.5,
       "D04 composite",
@@ -2888,7 +3418,43 @@
     };
   }
 
+  function checkBoundaries() {
+    const expect = (label: string, actual: string, expected: string) =>
+      check(
+        actual === expected,
+        "QA04 " + label + " expected " + expected + " got " + actual,
+      );
+    const date = get(".adlaire-date-range input");
+    date.focus();
+    check(document.activeElement === date, "QA04 date focus");
+    expect(
+      "date layout",
+      getComputedStyle(get(".adlaire-date-range")).display,
+      innerWidth <= 480 ? "grid" : "flex",
+    );
+    const nav = get(".sample-showcase-nav a");
+    nav.focus();
+    check(document.activeElement === nav, "QA04 nav focus");
+    expect(
+      "navigation",
+      getComputedStyle(get(".sample-showcase-nav")).position,
+      innerWidth <= 768 ? "static" : "sticky",
+    );
+    const workbench = get(".adlaire-workbench-layout");
+    const columns =
+      getComputedStyle(workbench).gridTemplateColumns.split(" ").length;
+    expect(
+      "workbench columns",
+      String(columns),
+      innerWidth <= 768 ? "1" : innerWidth <= 1024 ? "2" : "3",
+    );
+    const field = workbench.querySelector("input")!;
+    field.focus();
+    check(document.activeElement === field, "QA04 workbench focus");
+  }
+
   function checkOperationPoint() {
+    checkBoundaries();
     const button = get('[data-adlaire-stepper-action="decrement"]');
     const number = get<HTMLInputElement>(
       "[data-adlaire-stepper] input[type=number]",
@@ -2935,9 +3501,30 @@
     };
   }
   globalThis.addEventListener("load", async () => {
+    if (location.hash === "#page-zoom") {
+      await document.fonts.ready;
+      try {
+        checkEditorBlocks(true);
+      } catch (error) {
+        errors.push("QA01 " + String(error));
+      }
+      parent.postMessage({
+        device: devicePixelRatio,
+        visual: visualViewport?.scale,
+        width: innerWidth,
+        parts: observations.normal,
+        errors,
+      }, "*");
+      return;
+    }
     if (location.hash === "#operation") {
       await document.fonts.ready;
-      const point = checkOperationPoint();
+      let point = {};
+      try {
+        point = checkOperationPoint();
+      } catch (error) {
+        errors.push("QA08 operation " + String(error));
+      }
       parent.postMessage({
         point,
         width: innerWidth,
@@ -3533,6 +4120,21 @@
           "sample location " + hash,
         );
       };
+      const nav = get(".sample-showcase-nav");
+      const links = nav.querySelectorAll<HTMLAnchorElement>("a");
+      check(links.length === 9, "WE07 link count");
+      for (const link of links) {
+        const heading = get(link.hash);
+        heading.scrollIntoView({ behavior: "instant", block: "start" });
+        const box = heading.getBoundingClientRect();
+        const edge = getComputedStyle(nav).position === "sticky"
+          ? nav.getBoundingClientRect().bottom
+          : 0;
+        check(
+          box.top >= edge - 1 && box.bottom <= innerHeight + 1,
+          "WE07 " + link.hash + " " + box.top + " edge=" + edge,
+        );
+      }
       await visit("#product-title");
       await visit("#generic-title");
       await visit("#product-title", () => history.back());
@@ -3602,6 +4204,7 @@
       layoutCount,
       gridCount,
       capture,
+      observations,
       measured: [...measured].sort(),
       stateChecks: stateChecks.sort(),
       untested,

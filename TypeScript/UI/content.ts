@@ -188,7 +188,10 @@ import {
         code
           ? "[data-adlaire-code-line]"
           : "[data-adlaire-toc-link], .legal-toc-link",
-      ).filter(isAvailableItem);
+      ).filter((item) =>
+        isAvailableItem(item) &&
+        item.closest(code ? ".adlaire-git-code-view" : tocSelector) === group
+      );
       const index = items.indexOf(origin);
       if (index >= 0) {
         event.preventDefault();
@@ -319,13 +322,21 @@ import {
     multiSort: boolean,
   ): number {
     if (!multiSort) return 1;
-    const current = Number(
-      columnHeader.getAttribute("data-adlaire-sort-order") ?? "0",
+    const priority = (item: Element) => {
+      const value = Number(item.getAttribute("data-adlaire-sort-order"));
+      return Number.isSafeInteger(value) && value > 0 ? value : Infinity;
+    };
+    const active = headers.filter((item) =>
+      item === columnHeader ||
+      item.matches("[aria-sort=ascending],[aria-sort=descending]") &&
+        (item.hasAttribute("data-adlaire-sort") ||
+          item.querySelector("[data-adlaire-sort]"))
     );
-    if (Number.isFinite(current) && current > 0) return current;
-    return headers.filter((item) =>
-      item.hasAttribute("data-adlaire-sort-order")
-    ).length + 1;
+    active.sort((a, b) => priority(a) - priority(b));
+    active.forEach((item, index) =>
+      item.setAttribute("data-adlaire-sort-order", String(index + 1))
+    );
+    return active.indexOf(columnHeader) + 1;
   }
 
   function initializeSortState(): void {
@@ -363,7 +374,9 @@ import {
         if (!type) return;
         const multiSort =
           table.getAttribute("data-adlaire-sort-multi") === "true";
-        if (!columnHeader.hasAttribute("data-adlaire-sort-order")) {
+        if (
+          multiSort || !columnHeader.hasAttribute("data-adlaire-sort-order")
+        ) {
           columnHeader.setAttribute(
             "data-adlaire-sort-order",
             String(sortOrder(headers, columnHeader, multiSort)),
@@ -412,6 +425,7 @@ import {
       viewer,
       "[data-adlaire-code-line], .adlaire-git-line-highlight",
     ).forEach((item) => {
+      if (item.closest(".adlaire-git-code-view") !== viewer) return;
       if (item instanceof HTMLElement) {
         item.setAttribute("tabindex", item === line ? "0" : "-1");
       }
@@ -439,7 +453,9 @@ import {
     current: Element | undefined,
     location: boolean,
   ) {
-    const stop = current ?? items.find(isAvailableItem);
+    const stop = current instanceof HTMLElement && isAvailableItem(current)
+      ? current
+      : items.find(isAvailableItem);
     for (const item of items) {
       if (item === current) {
         item.setAttribute("aria-current", location ? "location" : "true");
@@ -476,6 +492,25 @@ import {
     }
     syncTocLocation();
     globalThis.addEventListener("hashchange", syncTocLocation);
+    new MutationObserver((records) => {
+      if (
+        records.some(({ target }) =>
+          target instanceof Element &&
+          (target.closest(tocSelector) || target.querySelector(tocSelector))
+        )
+      ) syncTocLocation();
+    }).observe(document, {
+      subtree: true,
+      childList: true,
+      attributeFilter: [
+        "hidden",
+        "style",
+        "class",
+        "inert",
+        "aria-disabled",
+        "aria-hidden",
+      ],
+    });
   }
 
   function initializeCopyStatus(): void {
@@ -501,7 +536,7 @@ import {
       const selected = safeScopedQueryAll(
         viewer,
         "[data-adlaire-code-line], .adlaire-git-line-highlight",
-      )
+      ).filter((item) => item.closest(".adlaire-git-code-view") === viewer)
         .find((line) =>
           line.getAttribute("aria-selected") === "true" ||
           line.classList.contains("adlaire-git-line-highlight")

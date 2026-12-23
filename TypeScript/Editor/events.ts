@@ -1,11 +1,16 @@
 import type { EditorEvent, EditorEventListener, Unsubscribe } from "./types.ts";
 
 export class EventBus {
-  #listeners = new Set<EditorEventListener>();
+  #listeners = new Map<EditorEventListener, symbol>();
 
   subscribe(listener: EditorEventListener): Unsubscribe {
-    this.#listeners.add(listener);
-    return () => this.#listeners.delete(listener);
+    const key = this.#listeners.get(listener) ?? Symbol();
+    this.#listeners.set(listener, key);
+    return () => {
+      if (this.#listeners.get(listener) === key) {
+        this.#listeners.delete(listener);
+      }
+    };
   }
 
   #queue: Array<() => void> = [];
@@ -31,22 +36,27 @@ export class EventBus {
   emit(event: EditorEvent, current: () => boolean = () => true): void {
     const generation = this.#generation;
     // With no listeners an unobserved document need not be cloned.
-    if (!this.#listeners.size && !this.#draining) return;
-    const queued = event.type === "document:changed" && !this.#listeners.size
-      ? event
-      : structuredClone(event);
+    if (!this.#listeners.size) return;
+    const listeners = [...this.#listeners];
+    const queued = structuredClone(event);
     this.batch(() =>
       this.#queue.push(() =>
         this.#deliver(
           queued,
+          listeners,
           () => generation === this.#generation && current(),
         )
       )
     );
   }
 
-  #deliver(event: EditorEvent, current: () => boolean): void {
-    for (const listener of [...this.#listeners]) {
+  #deliver(
+    event: EditorEvent,
+    listeners: [EditorEventListener, symbol][],
+    current: () => boolean,
+  ): void {
+    for (const [listener, key] of listeners) {
+      if (this.#listeners.get(listener) !== key) continue;
       if (!current()) break;
       try {
         listener(structuredClone(event));

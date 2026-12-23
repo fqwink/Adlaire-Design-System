@@ -245,7 +245,7 @@ export class HeadlessEditorController implements EditorController {
     }
     let candidate: EditorDocument;
     try {
-      candidate = normalizeDocument(cloneDocument(document), this.#registry);
+      candidate = normalizeDocument(document, this.#registry);
     } catch {
       this.#emitError(
         editorError("block.data.invalid", "Unable to normalize document."),
@@ -351,7 +351,7 @@ export class HeadlessEditorController implements EditorController {
     return this.#transaction(() => this.#dispatchBatch(commands));
   }
   #dispatchBatch(commands: EditorCommand[]): EditorCommandResult {
-    if (!Array.isArray(commands)) {
+    if (!Array.isArray(commands) || !jsonValue(commands)) {
       return this.#error(
         "command.batch.invalid",
         "Batch payload must be an array of commands.",
@@ -366,14 +366,14 @@ export class HeadlessEditorController implements EditorController {
     }
     // A tool may hold the caller's array or a later command's payload.
     const batch: EditorCommand[] = [];
-    for (const command of commands) {
+    for (const command of cloneJson(commands)) {
       const validation = validateDispatchCommand(
         command,
         this.#readOnly,
         "batch",
       );
       if (!validation.ok) return this.#fail(validation.error);
-      batch.push(cloneJson(validation.command));
+      batch.push(validation.command);
     }
 
     return this.#edit(batch);
@@ -776,7 +776,9 @@ export class HeadlessEditorController implements EditorController {
   #setSelection(
     selection: EditorSelection | null,
   ): EditorCommandResult {
-    const normalized = normalizeSelection(this.#document, selection);
+    const normalized = jsonValue(selection)
+      ? normalizeSelection(this.#document, cloneJson(selection))
+      : null;
     if (selection !== null && normalized === null) {
       return this.#error(
         "selection.invalid",

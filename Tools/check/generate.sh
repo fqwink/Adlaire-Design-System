@@ -14,7 +14,10 @@ end
 
 def check_state(mode)
   markers = %w[Tokens/.adlaire-generation.lock Tokens/.adlaire-recovery.json.pending]
-  markers << "Tokens/.adlaire-recovery.json" unless mode == "--recover"
+  unless mode == "--recover"
+    markers << "Tokens/.adlaire-recovery.json"
+    markers.concat(Dir.glob("{Tokens,UI,EditorUI,Tools/check}/*.tmp.previous", File::FNM_DOTMATCH))
+  end
   markers.each do |path|
     abort("[Generation] generation or recovery pending: #{path}") if File.exist?(path) || File.symlink?(path)
   end
@@ -42,6 +45,7 @@ raw = File.binread("Tools/check/adlaire-design-contracts.json")
 contract = JSON.parse(raw, object_class: UniqueKeys)
 deno = contract.fetch("denoValidation")
 image = deno.fetch("dockerReference")
+abort("[GN05] Unsupported Deno compiler image") unless image == "denoland/deno:2.1.4@sha256:3bf75873714baa410dcf7fabaf76d806d20f0ac8a7579df11577b4ed97416e34"
 abort("[Contract manifest] invalid Docker reference") unless image.match?(/\Adenoland\/deno:[0-9.]+@sha256:[0-9a-f]{64}\z/) &&
   image == "#{deno.fetch("dockerImage")}@#{deno.fetch("dockerDigest")}"
 if mode == "--inspect-contract"
@@ -76,5 +80,5 @@ fi
 DOCKER_BIN=$(command -v "$DOCKER_BIN") || { echo "Docker executable unavailable" >&2; exit 1; }
 PATH="$(dirname "$DOCKER_BIN"):$PATH"
 "$DOCKER_BIN" run --rm --network none -v "$PWD:/workspace" -w /workspace "$image" \
-  run --no-npm --allow-run=deno --allow-read --allow-write=Tokens,UI,EditorUI,Tools/check \
+  run --no-npm --allow-run=deno --allow-read --allow-write=Tokens,UI,EditorUI,Tools/check,Work \
   TypeScript/JavaScript/generate.ts "$mode" "$digest"

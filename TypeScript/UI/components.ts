@@ -2,6 +2,7 @@
 import {
   booleanState,
   closestBoundTrigger,
+  controlledTarget,
   eventSourceElement,
   isAvailableItem,
   isDisabledInteraction,
@@ -149,6 +150,10 @@ import {
     trigger: Element,
     attribute: string,
   ): HTMLElement | null {
+    if (
+      attribute === "data-adlaire-tab" ||
+      attribute === "data-adlaire-workspace-tab"
+    ) return controlledTarget(trigger, attribute, "data-adlaire-target");
     const selector = trigger.getAttribute(attribute) ??
       trigger.getAttribute("data-adlaire-target") ??
       trigger.getAttribute("aria-controls");
@@ -1054,8 +1059,10 @@ import {
   }
 
   function dismissToast(toastDismiss: Element): void {
-    const toast = toastDismiss.closest<HTMLElement>(".adlaire-toast");
-    if (!toast) return;
+    const toast = toastDismiss.hasAttribute("data-adlaire-target")
+      ? controlledTarget(toastDismiss, "data-adlaire-target")
+      : toastDismiss.closest<HTMLElement>(".adlaire-toast");
+    if (!toast?.matches(".adlaire-toast")) return;
     const parent = toast.parentElement;
     const focused = toast.contains(document.activeElement);
     const next = parent &&
@@ -1107,16 +1114,7 @@ import {
             document) === root
       );
 
-    tabs.forEach((tab) => {
-      const selected = tab === trigger;
-      setBooleanAttribute(tab, "aria-selected", selected);
-      tab.setAttribute("tabindex", selected ? "0" : "-1");
-      const panel = queryReferencedTarget(tab, "data-adlaire-tab");
-      if (panel) {
-        setOpenState(panel, selected);
-        setBooleanAttribute(panel, "aria-hidden", !selected);
-      }
-    });
+    showTabs(tabs, trigger, "data-adlaire-tab");
   }
 
   function toggleSidebar(trigger: Element): void {
@@ -1179,31 +1177,15 @@ import {
   }
 
   function setTreeBranchState(trigger: Element, expanded: boolean): void {
-    const selector = trigger.getAttribute("data-adlaire-tree-toggle") ??
-      trigger.getAttribute("aria-controls");
-    const branch = queryTreeBranch(selector, trigger);
+    const branch = controlledTarget(
+      trigger,
+      "data-adlaire-tree-toggle",
+      "data-adlaire-target",
+    );
     if (!branch) return;
 
     setBooleanAttribute(trigger, "aria-expanded", expanded);
     setOpenState(branch, expanded);
-  }
-
-  function queryTreeBranch(
-    selector: string | null,
-    trigger: Element,
-  ): HTMLElement | null {
-    if (selector) {
-      const normalized = selector.startsWith("#")
-        ? selector.slice(1)
-        : selector;
-      const byId = document.getElementById(normalized);
-      if (byId) return byId;
-      return safeDocumentQuery(selector);
-    }
-    return safeScopedQuery(
-      trigger.closest(".adlaire-tree-item"),
-      ".adlaire-tree-branch",
-    );
   }
 
   function selectWorkspaceTab(trigger: Element): void {
@@ -1222,15 +1204,7 @@ import {
             document) === root
       );
 
-    tabs.forEach((tab) => {
-      const selected = tab === trigger;
-      setBooleanAttribute(tab, "aria-selected", selected);
-      tab.setAttribute("tabindex", selected ? "0" : "-1");
-      const panel = queryReferencedTarget(tab, "data-adlaire-workspace-tab");
-      if (!panel) return;
-      setOpenState(panel, selected);
-      setBooleanAttribute(panel, "aria-hidden", !selected);
-    });
+    showTabs(tabs, trigger, "data-adlaire-workspace-tab");
   }
 
   function toggleDisclosureSurface(
@@ -1317,6 +1291,7 @@ import {
     if (!root) return;
 
     safeScopedQueryAll(root, itemSelector).forEach((item) => {
+      if (queryInteractionRoot(item, rootSelector) !== root) return;
       const selected = item === trigger;
       if (selected) {
         item.setAttribute("aria-current", "step");
@@ -1405,6 +1380,13 @@ import {
     const nested = cell.closest("table")?.parentElement?.closest("table");
     return !nested || !root.contains(nested);
   }
+  const hiddenByColumn = new WeakSet<HTMLElement>();
+  function columnHidden(cell: HTMLElement, hide: boolean) {
+    if (hide && !cell.hidden) {
+      hiddenByColumn.add(cell);
+      cell.hidden = true;
+    } else if (!hide && hiddenByColumn.delete(cell)) cell.hidden = false;
+  }
   function setColumnVisibility(trigger: Element, visible: boolean): void {
     const column = trigger.getAttribute("data-adlaire-column-toggle");
     const root = columnRoot(trigger);
@@ -1449,7 +1431,7 @@ import {
     }
     cells.forEach(
       (cell) => {
-        cell.hidden = !visible;
+        columnHidden(cell, !visible);
         if (!(cell instanceof HTMLTableCellElement) || !cell.closest("thead")) {
           return;
         }
@@ -1470,7 +1452,7 @@ import {
             );
             if (range.some((h) => h.hasAttribute("data-adlaire-column"))) {
               const count = range.filter((h) => !h.hidden).length;
-              entry.hidden = !count;
+              columnHidden(entry, !count);
               if (span > 1) logicalSpan(entry, Math.max(count, 1));
             }
             offset += span;
@@ -1487,6 +1469,7 @@ import {
     if (action === "next" || action === "previous" || action === "prev") {
       const pages = safeScopedQueryAll(root, "[data-adlaire-page-select]")
         .filter((item) =>
+          item.closest("[data-adlaire-pagination]") === root &&
           !["next", "prev", "previous"].includes(
             item.getAttribute("data-adlaire-page-select") ?? "",
           )
@@ -1494,13 +1477,20 @@ import {
       const index = pages.findIndex((item) =>
         item.getAttribute("aria-current") === "page"
       );
-      const next = pages[index + (action === "next" ? 1 : -1)];
-      if (!next || isDisabledInteraction(next)) return;
+      const next = (action === "next"
+        ? pages.slice(index + 1)
+        : index < 0
+        ? []
+        : pages.slice(0, index).reverse()).find(isAvailableItem);
+      if (!next) {
+        return;
+      }
       trigger = next;
     }
     const page = trigger.getAttribute("data-adlaire-page-select") ??
       trigger.textContent?.trim() ?? "";
     safeScopedQueryAll(root, "[data-adlaire-page-select]").forEach((item) => {
+      if (item.closest("[data-adlaire-pagination]") !== root) return;
       const selected = item === trigger;
       if (selected) {
         item.setAttribute("aria-current", "page");
@@ -1519,11 +1509,10 @@ import {
     );
   }
 
+  const savedOwner =
+    "[data-adlaire-saved-view-root], .adlaire-view-preset-switcher, .adlaire-saved-view-bar";
   function applySavedView(trigger: Element): void {
-    const root = trigger.closest("[data-adlaire-saved-view-root]") ??
-      trigger.closest(
-        ".adlaire-view-preset-switcher, .adlaire-saved-view-bar",
-      ) ?? trigger.parentElement;
+    const root = trigger.closest(savedOwner) ?? trigger.parentElement;
     const view = trigger.getAttribute("data-adlaire-saved-view-apply") ??
       trigger.getAttribute("data-adlaire-saved-view-select") ??
       trigger.textContent?.trim() ?? "";
@@ -1532,11 +1521,10 @@ import {
         root,
         "[data-adlaire-saved-view-apply], [data-adlaire-saved-view-select]",
       ).forEach((item) => {
+        if ((item.closest(savedOwner) ?? item.parentElement) !== root) return;
         const selected = item === trigger;
         setBooleanAttribute(item, "aria-pressed", selected);
-        if (selected) {
-          item.setAttribute("aria-current", "true");
-        } else {
+        if (item.getAttribute("aria-current") === "true") {
           item.removeAttribute("aria-current");
         }
         item.setAttribute("tabindex", selected ? "0" : "-1");
@@ -1603,10 +1591,30 @@ import {
       : undefined;
   });
   function hasTabPanel(item: Element, attribute: string) {
-    return !(item.getAttribute(attribute) ||
-      item.getAttribute("aria-controls") ||
-      item.getAttribute("data-adlaire-target")) ||
-      !!queryReferencedTarget(item, attribute);
+    return !!queryReferencedTarget(item, attribute);
+  }
+  function showTabs(
+    items: HTMLElement[],
+    active: Element | undefined,
+    attribute: string,
+    known?: Set<HTMLElement>,
+  ) {
+    const panels = new Set<HTMLElement>();
+    const open = active ? queryReferencedTarget(active, attribute) : null;
+    for (const item of items) {
+      const selected = item === active;
+      if (item.tabIndex !== (selected ? 0 : -1)) {
+        item.tabIndex = selected ? 0 : -1;
+      }
+      setBooleanAttribute(item, "aria-selected", selected);
+      const panel = queryReferencedTarget(item, attribute);
+      if (panel) panels.add(panel);
+    }
+    for (const panel of panels) {
+      known?.add(panel);
+      setOpenState(panel, panel === open);
+      setBooleanAttribute(panel, "aria-hidden", panel !== open);
+    }
   }
   function initializeTabState(attribute: string) {
     const currentPanels = new Set<HTMLElement>();
@@ -1635,18 +1643,8 @@ import {
         !available.includes(focusedTab.tab) &&
         (document.activeElement === focusedTab.tab ||
           document.activeElement === document.body);
-      for (const item of items) {
-        seen.add(item);
-        const selected = item === active;
-        item.tabIndex = selected ? 0 : -1;
-        setBooleanAttribute(item, "aria-selected", selected);
-        const panel = queryReferencedTarget(item, attribute);
-        if (panel) {
-          currentPanels.add(panel);
-          setOpenState(panel, selected);
-          setBooleanAttribute(panel, "aria-hidden", !selected);
-        }
-      }
+      for (const item of items) seen.add(item);
+      showTabs(items, active, attribute, currentPanels);
       if (restore) {
         focusedTab = undefined;
         active?.focus();
@@ -1821,9 +1819,12 @@ import {
     safeDocumentQueryAll(
       "[data-adlaire-saved-view-root], .adlaire-view-preset-switcher, .adlaire-saved-view-bar",
     ).forEach((root) => {
-      const selected = safeScopedQuery(
+      const selected = safeScopedQueryAll(
         root,
-        "[data-adlaire-saved-view-apply][aria-pressed='true'], [data-adlaire-saved-view-select][aria-pressed='true'], .is-selected",
+        "[data-adlaire-saved-view-apply],[data-adlaire-saved-view-select]",
+      ).find((item) =>
+        item.closest(savedOwner) === root &&
+        item.matches("[aria-pressed=true],.is-selected")
       );
       if (selected) applySavedView(selected);
     });

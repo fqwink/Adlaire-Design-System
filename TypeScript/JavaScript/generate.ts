@@ -42,6 +42,7 @@ function verify(files: Bytes) {
 }
 type Mode = "generate-css" | "generate-js" | "generate-all";
 const encoder = new TextEncoder();
+const continuation = "\u0001";
 const cssEntry = "TypeScript/CSS/index.ts";
 const jsEntry = "TypeScript/JavaScript/index.ts";
 const generator = "TypeScript/JavaScript/generate.ts";
@@ -154,9 +155,7 @@ export async function generateSafely(
   mode: Mode | "recover",
   expectedContract?: string,
 ) {
-  if (Deno.version.deno !== "2.1.4") {
-    throw Error("Unsupported generation runtime: " + Deno.version.deno);
-  }
+  checkCompiler();
   validateInventory();
   const owner = crypto.randomUUID();
   const lock = encoder.encode(owner);
@@ -282,12 +281,23 @@ export async function browserGrids() {
   return grids;
 }
 
-async function compile(inputs: Bytes): Promise<Bytes> {
-  if (Deno.version.deno !== "2.1.4") {
-    throw Error(
-      "Unsupported Deno compiler " + Deno.version.deno + "; expected 2.1.4",
-    );
+export function checkCompiler(
+  pin = contract.denoValidation,
+  version = Deno.version.deno,
+) {
+  const reference =
+    "denoland/deno:2.1.4@sha256:3bf75873714baa410dcf7fabaf76d806d20f0ac8a7579df11577b4ed97416e34";
+  if (
+    pin.dockerReference !== reference ||
+    pin.dockerImage + "@" + pin.dockerDigest !== reference ||
+    pin.dockerImage !== "denoland/deno:" + version
+  ) {
+    throw Error("[GN05] Unsupported Deno compiler or cache format: " + version);
   }
+}
+
+async function compile(inputs: Bytes): Promise<Bytes> {
+  checkCompiler();
   const root = Deno.cwd() + "/";
   const cache = "/tmp/adlaire-deno";
   const write = inputs.size > 0;
@@ -386,7 +396,8 @@ async function compile(inputs: Bytes): Promise<Bytes> {
       if (loading.has(name)) throw Error("Circular editor dependency: " + name);
       loading.add(name);
       const exports: string[] = [];
-      const source = emitted("TypeScript/Editor/" + name + ".ts")
+      const path = "TypeScript/Editor/" + name + ".ts";
+      const source = protectLines(path, emitted(path))
         .replace(
           /^import \{ ([\w, ]+) \} from "\.\/(\w+)\.ts";$/gm,
           (_, names: string, dep: string) => {
@@ -411,7 +422,8 @@ async function compile(inputs: Bytes): Promise<Bytes> {
       rejectModuleSyntax("Editor", "TypeScript/Editor/" + name + ".ts", source);
       modules.set(
         name,
-        "const module_" + name + " = (() => {\n" + source + "\nreturn { " +
+        "const module_" + name + " = (() => {\n" +
+          source.replaceAll(continuation, "") + "\nreturn { " +
           exports.join(", ") + " };\n})();",
       );
       loading.delete(name);
@@ -495,6 +507,88 @@ async function hash(bytes: Uint8Array) {
   ).join("");
 }
 
+// Deno emits one declaration per line. Mark continuation lines before
+// matching declarations or helper boundaries, then restore them verbatim.
+
+function protectLines(path: string, code: string) {
+  if (code.includes(continuation)) {
+    throw Error("[R06] Reserved marker: " + path);
+  }
+  const modes: string[] = [];
+  const fail = (i: number) => {
+    throw Error(
+      "[R06] Ambiguous literal: " + path + " (generated line " + (i + 1) + ")",
+    );
+  };
+  const lines = code.split("\n");
+  for (const [i, line] of lines.entries()) {
+    if (modes.length) lines[i] = continuation + line;
+    let quote = "", escaped = false;
+    for (let j = 0; j < line.length; j++) {
+      const c = line[j], n = line[j + 1], mode = modes.at(-1);
+      if (mode === "comment") {
+        if (c === "*" && n === "/") {
+          modes.pop();
+          j++;
+        }
+        continue;
+      }
+      if (escaped) {
+        escaped = false;
+        continue;
+      }
+      if (quote || mode === "template") {
+        if (c === "\\") {
+          escaped = true;
+          continue;
+        }
+        if (quote) {
+          if (c === quote) quote = "";
+          continue;
+        }
+        if (c === "`") modes.pop();
+        if (c === "$" && n === "{") {
+          modes.push("expression");
+          j++;
+        }
+        continue;
+      }
+      if (c === "/" && n === "/") break;
+      if (c === "/" && n === "*") {
+        modes.push("comment");
+        j++;
+        continue;
+      }
+      if (
+        c === "/" &&
+        /(?:^|[=(:,!&|?;{}\[>]|\breturn)\s*$/.test(line.slice(0, j))
+      ) {
+        let group = false;
+        for (++j; j < line.length; j++) {
+          if (line[j] === "\\") {
+            j++;
+            continue;
+          }
+          if (line[j] === "[") group = true;
+          if (line[j] === "]") group = false;
+          if (!group && line[j] === "/") break;
+        }
+        if (j >= line.length) fail(i);
+        continue;
+      }
+      if (c === "'" || c === '"') quote = c;
+      else if (c === "`") modes.push("template");
+      else if (mode === "expression") {
+        if (c === "{") modes.push("expression");
+        if (c === "}") modes.pop();
+      }
+    }
+    if (quote) fail(i);
+  }
+  if (modes.length) fail(lines.length - 1);
+  return lines.join("\n");
+}
+
 // Report the residual statement in compiler output, not a misleading TypeScript line number.
 function rejectModuleSyntax(kind: string, path: string, code: string) {
   const lines = code.split("\n");
@@ -510,6 +604,8 @@ function rejectModuleSyntax(kind: string, path: string, code: string) {
 
 // Inline shared helpers in each classic script without adding browser globals.
 export function interaction(path: string, source: string, shared: string) {
+  source = protectLines(path, source);
+  shared = protectLines("TypeScript/UI/dom.ts", shared);
   const dependency =
     /^import \{ ([\w, ]+) \} from "(?:\.|\.\.\/UI)\/dom\.ts";$/m;
   if (!dependency.test(source)) {
@@ -519,7 +615,7 @@ export function interaction(path: string, source: string, shared: string) {
     /^\/\/\/ <reference lib="dom" \/>\s*/,
     "",
   ).trim().replace(/^\/\* Adlaire-Design [^\n]*?\*\/\s*/, "");
-  let helpers = shared.replace(/^export /gm, "")
+  let helpers = shared.replace(/^export (?=(?:function|const|class) \w+)/gm, "")
     .replace(/^\/\/\/ <reference lib="dom" \/>\s*/, "");
   const required = dependency.exec(source)![1].split(",").map((name) =>
     name.trim()
@@ -552,15 +648,16 @@ export function interaction(path: string, source: string, shared: string) {
   if (!required.includes("writeClipboardText")) {
     helpers = helpers.replace(clipboard, "").trim();
   }
-  if (!required.includes("closestBoundTrigger")) {
-    helpers = helpers.replace(
-      /^function closestBoundTrigger\([^)]*\) \{[\s\S]*?^\}\n?/m,
-      "",
-    );
-    if (helpers.includes("function closestBoundTrigger(")) {
-      throw Error("Unknown shared trigger boundary: " + path);
-    }
-  }
+  rejectModuleSyntax("UI", "TypeScript/UI/dom.ts", helpers);
+  // Only remove standalone function declarations in the pinned compiler's
+  // exact output shape. Any other reference (including indirect use) keeps it.
+  const declarations =
+    /^function (\w+)\([^\n)]*\) \{\n(?:[ \t].*\n|\n)*^\}\n?/gm;
+  helpers = helpers.replace(declarations, (body, name: string) => {
+    if (required.includes(name)) return body;
+    const references = helpers.match(new RegExp("\\b" + name + "\\b", "g"));
+    return references?.length === 1 ? "" : body;
+  });
   for (const name of required) {
     if (helpers.split("function " + name + "(").length !== 2) {
       throw Error(
@@ -569,8 +666,8 @@ export function interaction(path: string, source: string, shared: string) {
     }
   }
   rejectModuleSyntax("UI", path, local);
-  rejectModuleSyntax("UI", "TypeScript/UI/dom.ts", helpers);
-  return '(() => {\n"use strict";\n' + helpers + "\n" + local + "\n})();";
+  return '(() => {\n"use strict";\n' + helpers.replaceAll(continuation, "") +
+    "\n" + local.replaceAll(continuation, "") + "\n})();";
 }
 
 interface Entry {
@@ -582,6 +679,8 @@ interface Entry {
   backup?: string;
 }
 interface Journal {
+  // Earlier records did not identify their temporary aliases.
+  transaction?: string;
   checksum: string;
   mode: Mode;
   entries: Entry[];
@@ -595,7 +694,12 @@ function encode(bytes: Uint8Array) {
   return btoa(data);
 }
 
-async function record(mode: Mode, files: Bytes, originals: Bytes) {
+async function record(
+  mode: Mode,
+  files: Bytes,
+  originals: Bytes,
+  transaction: string,
+) {
   const entries: Entry[] = [];
   for (const [path, original] of originals) {
     const bytes = files.get(path)!;
@@ -611,7 +715,7 @@ async function record(mode: Mode, files: Bytes, originals: Bytes) {
     if (originalHash !== sha256) entry.backup = encode(original);
     entries.push(entry);
   }
-  const payload = { mode, entries };
+  const payload = { mode, entries, transaction };
   const checksum = await hash(encoder.encode(JSON.stringify(payload)));
   const data = encoder.encode(JSON.stringify({ ...payload, checksum }));
   await publishJournal(data);
@@ -633,9 +737,14 @@ async function loadRecovery(data: Uint8Array) {
   const journal = parseUniqueJson(
     new TextDecoder("utf-8", { fatal: true }).decode(data),
   ) as Journal;
-  const { mode, entries, checksum } = journal;
+  const { mode, entries, checksum, transaction } = journal;
   if (
-    await hash(encoder.encode(JSON.stringify({ mode, entries }))) !== checksum
+    (transaction !== undefined &&
+      (typeof transaction !== "string" ||
+        !/^[a-f0-9-]{36}$/.test(transaction))) ||
+    await hash(
+        encoder.encode(JSON.stringify({ mode, entries, transaction })),
+      ) !== checksum
   ) throw Error("Invalid recovery checksum: " + recoveryPath);
   if (
     !["generate-css", "generate-js", "generate-all"].includes(mode) ||
@@ -665,11 +774,40 @@ async function loadRecovery(data: Uint8Array) {
     }
     installed.set(path, current);
   }
-  return { originals, installed };
+  return { originals, installed, entries, transaction };
 }
 
-async function replace(path: string, expected: Uint8Array, bytes: Uint8Array) {
-  const temp = path + "." + crypto.randomUUID() + ".tmp";
+// A renamed file can still have writers. Keep its inode reachable after
+// unlink, including when rolling back. Only the owner may retire these links.
+async function retain(
+  path: string,
+  displaced: string,
+  expected: Uint8Array,
+  retained: Bytes,
+) {
+  try {
+    await Deno.mkdir("Work", { mode: 0o700 });
+  } catch (error) {
+    if (
+      !(error instanceof Deno.errors.AlreadyExists) ||
+      !Deno.lstatSync("Work").isDirectory
+    ) throw error;
+  }
+  const archive = "Work/" + displaced.replaceAll("/", "_");
+  await Deno.link(displaced, archive);
+  retained.set(archive, expected);
+  console.log("[GN01] " + path + " retained at " + archive);
+  verify(new Map([[archive, expected]]));
+}
+async function replace(
+  path: string,
+  expected: Uint8Array,
+  bytes: Uint8Array,
+  retained: Bytes,
+  transaction: string,
+  linked: () => void,
+) {
+  const temp = path + "." + transaction + ".tmp";
   const file = await Deno.open(temp, { createNew: true, write: true });
   const displaced = temp + ".previous";
   try {
@@ -689,7 +827,9 @@ async function replace(path: string, expected: Uint8Array, bytes: Uint8Array) {
     await Deno.rename(path, displaced);
     try {
       verify(new Map([[displaced, expected]]));
+      await retain(path, displaced, expected, retained);
       await Deno.link(temp, path);
+      linked();
     } catch (error) {
       try {
         await Deno.link(displaced, path);
@@ -704,7 +844,32 @@ async function replace(path: string, expected: Uint8Array, bytes: Uint8Array) {
       throw error;
     }
     verify(new Map([[path, bytes], [displaced, expected]]));
-    await Deno.remove(displaced);
+    try {
+      await Deno.remove(displaced);
+    } catch (error) {
+      // A failed unlink must not leave a committed target unaccounted for.
+      // Only retry our own verified alias, never a replacement file.
+      const archive = "Work/" + displaced.replaceAll("/", "_");
+      const stat = Deno.lstatSync(displaced), backup = Deno.lstatSync(archive);
+      if (
+        stat.ino !== null && stat.ino === backup.ino && stat.dev === backup.dev
+      ) {
+        verify(new Map([[displaced, expected], [archive, expected]]));
+        try {
+          await Deno.remove(displaced);
+        } catch (cause) {
+          throw Error(
+            "[GN02] verify retained alias " + displaced + " against " +
+              archive + " before recovery: " + cause,
+          );
+        }
+      }
+      throw Error(
+        "[GN02] cleanup failed at " + displaced + "; inspect " + archive +
+          " before retry: " + error,
+      );
+    }
+    verify(retained);
   } finally {
     await Deno.remove(temp);
   }
@@ -714,12 +879,21 @@ async function rollback(
   originals: Bytes,
   installed: Bytes,
   journal: Uint8Array,
+  transaction: string,
+  retained: Bytes = new Map(),
 ) {
   const failures: unknown[] = [];
   for (const [path, bytes] of [...installed].reverse()) {
     try {
       const old = originals.get(path)!;
-      await replace(path, bytes, old);
+      await replace(
+        path,
+        bytes,
+        old,
+        retained,
+        transaction + ".restore",
+        () => {},
+      );
       verify(new Map([[path, old]]));
     } catch (error) {
       failures.push(Error("Could not restore " + path + ": " + error));
@@ -736,7 +910,7 @@ async function rollback(
       "Recovery pending in " + recoveryPath + ": " + failures.join(", "),
     );
   }
-  await forget(journal, originals);
+  await forget(journal, new Map([...originals, ...retained]));
 }
 
 async function forget(journal: Uint8Array, final: Bytes) {
@@ -753,9 +927,68 @@ async function forget(journal: Uint8Array, final: Bytes) {
 
 async function recover() {
   const journal = snapshot([recoveryPath]).get(recoveryPath)!;
-  const { originals, installed } = await loadRecovery(journal);
+  const { originals, installed, entries, transaction } = await loadRecovery(
+    journal,
+  );
   verify(new Map([[recoveryPath, journal]]));
-  await rollback(originals, installed, journal);
+  // A second unlink failure can leave the verified working alias behind.
+  // Never remove an unrelated path or the retained link itself.
+  const aliases: Bytes = new Map();
+  const retained: Bytes = new Map();
+  const pendingAliases = new Set<string>();
+  for (const dir of ["Tokens", "UI", "EditorUI", "Tools/check"]) {
+    for (const file of Deno.readDirSync(dir)) {
+      if (file.name.endsWith(".tmp.previous")) {
+        pendingAliases.add(dir + "/" + file.name);
+      }
+    }
+  }
+  for (const entry of entries) {
+    const { path } = entry;
+    for (const name of pendingAliases) {
+      if (!name.startsWith(path + ".")) continue;
+      const prefix = path + "." + transaction;
+      const restoring = name === prefix + ".restore.tmp.previous";
+      if (
+        !transaction || entry.backup === undefined ||
+        (!restoring && name !== prefix + ".tmp.previous")
+      ) {
+        throw Error("Unknown displaced file: " + name);
+      }
+      const archive = "Work/" + name.replaceAll("/", "_");
+      const a = Deno.lstatSync(name), b = Deno.lstatSync(archive);
+      if (
+        !a.isFile || !b.isFile || a.ino === null || a.ino !== b.ino ||
+        a.dev !== b.dev
+      ) throw Error("Unknown displaced file: " + name);
+      const data = Deno.readFileSync(name);
+      if (
+        (restoring ? entry.sha256 : entry.originalHash) !== await hash(data)
+      ) {
+        throw Error("Concurrent change: " + archive);
+      }
+      retained.set(archive, data);
+      aliases.set(name, data);
+      pendingAliases.delete(name);
+    }
+  }
+  if (pendingAliases.size) {
+    throw Error("Unknown displaced file: " + [...pendingAliases].join(", "));
+  }
+  verify(new Map([...aliases, ...retained, [recoveryPath, journal]]));
+  for (const [name, data] of aliases) {
+    verify(
+      new Map([[name, data], ["Work/" + name.replaceAll("/", "_"), data]]),
+    );
+    await Deno.remove(name);
+  }
+  await rollback(
+    originals,
+    installed,
+    journal,
+    transaction ?? crypto.randomUUID(),
+    retained,
+  );
   console.log("Original outputs verified: " + originals.size);
 }
 
@@ -774,12 +1007,14 @@ export async function install(
   verify(inputs);
   verify(originals);
   const installed: Bytes = new Map();
+  const retained: Bytes = new Map();
   const changes = [...files].filter(([path, bytes]) => {
     const old = originals.get(path)!;
     return bytes.length !== old.length || bytes.some((v, i) => v !== old[i]);
   });
+  const transaction = crypto.randomUUID();
   const journal = changes.length
-    ? await record(mode, files, originals)
+    ? await record(mode, files, originals, transaction)
     : undefined;
   try {
     if (journal) {
@@ -790,11 +1025,17 @@ export async function install(
     verify(inputs);
     verify(originals);
     for (const [path, bytes] of changes) {
-      await replace(path, originals.get(path)!, bytes);
-      installed.set(path, bytes);
+      await replace(
+        path,
+        originals.get(path)!,
+        bytes,
+        retained,
+        transaction,
+        () => installed.set(path, bytes),
+      );
       verify(new Map([[path, bytes]]));
     }
-    const expected = new Map([...inputs, ...files]);
+    const expected = new Map([...inputs, ...files, ...retained]);
     verify(expected);
     await postcheck();
     verify(expected);
@@ -804,7 +1045,7 @@ export async function install(
     if (journal) {
       try {
         verify(new Map([[recoveryPath, journal]]));
-        await rollback(originals, installed, journal);
+        await rollback(originals, installed, journal, transaction, retained);
       } catch (failure) {
         failures.push(failure);
       }

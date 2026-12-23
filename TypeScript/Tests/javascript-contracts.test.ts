@@ -6,7 +6,11 @@ import {
   parseUniqueJson,
 } from "../JavaScript/index.ts";
 
-import { generateSafely, interaction } from "../JavaScript/generate.ts";
+import {
+  checkCompiler,
+  generateSafely,
+  interaction,
+} from "../JavaScript/generate.ts";
 import { assert, assertEquals, unique, withGlobals } from "./assertions.ts";
 
 Deno.test("generated JavaScript compiler manifest mirrors integrity targets", () => {
@@ -221,8 +225,7 @@ Deno.test("G08 refuse ambiguous shared imports and clipboard helper boundaries",
   );
 });
 
-// Exercise the real entry point with a failed compiler. The normal test runner
-// has no write or subprocess permission, so any unmodelled I/O fails the test.
+// Exercise the entry point with a failed compiler and an isolated I/O model.
 Deno.test("G03 G07 type check fails before writes and releases only its own lock", async () => {
   const deno = Deno;
   let lock: Uint8Array | undefined;
@@ -232,6 +235,7 @@ Deno.test("G03 G07 type check fails before writes and releases only its own lock
     build: deno.build,
     errors: deno.errors,
     execPath: deno.execPath,
+    readDirSync: deno.readDirSync,
     readFileSync: (path: string) =>
       path === generationLock && lock ? lock : deno.readFileSync(path),
     lstatSync: (path: string) =>
@@ -302,4 +306,66 @@ Deno.test("G03 G07 type check fails before writes and releases only its own lock
       "other writer lock removed",
     );
   });
+});
+Deno.test("GN05 check compiler format, runtime and approved reference together", () => {
+  const pin = JSON.parse(
+    Deno.readTextFileSync("Tools/check/adlaire-design-contracts.json"),
+  ).denoValidation;
+  checkCompiler(pin);
+  for (const key of ["dockerDigest", "dockerImage", "dockerReference"]) {
+    mustReject(() => checkCompiler({ ...pin, [key]: "other" }), /GN05/);
+  }
+  mustReject(() => checkCompiler(pin, "0.0.0"), /GN05/);
+});
+Deno.test("JS01 JS02 JS03 preserve multiline literals and reject module syntax independently", () => {
+  const shared =
+    "export function value(){return `a\nexport total\nexport const total = 1\nb`;}\n" +
+    "/*\nexport default 1;\n*/\nexport const writeClipboardText = (() => {\n return function writeClipboardText() {};\n})();";
+  const source =
+    'import { value } from "./dom.ts";\nconst expected=`a\nexport total\nexport const total = 1\nb`;\nif(value()!==expected) throw Error("literal changed");';
+  const out = interaction("TypeScript/UI/forms.ts", source, shared);
+  assertEquals(out.split("export total").length, 3, "shared and local text");
+  assert(out.includes("export default 1;"), "comment retained");
+  mustReject(
+    () =>
+      interaction(
+        "TypeScript/UI/forms.ts",
+        source + "\nexport default 1;",
+        shared,
+      ),
+    /R06.*line/,
+  );
+  mustReject(
+    () => interaction("TypeScript/UI/forms.ts", source + "`", shared),
+    /R06.*line/,
+  );
+});
+Deno.test("JS03 keep transitive DOM dependencies in every standalone output", async () => {
+  const shared = "function parent() {\n  return child();\n}\n" +
+    "function child() {\n  return 42;\n}\n" +
+    "export const writeClipboardText = (() => {\n return function writeClipboardText() {};\n})();";
+  for (
+    const file of [
+      "UI/components",
+      "UI/forms",
+      "UI/content",
+      "EditorUI/wysiwyg",
+    ]
+  ) {
+    const clip = /components|content/.test(file) ? ", writeClipboardText" : "";
+    const path = "TypeScript/" + file + ".ts";
+    const source = "import { parent" + clip +
+      ' } from "./dom.ts";\nif(parent()!==42) throw Error("child");';
+    const result = interaction(path, source, shared);
+    const extra = "export function unused() {\n  return 100;\n}\n";
+    assertEquals(
+      interaction(path, source, extra + shared),
+      result,
+      "JS03 unchanged bytes " + file,
+    );
+    assert(result.includes("function child("), "JS03 indirect " + file);
+    await import(
+      "data:text/javascript," + encodeURIComponent(result) + "#" + file
+    );
+  }
 });
