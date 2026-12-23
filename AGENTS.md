@@ -57,6 +57,8 @@
 - Node.js依存は完全禁止とし、npm互換パッケージ、npm依存物(`package.json`、`package-lock.json`、`node_modules`)を追加しないこと。
 - 既存トップレベル構造は維持し、追加してよいトップレベルは `TypeScript/` のみとすること。
 - Adlaire-Design-Systemの成果物は、本リポジトリ内で完結して管理すること。
+- Adlaire Group のオリジナル5書体と、字形原稿・文字台帳・編集・生成・検査・配布を Adlaire-Design-System の一部として本リポジトリで管理すること。書体単位、機能単位を含め、独立プロジェクト化、別リポジトリ化、入れ子の Git 管理、サブモジュール化、別製品としてのリリースを禁止する。
+- 書体の仕様と収録範囲の正本は [全体仕様のタイポグラフィ](Docs/Master_Spec#タイポグラフィ) に置くこと。書体も本システムの変更承認、実装承認、PR、リリース検査の手順に従うこと。
 - 開発・ビルド設定をファイル化する場合はJSONのみを使用し、YAML設定ファイルを追加しないこと。
 - `Tokens/`、`UI/`、`EditorUI/` 配下のCSSファイルはDeno TypeScript正本から生成するCSS生成物へ段階移行し、Sass/SCSS/Less/Stylus/PostCSS等のCSSプリプロセッサを追加しないこと。
 - CSS/JavaScript生成はDeno TypeScriptで行い、CSS minify、CSS bundle、`Dist/`、`dist/`、`Build/`、`build/`、`*.min.css`、`*.bundle.css`、npm/webpack系フロントエンドビルド設定ファイルを追加しないこと。

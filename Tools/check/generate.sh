@@ -68,8 +68,9 @@ RUBY
 case "${1:-}" in
   --inspect-contract) inspect_contract "$1"; exit ;;
   --recover) mode=recover ;;
+  --typography) mode=typography ;;
   "") mode=generate-all ;;
-  *) echo "usage: sh Tools/check/generate.sh [--recover]" >&2; exit 1 ;;
+  *) echo "usage: sh Tools/check/generate.sh [--recover|--typography]" >&2; exit 1 ;;
 esac
 preflight=$(inspect_contract "${1:-}")
 image=${preflight% *}
@@ -79,6 +80,29 @@ if [ -z "${DOCKER_BIN:-}" ]; then
 fi
 DOCKER_BIN=$(command -v "$DOCKER_BIN") || { echo "Docker executable unavailable" >&2; exit 1; }
 PATH="$(dirname "$DOCKER_BIN"):$PATH"
+if [ "$mode" = typography ]; then
+  # Only the new evaluation directory is writable in Docker.
+  [ "$#" -eq 1 ] && [ ! -L Work ] || { echo "[Typography] invalid arguments or Work directory" >&2; exit 1; }
+  state=$(inspect_contract --inspect-contract)
+  ROOT="$PWD" CONTRACT_MANIFEST=Tools/check/adlaire-design-contracts.json sh Tools/check/check-assets.sh
+  mkdir -p Work
+  trial=$(mktemp -d Work/typography-XXXXXXXX)
+  mkdir "$trial/pending"
+  "$DOCKER_BIN" run --rm --network none -v "$PWD:/workspace:ro" -v "$PWD/$trial/pending:/out" \
+    -w /workspace "$image" run --no-npm --check --allow-read --allow-write=/out \
+    TypeScript/Typography/index.ts "$digest"
+  [ "$state" = "$(inspect_contract --inspect-contract)" ] || {
+    echo "[Typography] inputs changed; results remain pending in $trial" >&2
+    exit 1
+  }
+  [ ! -e "$trial/fonts" ] && [ ! -L "$trial/fonts" ] || {
+    echo "[Typography] output already exists in $trial" >&2
+    exit 1
+  }
+  mv "$trial/pending" "$trial/fonts"
+  echo "typography-ok $trial/fonts"
+  exit 0
+fi
 "$DOCKER_BIN" run --rm --network none -v "$PWD:/workspace" -w /workspace "$image" \
   run --no-npm --allow-run=deno --allow-read --allow-write=Tokens,UI,EditorUI,Tools/check,Work \
   TypeScript/JavaScript/generate.ts "$mode" "$digest"

@@ -185,4 +185,63 @@ brand_files.each do |file|
   end
   abort("[Brand asset inventory] SHA-256 mismatch: #{path}") unless Digest::SHA256.hexdigest(data) == record.fetch("sha256")
 end
+
+# The two specimen sheets remain unchanged. Match the editable JSON against
+# their original ordered drawing primitives, including dots and stroke caps.
+type = asset_inventory.fetch("typography")
+path = type.fetch("source")
+abort("[Typography] unexpected source") unless path == "Brand/adlaire-type-sources.json"
+raw = File.binread(File.join(root, path))
+abort("[Typography] source bytes changed") unless raw.bytesize == type.fetch("bytes") &&
+  Digest::SHA256.hexdigest(raw) == type.fetch("sha256")
+source = JSON.parse(raw)
+faces = source.fetch("faces")
+abort("[Typography] expected five version 2 prototypes") unless
+  source.fetch("version") == 2 && source.fetch("status") == "prototype" && faces.size == 5
+# Derive the target from the specimen. Keep the ten extra Mono drawings
+# in the original sheet without requiring them in the generated fonts.
+spec = File.read(File.join(root, "Docs/Master_Spec"), encoding: "UTF-8")
+lines = spec.split("### 書体の共通試験文\n").fetch(1).split("```text\n").fetch(1).lines.first(9)
+codes = lines.map(&:chomp).join.codepoints.uniq.sort
+ledger = spec.scan(/^\| (\d{3}) \| U\+([0-9A-F]{4}) \|/).to_h
+abort("[Typography] unexpected specimen or ledger") unless
+  codes.size == 32 && codes.first == 32 && ledger.size == 513
+faces.each_with_index do |face, i|
+  originals = face.fetch("glyphs").map { |g| g.fetch("id") }
+  needed = codes.map { |code| "g#{i}x#{code}" } - originals
+  additions = face.fetch("additions")
+  abort("[Typography] unexpected additions for #{face.fetch('family')}") unless
+    additions.map { |g| g.fetch("id") } == needed && additions.size == (i < 3 ? 9 : 6)
+  additions.each do |g|
+    code = ledger.fetch(g.fetch("number")).hex
+    abort("[Typography] invalid addition #{g.fetch('id')}") unless
+      g.keys.sort == %w[advance id number parts] && g.fetch("id") == "g#{i}x#{code}" &&
+      g.fetch("parts").is_a?(Array) && g.fetch("parts").empty? == (code == 32)
+  end
+end
+%w[abc de].each do |group|
+  sheet = "adlaire-brand-type-#{group}.svg"
+  file = File.join("Brand", sheet)
+  data = File.binread(File.join(root, file))
+  abort("[Typography] size mismatch: #{file}") unless data.bytesize == metadata.fetch(file).fetch("bytes")
+  svg = REXML::Document.new(data).root
+  drawings = svg.get_elements("defs/g").map do |glyph|
+    parts = []
+    glyph.each_recursive do |element|
+      next unless element.is_a?(REXML::Element)
+      next if element.name == "g" && element.attributes["transform"] == "translate(0 0)"
+      fields = {"kind" => element.name}
+      element.attributes.each { |key, value| fields[key] = value }
+      parts << fields
+    end
+    [glyph.attributes["id"], parts]
+  end
+  expected = faces.select { |face| face.fetch("source") == sheet }.flat_map do |face|
+    face.fetch("glyphs").map { |glyph| [glyph.fetch("id"), glyph.fetch("parts")] }
+  end
+  abort("[Typography] drawing order or geometry differs in #{sheet}") unless drawings == expected
+  refs = svg.get_elements("//use").map { |use| use.attributes["href"] }
+  abort("[Typography] broken reference in #{sheet}") unless
+    refs.uniq.sort == drawings.map { |id, _| "##{id}" }.sort
+end
 RUBY
