@@ -364,7 +364,7 @@ inventory_file_groups.each do |group|
   values.each { |path| require_existing_file(root, path, "repositoryInventory #{group}") }
 end
 typescript_sources_by_group = inventory.fetch("typescriptSources")
-typescript_source_groups = %w[css javascript ui editorUi editor tests]
+typescript_source_groups = %w[css javascript ui editorUi editor typography tests]
 missing_ts_groups = typescript_source_groups - typescript_sources_by_group.keys
 extra_ts_groups = typescript_sources_by_group.keys - typescript_source_groups
 abort("[Contract manifest] repositoryInventory typescriptSources missing groups: #{missing_ts_groups.join(", ")}") unless missing_ts_groups.empty?
@@ -375,6 +375,7 @@ typescript_group_prefixes = {
   "ui" => "TypeScript/UI/",
   "editorUi" => "TypeScript/EditorUI/",
   "editor" => "TypeScript/Editor/",
+  "typography" => "TypeScript/Typography/",
   "tests" => "TypeScript/Tests/",
 }
 typescript_sources = typescript_source_groups.flat_map do |group|

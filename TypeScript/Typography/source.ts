@@ -1,0 +1,436 @@
+import { contractBytes, parseUniqueJson } from "../JavaScript/manifest.ts";
+
+export type Point = [number, number];
+export type Glyph = { code: number; advance: number; contours: Point[][] };
+export type Face = { family: string; weight: number; glyphs: Glyph[] };
+type Part = Record<string, string>;
+type Drawing = { id: string; number: string; advance: number; parts: Part[] };
+type Sheet = {
+  key: string;
+  family: string;
+  weight: number;
+  source: string;
+  glyphs: Drawing[];
+  additions: Drawing[];
+};
+
+// Unicode order for the first nine lines of the shared specimen.
+export const trial = " 0126ADGIMORSadefilnoprsuyかたちの未来";
+export const ascent = 1160, descent = -340;
+const families = ["Sans", "Round", "Serif", "Mono", "Display"];
+const utf8 = new TextDecoder("utf-8", { fatal: true });
+const inventory = JSON.parse(utf8.decode(contractBytes)).assetInventory;
+
+export async function digest(data: Uint8Array) {
+  const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", data));
+  return [...bytes].map((v) => v.toString(16).padStart(2, "0")).join("");
+}
+
+function check(ok: unknown, message: string): asserts ok {
+  if (!ok) throw Error("[Typography] " + message);
+}
+
+export async function readSources() {
+  const path = "Brand/adlaire-type-sources.json";
+  const spec = Deno.readTextFileSync("Docs/Master_Spec");
+  const metadata = inventory.typography;
+  check(metadata.source === path, "source path");
+  async function read(file: string, record: { bytes: number; sha256: string }) {
+    check(Deno.lstatSync(file).isFile, "expected a file: " + file);
+    const data = Deno.readFileSync(file);
+    check(
+      record.bytes === data.length && record.sha256 === await digest(data),
+      "changed input: " + file,
+    );
+    return data;
+  }
+  for (
+    const file of [
+      "Brand/adlaire-brand-type-abc.svg",
+      "Brand/adlaire-brand-type-de.svg",
+    ]
+  ) {
+    const record = inventory.brandMetadata[file];
+    await read(file, record);
+    check(spec.includes(record.sha256), "specimen not listed: " + file);
+  }
+  const rows = spec.split("\n").filter((row) => /^\| \d{3} \| U\+/.test(row));
+  check(
+    rows.length === 513 &&
+      await digest(new TextEncoder().encode(rows.join("\n"))) ===
+        metadata.ledgerSha256,
+    "ledger mismatch",
+  );
+  return parseSources(utf8.decode(await read(path, metadata)), rows);
+}
+
+// Only the original specimen sheets' drawing vocabulary is accepted. The samples
+// use 100 design units per cap height. 1440 font units span a full-width cell.
+export function parseSources(text: string, rows: string[]): Face[] {
+  const source = parseUniqueJson(text) as {
+    version: number;
+    status: string;
+    faces: Sheet[];
+  };
+  check(
+    source.version === 2 && source.status === "prototype" &&
+      source.faces.length === 5,
+    "source version or face count",
+  );
+  const required = new Map<string, string>();
+  const numbers = new Map<number, string>();
+  const codes = new Set<number>();
+  for (const [i, row] of rows.entries()) {
+    const [number, unicode, symbol, , , marks] = row.slice(2, -2).split(" | ");
+    const code = Number.parseInt(unicode.slice(2), 16);
+    const displayed = symbol === "半角空白"
+      ? " "
+      : symbol === "全角空白"
+      ? "　"
+      : symbol.startsWith("&#")
+      ? String.fromCodePoint(Number(symbol.slice(2, -1)))
+      : symbol.slice(1, -1);
+    check(
+      number === String(i + 1).padStart(3, "0") &&
+        /^U\+[0-9A-F]{4}$/.test(unicode) &&
+        displayed === String.fromCodePoint(code) &&
+        !codes.has(code),
+      "ledger row " + number,
+    );
+    codes.add(code);
+    numbers.set(code, number);
+    if (marks === "―") continue;
+    for (const letter of marks) {
+      const id = "g" + "ABCDE".indexOf(letter) + "x" + code;
+      check(
+        "ABCDE".includes(letter) && !required.has(id),
+        "duplicate or unknown face: " + id,
+      );
+      required.set(id, number);
+    }
+  }
+  check(
+    codes.size === 513 && required.size === 131,
+    "expected 513 characters and 131 drawings",
+  );
+  const remaining = new Map(required);
+  const result = source.faces.map((face, i) => {
+    const group = i < 3 ? "abc" : "de";
+    check(
+      face.key === "ABCDE"[i] && face.family === "Adlaire " + families[i] &&
+        face.source === "adlaire-brand-type-" + group + ".svg" &&
+        face.weight === (i === 4 ? 800 : 400),
+      "unexpected face " + i,
+    );
+    // Missing drawings come from the ledger, never from the supplied JSON.
+    // An omitted specimen glyph cannot be replaced by an addition.
+    const additions = [...trial].map((c) => c.codePointAt(0)!).filter(
+      (code) => !required.has("g" + i + "x" + code),
+    );
+    check(
+      Array.isArray(face.additions) &&
+        face.additions.length === additions.length &&
+        face.additions.every((g, j) =>
+          g.id === "g" + i + "x" + additions[j] &&
+          g.number === numbers.get(additions[j]) &&
+          !("source" in g)
+        ),
+      "unexpected additions " + face.family,
+    );
+    for (const drawing of face.glyphs) {
+      const { id, number } = drawing;
+      check(
+        id.startsWith("g" + i + "x") && remaining.get(id) === number &&
+          remaining.delete(id),
+        "unexpected drawing " + id,
+      );
+    }
+    const glyphs: Glyph[] = [];
+    for (const drawing of [...face.glyphs, ...face.additions]) {
+      const { id, advance, parts } = drawing;
+      const code = Number(id.split("x")[1]);
+      const wide = code > 127;
+      check(
+        Number.isInteger(advance) && advance > 0 && advance <= 1440 &&
+          (!wide || advance === 1440) &&
+          (i !== 3 || advance === (wide ? 1440 : 720)),
+        "advance " + id,
+      );
+      const space = code === 0x20;
+      check(
+        Array.isArray(parts) && (space ? parts.length === 0 : parts.length > 0),
+        "invalid parts " + id,
+      );
+      if (!trial.includes(String.fromCodePoint(code))) continue;
+      const offset = wide && i !== 3 ? 120 : 0;
+      const contours = parts.flatMap(outline).map((loop) => {
+        const points: Point[] = [];
+        for (const [x, y] of loop) {
+          const p: Point = [
+            Math.round(x * 10) + offset,
+            1000 - Math.round(y * 10),
+          ];
+          check(
+            p.every(Number.isSafeInteger) && p[0] >= 0 && p[0] <= advance &&
+              p[1] >= descent && p[1] <= ascent,
+            "bounds " + id,
+          );
+          if (!same(p, points.at(-1))) points.push(p);
+        }
+        if (same(points[0], points.at(-1))) points.pop();
+        check(
+          points.length >= 3 && area(points) !== 0,
+          "degenerate contour " + id,
+        );
+        return points;
+      });
+      check(space || contours.length > 0, "empty glyph " + id);
+      glyphs.push({ code, advance, contours });
+    }
+    check(glyphs.length === trial.length, "incomplete pilot " + face.family);
+    return {
+      family: face.family,
+      weight: face.weight,
+      glyphs: glyphs.sort((a, b) => a.code - b.code),
+    };
+  });
+  check(remaining.size === 0, "missing drawings");
+  return result;
+}
+
+function same(a: Point, b?: Point) {
+  return b && a[0] === b[0] && a[1] === b[1];
+}
+function mid(a: Point, b: Point): Point {
+  return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+}
+function area(loop: Point[]) {
+  return loop.reduce((sum, [x, y], i) => {
+    const [u, v] = loop[(i + 1) % loop.length];
+    return sum + x * v - y * u;
+  }, 0);
+}
+function orient(loop: Point[], hole = false) {
+  // Positive area in the SVG's downward y-axis becomes clockwise in TrueType.
+  return (area(loop) < 0) === hole ? loop : loop.reverse();
+}
+function contains(loop: Point[], [x, y]: Point) {
+  let inside = false;
+  for (let i = 0, j = loop.length - 1; i < loop.length; j = i++) {
+    const [a, b] = loop[i], [c, d] = loop[j];
+    if ((b > y) !== (d > y) && x < a + (y - b) * (c - a) / (d - b)) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+
+// Subdivide until the controls are within half a font unit of the chord.
+function flatten(out: Point[], control: Point[], depth = 0) {
+  const [x, y] = control[0], end = control.at(-1)!;
+  const dx = end[0] - x, dy = end[1] - y;
+  const length = Math.hypot(dx, dy);
+  if (
+    control.slice(1, -1).every(([a, b]) => {
+      const t = length
+        ? Math.max(
+          0,
+          Math.min(1, ((a - x) * dx + (b - y) * dy) / (length * length)),
+        )
+        : 0;
+      return Math.hypot(a - x - t * dx, b - y - t * dy) <= 0.05;
+    })
+  ) {
+    if (!same(end, out.at(-1))) out.push(end);
+    return;
+  }
+  check(depth < 12, "curve too complex");
+  const left = [control[0]], right = [end];
+  while (control.length > 1) {
+    control = control.slice(1).map((p, i) => mid(control[i], p));
+    left.push(control[0]);
+    right.unshift(control.at(-1)!);
+  }
+  flatten(out, left, depth + 1);
+  flatten(out, right, depth + 1);
+}
+
+function paths(d: string) {
+  const tokens = d.match(/[MLHVQCZlhvq]|-?\d+(?:\.\d+)?/g) ?? [];
+  check(tokens.join("") === d.replaceAll(/\s/g, ""), "unsupported path");
+  const paths: { points: Point[]; closed: boolean }[] = [];
+  let points: Point[] = [], cmd = "", i = 0;
+  const num = () => {
+    const v = Number(tokens[i++]);
+    check(Number.isFinite(v), "path operand");
+    return v;
+  };
+  while (i < tokens.length) {
+    if (/^[a-z]$/i.test(tokens[i])) cmd = tokens[i++];
+    if (cmd === "M") {
+      points = [[num(), num()]];
+      paths.push({ points, closed: false });
+      cmd = "L";
+      continue;
+    }
+    const start = points.at(-1);
+    check(start && cmd, "missing move");
+    if (cmd === "Z") {
+      paths.at(-1)!.closed = true;
+      if (same(points[0], start)) points.pop();
+      cmd = "";
+      continue;
+    }
+    const rel = cmd === cmd.toLowerCase();
+    const x = () => num() + (rel ? start[0] : 0),
+      y = () => num() + (rel ? start[1] : 0);
+    const point = (): Point => [x(), y()];
+    switch (cmd.toUpperCase()) {
+      case "H":
+        points.push([x(), start[1]]);
+        break;
+      case "V":
+        points.push([start[0], y()]);
+        break;
+      case "L":
+        points.push(point());
+        break;
+      case "C":
+        flatten(points, [start, point(), point(), point()]);
+        break;
+      case "Q":
+        flatten(points, [start, point(), point()]);
+        break;
+      default:
+        throw Error("unsupported command " + cmd);
+    }
+  }
+  check(paths.length && paths.every((p) => p.points.length >= 2), "empty path");
+  return paths;
+}
+
+function arc(
+  center: Point,
+  radius: number,
+  angle: number,
+  sweep: number,
+): Point[] {
+  check(Number.isFinite(radius) && radius > 0 && radius < 100, "arc radius");
+  const steps = Math.ceil(Math.abs(sweep) * Math.sqrt(radius / 0.3));
+  return Array.from({ length: steps }, (_, i) => {
+    const a = angle + sweep * i / steps;
+    return [center[0] + radius * Math.cos(a), center[1] + radius * Math.sin(a)];
+  });
+}
+
+// Offset each smooth centreline on both sides. A closed stroke has an
+// outer loop and a counter, while an open stroke joins its sides at the caps.
+function stroke(points: Point[], closed: boolean, part: Part) {
+  const r = Number(part["stroke-width"]) / 2;
+  const round = part["stroke-linecap"] === "round";
+  check(
+    r > 0 && r < 100 && (round || part["stroke-linecap"] === "butt"),
+    "stroke style",
+  );
+  const n = points.length;
+  const normals = points.slice(0, closed ? n : n - 1).map(
+    ([x, y], i): Point => {
+      const [u, v] = points[(i + 1) % n], length = Math.hypot(u - x, v - y);
+      check(length > 0, "zero length segment");
+      return [(y - v) / length, (u - x) / length];
+    },
+  );
+  const side = (sign: number) =>
+    points.flatMap(([x, y], i): Point[] => {
+      const a = normals[(i + n - 1) % n] ?? normals[0], b = normals[i] ?? a;
+      const dot = a[0] * b[0] + a[1] * b[1];
+      const cross = a[0] * b[1] - a[1] * b[0];
+      // At a sharp turn (e.g. ち), sweep the outer edge of a round join.
+      // Smooth subdivisions and the inner edge use the offset intersection.
+      if (
+        part["stroke-linejoin"] === "round" && dot < 0.5 && sign * cross < 0
+      ) {
+        return [
+          ...arc(
+            [x, y],
+            r,
+            Math.atan2(sign * a[1], sign * a[0]),
+            Math.atan2(cross, dot),
+          ),
+          [x + sign * r * b[0], y + sign * r * b[1]],
+        ];
+      }
+      const scale = r * sign / (1 + dot);
+      return [[x + scale * (a[0] + b[0]), y + scale * (a[1] + b[1])]];
+    });
+  const left = side(1), right = side(-1);
+  if (closed) {
+    const inner = area(points) > 0;
+    return [orient(left, inner), orient(right, !inner)];
+  }
+  function cap(i: number, normal: Point) {
+    return round
+      ? arc(
+        points[i],
+        r,
+        Math.atan2(normal[1], normal[0]) + (i === 0 ? Math.PI : 0),
+        -Math.PI,
+      )
+      : [];
+  }
+  return [
+    orient([
+      ...left,
+      ...cap(n - 1, normals.at(-1)!),
+      ...right.reverse(),
+      ...cap(0, normals[0]),
+    ]),
+  ];
+}
+
+function outline(part: Part): Point[][] {
+  if (part.kind === "rect") {
+    const x = +part.x,
+      y = +part.y,
+      w = +part.width,
+      h = +part.height,
+      r = +part.rx;
+    check(
+      [x, y, w, h, r].every(Number.isFinite) && r > 0 &&
+        2 * r <= Math.min(w, h) && part.ry === undefined,
+      "invalid rounded rectangle",
+    );
+    const quarter = Math.PI / 2;
+    const corner = (cx: number, cy: number, k: number): Point[] => [
+      ...arc([cx, cy], r, k * quarter, quarter),
+      [
+        cx + r * Math.cos((k + 1) * quarter),
+        cy + r * Math.sin((k + 1) * quarter),
+      ],
+    ];
+    return [orient([
+      ...corner(x + w - r, y + r, -1),
+      ...corner(x + w - r, y + h - r, 0),
+      ...corner(x + r, y + h - r, 1),
+      ...corner(x + r, y + r, 2),
+    ])];
+  }
+  if (part.kind === "circle") {
+    return [orient(arc([+part.cx, +part.cy], +part.r, 0, 2 * Math.PI))];
+  }
+  check(part.kind === "path", "unsupported pilot primitive");
+  const lines = paths(part.d);
+  if (part.stroke) {
+    return lines.flatMap((p) => stroke(p.points, p.closed, part));
+  }
+  check(
+    part["fill-rule"] === "evenodd" && lines.every((l) => l.closed),
+    "expected closed fill",
+  );
+  return lines.map(({ points }) => {
+    const depth = lines.filter((l) =>
+      l.points !== points && contains(l.points, points[0])
+    ).length;
+    return orient(points, depth % 2 === 1);
+  });
+}

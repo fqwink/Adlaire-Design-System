@@ -31,6 +31,26 @@ JPG、JPEG、GIF、PDF、AI、PSD、EPS は使用しない。
 | AD-BRAND-003 | `adlaire-ogp-default.png` | OGP 画像 | 既定の OGP 画像 | 実装済み |
 | AD-BRAND-004 | `adlaire-image-brand-overview.webp` | ブランド画像 | ブランド概要図 | 実装済み |
 
+## 書体原稿の登録条件
+
+Adlaire Group の[5書体](Master_Spec#タイポグラフィ)の試作に使う資料を次の3点に限定する。SVG は比較用の図版、JSON は編集・生成用の補助ファイルとして扱う。表の状態は原稿の登録状況を示す。TTF の検収や配布の判定は [全体仕様](Master_Spec#書体の検収と復旧) に従う。
+
+| `Brand/` 直下のファイル名 | 用途 | 原稿の照合条件 | 状態 |
+| --- | --- | --- | --- |
+| [adlaire-brand-type-abc.svg](../Brand/adlaire-brand-type-abc.svg) | A・B・C の図版 | `Adlaire-Group.svg` と同一、26,198 バイト、1480 × 1336、69字形 | 実装済み |
+| [adlaire-brand-type-de.svg](../Brand/adlaire-brand-type-de.svg) | D・E の図版 | `Adlaire-Mono-Display.svg` と同一、25,036 バイト、1480 × 1386、62字形 | 実装済み |
+| [adlaire-type-sources.json](../Brand/adlaire-type-sources.json) | 図版由来の字形と追加原稿 | 5書体、計170件。台帳番号と書体の組を一意にする | 実装済み |
+
+- SVG はファイル名だけを変更し、[文字台帳に記録した SHA-256](Master_Spec#書体の文字台帳) と照合する。図版の `defs` 内の字形 ID は、書体 A〜E に対応する 0〜4 と Unicode 符号位置の十進値を使う。例として `g0x65` は Adlaire Sans の `A`（台帳012）を表す。
+- 書体用 JSON はこのファイル名だけを `assetInventory.brandSupportFiles` に登録する。バイト数と SHA-256 は `assetInventory.typography` で管理する。重複キー、未知の書体、台帳にない文字、字形の参照切れを拒否する。収録範囲は [文字台帳](Master_Spec#書体の文字台帳) に従う。
+- 原稿は社内の設計・評価に使用する。試作 TTF の保管先と合格条件は [共通8文字の生成試験](Master_Spec#共通8文字の生成試験) と [共通32文字の生成試験](Master_Spec#共通32文字の生成試験) に従う。既存のロゴ、ブランド画像、OGP 画像は変更しない。
+
+### 32文字版の原稿照合
+
+原稿第2版では書体ごとに `glyphs` と `additions` を分ける。`glyphs` の131件は ID、順序、部品と座標を元の SVG と照合し、台帳番号を文字台帳と照合する。`additions` には新規34字形と半角空白5件を記録する。書体ごとに符号位置順に並べ、図版への参照は持たせない。半角空白だけは `parts` を空配列にする。
+
+原稿は合計170件を保持する。このうち Mono の台帳番号 002〜005、010、011、021、034〜036 は次の段階に残す。32文字版への収録は残り160件とし、対象外の10件の消失と収録対象への混入をともに検出する。
+
 ## カタログの管理規則
 
 状態は `実装済み`、`策定済み`、`対象外` のいずれかとする。汎用 UI、編集画面、公式アイコン、生成 CSS と JavaScript は対象外。変更時は `Docs/Master_Spec`、このカタログ、`Docs/Document_Index`、`Brand/` と検査をまとめて確認する。見本は表示確認に用いる。

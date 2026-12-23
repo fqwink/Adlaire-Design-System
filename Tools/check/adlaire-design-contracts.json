@@ -23,13 +23,15 @@
       "TypeScript/UI/content.ts",
       "TypeScript/EditorUI/wysiwyg.ts",
       "TypeScript/Editor/index.ts",
+      "TypeScript/Typography/index.ts",
       "TypeScript/Tests/browser.ts"
     ],
     "testTargets": [
       "TypeScript/Tests/component-contracts.test.ts",
       "TypeScript/Tests/css-contracts.test.ts",
       "TypeScript/Tests/editor-runtime.test.ts",
-      "TypeScript/Tests/javascript-contracts.test.ts"
+      "TypeScript/Tests/javascript-contracts.test.ts",
+      "TypeScript/Tests/typography.test.ts"
     ]
   },
   "javaScriptSourceHashes": {
@@ -467,13 +469,22 @@
       "Brand/adlaire-logo-primary.svg",
       "Brand/adlaire-logo-mark.svg",
       "Brand/adlaire-ogp-default.png",
-      "Brand/adlaire-image-brand-overview.webp"
+      "Brand/adlaire-image-brand-overview.webp",
+      "Brand/adlaire-brand-type-abc.svg",
+      "Brand/adlaire-brand-type-de.svg"
     ],
     "brandFilePattern": "^adlaire-(?:(?:logo|icon)-.+\\.svg|(?:image|ogp)-.+\\.(?:png|webp)|brand-.+\\.(?:svg|png|webp))$",
     "brandSupportFiles": [
       ".gitkeep",
-      "README.md"
+      "README.md",
+      "adlaire-type-sources.json"
     ],
+    "typography": {
+      "source": "Brand/adlaire-type-sources.json",
+      "bytes": 62670,
+      "sha256": "a87bfab991f65984e5e52004187255f9fd4b0e0b6cc50f6af224a56e0b798f26",
+      "ledgerSha256": "dbc97b6bbf785205318e8be28f3b401ca329eb6f4268a46bf29603d4912f10e5"
+    },
     "sharedIconFiles": [
       [
         "adlaire-icon-action-bulk-archive.svg",
@@ -580,6 +591,18 @@
       ]
     ],
     "brandMetadata": {
+      "Brand/adlaire-brand-type-abc.svg": {
+        "width": 1480,
+        "height": 1336,
+        "bytes": 26198,
+        "sha256": "bc0742fe2305790e6e897839bf8aff1afe1aa4217d53fff5ec9854f625395188"
+      },
+      "Brand/adlaire-brand-type-de.svg": {
+        "width": 1480,
+        "height": 1386,
+        "bytes": 25036,
+        "sha256": "1bd8d256cf638545a1df70bbb8e0d450a25a501c275532592394f121562f3f8b"
+      },
       "Brand/adlaire-logo-primary.svg": {
         "width": 720,
         "height": 160,
@@ -2256,7 +2279,8 @@
       "Docs/Pending_Tasks"
     ],
     "brandFiles": [
-      "Brand/README.md"
+      "Brand/README.md",
+      "Brand/adlaire-type-sources.json"
     ],
     "sampleSupport": [
       "Samples/README.md",
@@ -2549,13 +2573,20 @@
         "TypeScript/Editor/types.ts",
         "TypeScript/Editor/validation.ts"
       ],
+      "typography": [
+        "TypeScript/Typography/index.ts",
+        "TypeScript/Typography/readback.ts",
+        "TypeScript/Typography/source.ts",
+        "TypeScript/Typography/truetype.ts"
+      ],
       "tests": [
         "TypeScript/Tests/assertions.ts",
         "TypeScript/Tests/browser.ts",
         "TypeScript/Tests/component-contracts.test.ts",
         "TypeScript/Tests/css-contracts.test.ts",
         "TypeScript/Tests/editor-runtime.test.ts",
-        "TypeScript/Tests/javascript-contracts.test.ts"
+        "TypeScript/Tests/javascript-contracts.test.ts",
+        "TypeScript/Tests/typography.test.ts"
       ]
     },
     "requiredFiles": [
@@ -2575,6 +2606,7 @@
       "Docs/Brand_Asset_Catalog",
       "Docs/Pending_Tasks",
       "Brand/README.md",
+      "Brand/adlaire-type-sources.json",
       "Samples/README.md",
       "Samples/sample-current.png",
       "Samples/design/index.html",
@@ -2623,6 +2655,7 @@
       "TypeScript/UI",
       "TypeScript/EditorUI",
       "TypeScript/Editor",
+      "TypeScript/Typography",
       "TypeScript/Tests",
       "Icons",
       "Brand",

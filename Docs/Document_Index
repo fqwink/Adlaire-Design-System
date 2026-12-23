@@ -9,6 +9,9 @@
 | 利用方法と利用条件を知る | [日本語](README.ja.md) · [English](README.en.md) · [ライセンス](../LICENSE) |
 | 変更や検査の条件を調べる | [作業規則](../AGENTS.md) · [全体仕様](Master_Spec) · [検査契約](../Tools/check/adlaire-design-contracts.json) |
 | 部品とサンプルの対応を調べる | [部品対応表](Component_Contract_Matrix) · [サンプル](../Samples/README.md) |
+| Adlaire Group の5書体を設計・校正する | [用途と内製範囲](Master_Spec#タイポグラフィ) · [共通試験文](Master_Spec#書体の共通試験文) · [検収と復旧](Master_Spec#書体の検収と復旧) |
+| 5書体の試作を検証する | [原稿の登録条件](Brand_Asset_Catalog#書体原稿の登録条件) · [共通8文字の生成試験](Master_Spec#共通8文字の生成試験) · [共通32文字の生成試験](Master_Spec#共通32文字の生成試験) · [原稿の取り扱い](../Brand/README.md#書体の試作原稿) |
+| 収録対象の文字と試作原稿の対応を調べる | [文字台帳の読み方](Master_Spec#書体の文字台帳) · [初回64文字](Master_Spec#初回64文字) · [追加449文字](Master_Spec#追加449文字) |
 | 文書の編集や保存に関する仕様を調べる | [エディター仕様](Editor_Master_Spec) |
 
 ## 文書の役割
@@ -62,7 +65,8 @@
 | `TypeScript/UI/interaction-contracts.ts` | 操作の起点、共通処理、イベント、生成先、見本の要否、監査記録と状態属性 |
 | `TypeScript/EditorUI/` | 編集画面の操作 |
 | `TypeScript/Editor/` | 構造化文書の編集処理 |
-| `TypeScript/Tests/` | CSS、部品、操作、エディターの単体テストとブラウザ検査 |
+| `TypeScript/Typography/` | [試作の入口](../TypeScript/Typography/index.ts)、[字形原稿と輪郭](../TypeScript/Typography/source.ts)、[TTF 生成](../TypeScript/Typography/truetype.ts)、[読み戻し](../TypeScript/Typography/readback.ts) |
+| `TypeScript/Tests/` | CSS、部品、操作、エディター、書体の単体テストとブラウザ検査 |
 
 ## 検査契約の所在
 
@@ -89,7 +93,7 @@
 
 ### 改訂別の受け入れ条件
 
-全体仕様に [rev.164 の64件と判定方法](Master_Spec#rev164-の受け入れ条件) と [rev.163 の66件](Master_Spec#rev163-の受け入れ条件) をまとめる。個別の試験条件は次の担当箇所で確認する。
+全体仕様の [rev.166 の共通32文字](Master_Spec#rev166-の受け入れ条件) と [rev.165 で定めた書体の受け入れ条件](Master_Spec#rev165-の受け入れ条件) は、仕様の照合と実装後の検収を分けて扱う。[rev.164 の64件と判定方法](Master_Spec#rev164-の受け入れ条件) と [rev.163 の66件](Master_Spec#rev163-の受け入れ条件) も引き続き適用する。
 
 | rev.164 の ID | 試験条件と合格条件の所在 |
 | --- | --- |
@@ -125,7 +129,7 @@
 | Public UI CSS | `UI/adlaire.css`, `UI/base.css`, `UI/grid.css`, `UI/layout.css`, `UI/components.css`, `UI/site.css`, `UI/forms.css`, `UI/content.css`, `UI/utilities.css`, `UI/compat-agws.css` |
 | Editor UI CSS | `EditorUI/wysiwyg.css` |
 | Generated JavaScript | `UI/components.js`, `UI/forms.js`, `UI/content.js`, `EditorUI/wysiwyg.js`, `EditorUI/editor.js` |
-| Deno tests | `TypeScript/Tests/component-contracts.test.ts`, `TypeScript/Tests/css-contracts.test.ts`, `TypeScript/Tests/editor-runtime.test.ts`, `TypeScript/Tests/javascript-contracts.test.ts` |
+| Deno tests | `TypeScript/Tests/component-contracts.test.ts`, `TypeScript/Tests/css-contracts.test.ts`, `TypeScript/Tests/editor-runtime.test.ts`, `TypeScript/Tests/javascript-contracts.test.ts`, [TypeScript/Tests/typography.test.ts](../TypeScript/Tests/typography.test.ts) |
 | Sample support | `Samples/design/index.html`, `Samples/design/sample.css`, `Samples/design/sample.js`, `Samples/sample-current.png` |
 
 ## JavaScript の入出力対応
@@ -167,6 +171,7 @@
 ## 生成と動作確認の入口
 
 - `Tools/check/generate.sh` は TypeScript 正本から配布物とハッシュを更新する。
+- `sh Tools/check/generate.sh --typography` は [共通32文字版](Master_Spec#共通32文字の生成試験) の評価用 TTF 5本を `Work/` 内に保存する。[8文字版](Master_Spec#共通8文字の生成試験) の輪郭と送り幅は書体の単体テストで照合する。
 - `Tools/check/check-assets.sh` は通常検査の一部として SVG とブランド資産を検査する。
 - `Tools/check/check-browser.sh` は `TypeScript/Tests/browser.ts` を一時ページで実行する。リリース検査にも含める。検査範囲は [サンプルの説明](../Samples/README.md) を参照。
 - 通常検査とブラウザ検査は `DOCKER_BIN`、実行パス上の `docker`、macOS の Docker Desktop の順で参照する。明示した実行ファイルが使えない場合は停止する。ブラウザは macOS の Microsoft Edge を既定とし、`BROWSER_BIN` で変更できる。各画面幅の実行上限は実時間で45秒とする。
