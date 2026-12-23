@@ -72,4 +72,28 @@ export const FORMS_COMPOSITE_CALENDAR_CSS = `.adlaire-date-picker {
   color: var(--adlaire-surface-text-subtle);
   cursor: not-allowed;
 }
+
+@media (forced-colors: active) {
+  .adlaire-calendar-day:is(:disabled, [aria-disabled="true"]) {
+    border-style: dashed;
+  }
+
+  .adlaire-calendar-day:is([aria-pressed="true"], [aria-selected="true"]) {
+    position: relative;
+  }
+
+  .adlaire-calendar-day:is([aria-pressed="true"], [aria-selected="true"])::after {
+    content: "";
+    position: absolute;
+    inset: 2px;
+    border: 1px solid;
+    border-radius: inherit;
+    pointer-events: none;
+  }
+
+  /* Keep the full 2px focus ring within the narrowest grid gap. */
+  :root .adlaire-calendar-day:focus-visible:focus {
+    outline-offset: 0;
+  }
+}
 `;
