@@ -14,8 +14,9 @@ type Sheet = {
   additions: Drawing[];
 };
 
-// Unicode order for the first nine lines of the shared specimen.
-export const trial = " 0126ADGIMORSadefilnoprsuyかたちの未来";
+export function isSpace(code: number) {
+  return code === 0x20 || code === 0x3000;
+}
 export const ascent = 1160, descent = -340;
 const families = ["Sans", "Round", "Serif", "Mono", "Display"];
 const utf8 = new TextDecoder("utf-8", { fatal: true });
@@ -56,7 +57,7 @@ export async function readSources() {
   }
   const rows = spec.split("\n").filter((row) => /^\| \d{3} \| U\+/.test(row));
   check(
-    rows.length === 513 &&
+    rows.length === 737 &&
       await digest(new TextEncoder().encode(rows.join("\n"))) ===
         metadata.ledgerSha256,
     "ledger mismatch",
@@ -73,7 +74,7 @@ export function parseSources(text: string, rows: string[]): Face[] {
     faces: Sheet[];
   };
   check(
-    source.version === 2 && source.status === "prototype" &&
+    source.version === 5 && source.status === "prototype" &&
       source.faces.length === 5,
     "source version or face count",
   );
@@ -110,8 +111,13 @@ export function parseSources(text: string, rows: string[]): Face[] {
     }
   }
   check(
-    codes.size === 513 && required.size === 131,
-    "expected 513 characters and 131 drawings",
+    codes.size === 737 && required.size === 131,
+    "expected 737 characters and 131 drawings",
+  );
+  const targets = [...codes].sort((a, b) => a - b);
+  check(
+    numbers.get(0x20) === "001" && numbers.get(0x3000) === "509",
+    "ledger spaces",
   );
   const remaining = new Map(required);
   const result = source.faces.map((face, i) => {
@@ -124,7 +130,7 @@ export function parseSources(text: string, rows: string[]): Face[] {
     );
     // Missing drawings come from the ledger, never from the supplied JSON.
     // An omitted specimen glyph cannot be replaced by an addition.
-    const additions = [...trial].map((c) => c.codePointAt(0)!).filter(
+    const additions = targets.filter(
       (code) => !required.has("g" + i + "x" + code),
     );
     check(
@@ -146,6 +152,7 @@ export function parseSources(text: string, rows: string[]): Face[] {
       );
     }
     const glyphs: Glyph[] = [];
+    const outlines = new Map<string, string>();
     for (const drawing of [...face.glyphs, ...face.additions]) {
       const { id, advance, parts } = drawing;
       const code = Number(id.split("x")[1]);
@@ -156,12 +163,11 @@ export function parseSources(text: string, rows: string[]): Face[] {
           (i !== 3 || advance === (wide ? 1440 : 720)),
         "advance " + id,
       );
-      const space = code === 0x20;
+      const space = isSpace(code);
       check(
         Array.isArray(parts) && (space ? parts.length === 0 : parts.length > 0),
         "invalid parts " + id,
       );
-      if (!trial.includes(String.fromCodePoint(code))) continue;
       const offset = wide && i !== 3 ? 120 : 0;
       const contours = parts.flatMap(outline).map((loop) => {
         const points: Point[] = [];
@@ -185,9 +191,17 @@ export function parseSources(text: string, rows: string[]): Face[] {
         return points;
       });
       check(space || contours.length > 0, "empty glyph " + id);
+      if (!space) {
+        const key = JSON.stringify(contours);
+        check(
+          !outlines.has(key),
+          "duplicate outline " + id + " " + outlines.get(key),
+        );
+        outlines.set(key, id);
+      }
       glyphs.push({ code, advance, contours });
     }
-    check(glyphs.length === trial.length, "incomplete pilot " + face.family);
+    check(glyphs.length === targets.length, "incomplete pilot " + face.family);
     return {
       family: face.family,
       weight: face.weight,

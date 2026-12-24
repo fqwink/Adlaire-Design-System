@@ -93,7 +93,8 @@ function readMapping(t: DataView, count: number) {
       start = t.getUint16(36 + 2 * n + i * 2);
     const gid = (end + t.getInt16(36 + 4 * n + i * 2)) & 65535;
     expect(
-      start === end && t.getUint16(36 + 6 * n + i * 2) === 0 && !map.has(end),
+      start === end && (i === 0 || end > t.getUint16(32 + i * 2)) &&
+        t.getUint16(36 + 6 * n + i * 2) === 0 && !map.has(end),
       "segment " + i,
     );
     if (i === n - 1) expect(end === 65535 && gid === 0, "sentinel");
@@ -124,16 +125,17 @@ function readContours(t: DataView): Point[][] {
   }
   const points: Point[] = Array.from({ length: size }, () => [0, 0]);
   for (const axis of [0, 1]) {
-    let p = 0;
+    let p = 0, min = Infinity, max = -Infinity;
     for (const point of points) {
       p += t.getInt16(pos);
       pos += 2;
       point[axis] = p;
+      min = Math.min(min, p);
+      max = Math.max(max, p);
     }
-    const values = points.map((p) => p[axis]);
     expect(
-      Math.min(...values) === t.getInt16(2 + 2 * axis) &&
-        Math.max(...values) === t.getInt16(6 + 2 * axis),
+      min === t.getInt16(2 + 2 * axis) &&
+        max === t.getInt16(6 + 2 * axis),
       "glyph bounds",
     );
   }
@@ -146,15 +148,25 @@ export function verifyFont(bytes: Uint8Array, face: Face) {
   const table = readTables(bytes);
   const head = table("head", 54), os = table("OS/2", 96);
   expect(
-    head.getUint32(4) === 131 && head.getUint32(12) === 0x5f0f3cf5 &&
+    head.getUint32(4) === 328 && head.getUint32(12) === 0x5f0f3cf5 &&
       head.getUint16(18) === 1440 &&
       head.getInt16(50) === 1,
     "head",
   );
   const names = readNames(table("name"));
-  expect(names.get(5) === "Version 0.002", "version");
+  expect(names.get(5) === "Version 0.005", "version");
   expect(
-    names.get(16) === face.family && names.get(8) === "Adlaire Group",
+    os.getUint32(42) === 0x80000003 && os.getUint32(46) === 0x0807a0e0 &&
+      os.getUint32(50) === 0x10 && os.getUint32(54) === 0 &&
+      os.getUint16(64) === 0x20 &&
+      os.getUint16(66) === 0xffe5,
+    "Unicode ranges",
+  );
+  expect(
+    names.get(16) === face.family && names.get(8) === "Adlaire Group" &&
+      names.get(4) === face.family + " " + names.get(17) &&
+      names.get(6) === face.family.replaceAll(" ", "") + "-" + names.get(17) &&
+      names.get(3) === "Adlaire Group:0.005:" + names.get(6),
     "family",
   );
   expect(
@@ -179,7 +191,7 @@ export function verifyFont(bytes: Uint8Array, face: Face) {
     "vertical metrics",
   );
   expect(
-    count === 33 && count === face.glyphs.length + 1 &&
+    count === 738 && count === face.glyphs.length + 1 &&
       hhea.getUint16(34) === count,
     "glyph count",
   );
@@ -205,9 +217,10 @@ export function verifyFont(bytes: Uint8Array, face: Face) {
         glyph.advance > 0 && metrics.getUint16(i * 4) === glyph.advance,
         "advance " + glyph.code,
       );
-      if (glyph.code === 0x20) {
+      if (glyph.code === 0x20 || glyph.code === 0x3000) {
         expect(
           offset === end && glyph.contours.length === 0 &&
+            (glyph.code !== 0x3000 || glyph.advance === 1440) &&
             metrics.getInt16(i * 4 + 2) === 0,
           "space outline",
         );

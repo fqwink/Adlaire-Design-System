@@ -196,27 +196,38 @@ abort("[Typography] source bytes changed") unless raw.bytesize == type.fetch("by
   Digest::SHA256.hexdigest(raw) == type.fetch("sha256")
 source = JSON.parse(raw)
 faces = source.fetch("faces")
-abort("[Typography] expected five version 2 prototypes") unless
-  source.fetch("version") == 2 && source.fetch("status") == "prototype" && faces.size == 5
-# Derive the target from the specimen. Keep the ten extra Mono drawings
-# in the original sheet without requiring them in the generated fonts.
+abort("[Typography] expected five version 5 prototypes") unless
+  source.fetch("version") == 5 && source.fetch("status") == "prototype" && faces.size == 5
+# Compare the specimen and the supplement with the first 64 ledger entries.
 spec = File.read(File.join(root, "Docs/Master_Spec"), encoding: "UTF-8")
-lines = spec.split("### 書体の共通試験文\n").fetch(1).split("```text\n").fetch(1).lines.first(9)
-codes = lines.map(&:chomp).join.codepoints.uniq.sort
+section = spec.split("### 書体の共通試験文\n").fetch(1).split("\n### ").first
+lines = section.split("```text\n").fetch(1).split("\n```").first.lines.map(&:chomp)
+extra = section[/補足の7文字「([^」]+)」/, 1]
+codes = lines.join.codepoints.uniq
+rows = spec.lines(chomp: true).grep(/^\| \d{3} \| U\+/)
+abort("[Typography] ledger digest mismatch") unless
+  Digest::SHA256.hexdigest(rows.join("\n")) == type.fetch("ledgerSha256")
 ledger = spec.scan(/^\| (\d{3}) \| U\+([0-9A-F]{4}) \|/).to_h
 abort("[Typography] unexpected specimen or ledger") unless
-  codes.size == 32 && codes.first == 32 && ledger.size == 513
+  lines.size == 14 && codes.size == 57 && extra && extra.size == 7 && ledger.size == 737
+codes = (codes + extra.codepoints).sort
+abort("[Typography] trial does not match the first 64 entries") unless
+  codes.uniq.size == 64 && codes == ledger.values.first(64).map(&:hex).sort
+codes = ledger.values.map(&:hex).sort
+abort("[Typography] unexpected ledger entries") unless codes.uniq.size == 737 &&
+  ledger.fetch("001") == "0020" && ledger.fetch("509") == "3000" && codes.last == 0xffe5
 faces.each_with_index do |face, i|
   originals = face.fetch("glyphs").map { |g| g.fetch("id") }
   needed = codes.map { |code| "g#{i}x#{code}" } - originals
   additions = face.fetch("additions")
   abort("[Typography] unexpected additions for #{face.fetch('family')}") unless
-    additions.map { |g| g.fetch("id") } == needed && additions.size == (i < 3 ? 9 : 6)
+    additions.map { |g| g.fetch("id") } == needed && originals.size + additions.size == codes.size
   additions.each do |g|
     code = ledger.fetch(g.fetch("number")).hex
     abort("[Typography] invalid addition #{g.fetch('id')}") unless
       g.keys.sort == %w[advance id number parts] && g.fetch("id") == "g#{i}x#{code}" &&
-      g.fetch("parts").is_a?(Array) && g.fetch("parts").empty? == (code == 32)
+      (code < 128 || g.fetch("advance") == 1440) &&
+      g.fetch("parts").is_a?(Array) && g.fetch("parts").empty? == [0x20, 0x3000].include?(code)
   end
 end
 %w[abc de].each do |group|
