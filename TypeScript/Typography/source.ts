@@ -21,6 +21,53 @@ export const ascent = 1160, descent = -340;
 const families = ["Sans", "Round", "Serif", "Mono", "Display"];
 const utf8 = new TextDecoder("utf-8", { fatal: true });
 const inventory = JSON.parse(utf8.decode(contractBytes)).assetInventory;
+export const { characterCount, revision }: {
+  characterCount: number;
+  revision: number;
+} = inventory.typography;
+export const fontVersion = "0." + String(revision).padStart(3, "0");
+export function validCode(code: number) {
+  return Number.isInteger(code) && code >= 0x20 && code <= 0x10ffff &&
+    !(code >= 0xd800 && code <= 0xdfff) && (code & 65535) < 0xfffe;
+}
+
+// OS/2 v4 Unicode range bits for the blocks used by the trial repertoire.
+const blocks = [
+  [0, 0x20, 0x7f],
+  [1, 0x80, 0xff],
+  [2, 0x100, 0x17f],
+  [3, 0x180, 0x24f],
+  [29, 0x1e00, 0x1eff],
+  [31, 0x2000, 0x206f],
+  [33, 0x20a0, 0x20cf],
+  [35, 0x2100, 0x214f],
+  [36, 0x2150, 0x218f],
+  [37, 0x2190, 0x21ff],
+  [38, 0x2200, 0x22ff],
+  [39, 0x2300, 0x23ff],
+  [42, 0x2460, 0x24ff],
+  [45, 0x25a0, 0x25ff],
+  [46, 0x2600, 0x26ff],
+  [47, 0x2700, 0x27bf],
+  [48, 0x3000, 0x303f],
+  [49, 0x3040, 0x309f],
+  [50, 0x30a0, 0x30ff],
+  [54, 0x3200, 0x32ff],
+  [57, 0x10000, 0x10ffff],
+  [59, 0x3400, 0x4dbf],
+  [59, 0x4e00, 0x9fff],
+  [59, 0x20000, 0x2a6df],
+  [68, 0xff00, 0xffef],
+];
+export function unicodeRanges(glyphs: Glyph[]) {
+  const flags = [0, 0, 0, 0];
+  for (const [bit, lo, hi] of blocks) {
+    if (glyphs.some(({ code }) => code >= lo && code <= hi)) {
+      flags[bit >>> 5] |= 1 << (bit % 32);
+    }
+  }
+  return flags.map((v) => v >>> 0);
+}
 
 export async function digest(data: Uint8Array) {
   const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", data));
@@ -31,7 +78,19 @@ function check(ok: unknown, message: string): asserts ok {
   if (!ok) throw Error("[Typography] " + message);
 }
 
-export async function readSources() {
+export function readSources() {
+  return mapSources((face) => face);
+}
+
+// Consume one face at a time so verification need not retain every contour.
+export async function mapSources<T>(consume: (face: Face, index: number) => T) {
+  const { data, rows } = await verifiedInputs();
+  return mapDrawings(utf8.decode(data), rows, consume);
+}
+
+// Recheck the inputs after the last file is written without reconstructing
+// every contour a second time.
+export async function verifiedInputs() {
   const path = "Brand/adlaire-type-sources.json";
   const spec = Deno.readTextFileSync("Docs/Master_Spec");
   const metadata = inventory.typography;
@@ -55,29 +114,27 @@ export async function readSources() {
     await read(file, record);
     check(spec.includes(record.sha256), "specimen not listed: " + file);
   }
-  const rows = spec.split("\n").filter((row) => /^\| \d{3} \| U\+/.test(row));
+  const rows = spec.split("\n").filter((row) => /^\| \d+ \| U\+/.test(row));
   check(
-    rows.length === 737 &&
+    rows.length === characterCount &&
       await digest(new TextEncoder().encode(rows.join("\n"))) ===
         metadata.ledgerSha256,
     "ledger mismatch",
   );
-  return parseSources(utf8.decode(await read(path, metadata)), rows);
+  return { data: await read(path, metadata), rows };
 }
 
 // Only the original specimen sheets' drawing vocabulary is accepted. The samples
 // use 100 design units per cap height. 1440 font units span a full-width cell.
 export function parseSources(text: string, rows: string[]): Face[] {
-  const source = parseUniqueJson(text) as {
-    version: number;
-    status: string;
-    faces: Sheet[];
-  };
-  check(
-    source.version === 5 && source.status === "prototype" &&
-      source.faces.length === 5,
-    "source version or face count",
-  );
+  return mapDrawings(text, rows, (face) => face);
+}
+
+export function mapDrawings<T>(
+  text: string,
+  rows: string[],
+  consume: (face: Face, index: number) => T,
+): T[] {
   const required = new Map<string, string>();
   const numbers = new Map<number, string>();
   const codes = new Set<number>();
@@ -93,7 +150,8 @@ export function parseSources(text: string, rows: string[]): Face[] {
       : symbol.slice(1, -1);
     check(
       number === String(i + 1).padStart(3, "0") &&
-        /^U\+[0-9A-F]{4}$/.test(unicode) &&
+        validCode(code) &&
+        unicode === "U+" + code.toString(16).toUpperCase().padStart(4, "0") &&
         displayed === String.fromCodePoint(code) &&
         !codes.has(code),
       "ledger row " + number,
@@ -111,16 +169,33 @@ export function parseSources(text: string, rows: string[]): Face[] {
     }
   }
   check(
-    codes.size === 737 && required.size === 131,
-    "expected 737 characters and 131 drawings",
+    codes.size === characterCount && required.size === 131,
+    "expected " + characterCount + " ledger characters and 131 drawings",
   );
   const targets = [...codes].sort((a, b) => a - b);
   check(
     numbers.get(0x20) === "001" && numbers.get(0x3000) === "509",
     "ledger spaces",
   );
+  check(
+    numbers.get(0x7a0e) === "999" && numbers.get(0x984d) === "1000",
+    "ledger boundary",
+  );
+  const source = parseUniqueJson(text) as {
+    version: number;
+    status: string;
+    faces: Sheet[];
+  };
+  check(
+    source.version === revision &&
+      [1250, 2000, 4000, 6000, 8000, 10000, 10000][revision - 7] ===
+        characterCount &&
+      source.status === "prototype" &&
+      source.faces.length === 5,
+    "source version or face count",
+  );
   const remaining = new Map(required);
-  const result = source.faces.map((face, i) => {
+  for (const [i, face] of source.faces.entries()) {
     const group = i < 3 ? "abc" : "de";
     check(
       face.key === "ABCDE"[i] && face.family === "Adlaire " + families[i] &&
@@ -151,12 +226,22 @@ export function parseSources(text: string, rows: string[]): Face[] {
         "unexpected drawing " + id,
       );
     }
+    check(
+      face.glyphs.length + face.additions.length === targets.length,
+      "incomplete pilot " + face.family,
+    );
+  }
+  check(remaining.size === 0, "missing drawings");
+  return source.faces.map((face, i) => {
     const glyphs: Glyph[] = [];
-    const outlines = new Map<string, string>();
+    const outlines = new Map<number, Glyph[]>();
     for (const drawing of [...face.glyphs, ...face.additions]) {
       const { id, advance, parts } = drawing;
       const code = Number(id.split("x")[1]);
-      const wide = code > 127;
+      const narrow = code < 128 || (code >= 0xff61 && code <= 0xff9f) ||
+        (code >= 0xc0 && code <= 0x24f && code !== 0xd7 && code !== 0xf7) ||
+        (code >= 0x1e00 && code <= 0x1eff);
+      const wide = !narrow;
       check(
         Number.isInteger(advance) && advance > 0 && advance <= 1440 &&
           (!wide || advance === 1440) &&
@@ -191,25 +276,48 @@ export function parseSources(text: string, rows: string[]): Face[] {
         return points;
       });
       check(space || contours.length > 0, "empty glyph " + id);
+      const glyph = { code, advance, contours };
       if (!space) {
-        const key = JSON.stringify(contours);
-        check(
-          !outlines.has(key),
-          "duplicate outline " + id + " " + outlines.get(key),
-        );
-        outlines.set(key, id);
+        // Index existing outlines without retaining a second, serialized copy.
+        // A matching key is only a candidate. Compare every contour and point.
+        const key = outlineKey(contours);
+        const bucket = outlines.get(key);
+        if (bucket) {
+          for (const previous of bucket) {
+            check(
+              !sameOutline(previous.contours, contours),
+              "duplicate outline " + id + " g" + i + "x" + previous.code,
+            );
+          }
+          bucket.push(glyph);
+        } else {
+          outlines.set(key, [glyph]);
+        }
       }
-      glyphs.push({ code, advance, contours });
+      glyphs.push(glyph);
     }
-    check(glyphs.length === targets.length, "incomplete pilot " + face.family);
-    return {
+    return consume({
       family: face.family,
       weight: face.weight,
       glyphs: glyphs.sort((a, b) => a.code - b.code),
-    };
+    }, i);
   });
-  check(remaining.size === 0, "missing drawings");
-  return result;
+}
+
+function outlineKey(contours: Point[][]) {
+  let key = contours.length;
+  for (const loop of contours) {
+    key = Math.imul(31, key) + loop.length;
+    for (const [x, y] of loop) key = Math.imul(31, key) + x * 2048 + y;
+  }
+  return key | 0;
+}
+
+function sameOutline(a: Point[][], b: Point[][]) {
+  return a.length === b.length &&
+    a.every((loop, i) =>
+      loop.length === b[i].length && loop.every((p, j) => same(p, b[i][j]))
+    );
 }
 
 function same(a: Point, b?: Point) {

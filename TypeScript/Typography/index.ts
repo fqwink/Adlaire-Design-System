@@ -1,13 +1,15 @@
 import { assertReadable, contractBytes } from "../JavaScript/manifest.ts";
-import { digest, type Face, readSources } from "./source.ts";
+import { digest, type Face, mapSources, verifiedInputs } from "./source.ts";
 import { makeFont } from "./truetype.ts";
 import { verifyFont } from "./readback.ts";
 
+function equalBytes(a: Uint8Array, b: Uint8Array) {
+  return a.length === b.length && a.every((v, i) => v === b[i]);
+}
+
 function verifyCopy(copy: Uint8Array, original: Uint8Array, face: Face) {
   verifyFont(copy, face);
-  if (
-    copy.length !== original.length || copy.some((v, i) => v !== original[i])
-  ) {
+  if (!equalBytes(copy, original)) {
     throw Error("Font bytes changed: " + face.family);
   }
 }
@@ -17,23 +19,31 @@ export async function generateTrial(out: string) {
   if (!Deno.lstatSync(out).isDirectory || [...Deno.readDirSync(out)].length) {
     throw Error("Expected a new empty output directory");
   }
-  const faces = await readSources();
-  const candidates = faces.map((face) => {
-    const bytes = makeFont(face);
-    verifyCopy(makeFont(face), bytes, face);
+  // The caller only promotes the pending directory after all five pass.
+  // Keep only the current face’s contours during generation and readback.
+  const candidates = await mapSources((face) => {
     const filename = face.family.replaceAll(" ", "") + "-" + face.weight +
       ".ttf";
-    return { face, filename, bytes };
+    const bytes = makeFont(face);
+    verifyCopy(makeFont(face), bytes, face);
+    const path = out + "/" + filename;
+    Deno.writeFileSync(path, bytes, { createNew: true });
+    verifyCopy(Deno.readFileSync(path), bytes, face);
+    return { filename, bytes };
   });
+  await verifiedInputs();
+  // Catch changes to an earlier file while the remaining faces were built.
   for (const { filename, bytes } of candidates) {
-    Deno.writeFileSync(out + "/" + filename, bytes, { createNew: true });
+    const path = out + "/" + filename;
+    if (
+      !Deno.lstatSync(path).isFile ||
+      !equalBytes(Deno.readFileSync(path), bytes)
+    ) {
+      throw Error("Font bytes changed: " + filename);
+    }
+    console.log(filename, bytes.length, await digest(bytes));
   }
-  for (const { face, filename, bytes } of candidates) {
-    const data = Deno.readFileSync(out + "/" + filename);
-    verifyCopy(data, bytes, face);
-    console.log(filename, data.length, await digest(data));
-  }
-  if ([...Deno.readDirSync(out)].length !== faces.length) {
+  if ([...Deno.readDirSync(out)].length !== candidates.length) {
     throw Error("Unexpected trial files");
   }
   assertReadable();
