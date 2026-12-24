@@ -123,6 +123,7 @@ Deno.test("Typography: five faces cover the ledger, specimen and supplement", as
     }
     const bytes = makeFont(face);
     verifyFont(bytes, face);
+    verifyFixedFields(bytes, face);
     const again = makeFont(face);
     assert(
       bytes.length === again.length && bytes.every((v, i) => v === again[i]),
@@ -372,11 +373,73 @@ Deno.test("Typography: preserve every 0.005 record except 45 handakuten and veri
     ...face,
     glyphs: face.glyphs.filter((g) => base006.has(g.code)),
   });
-  const current = await mapSources(subsetOf);
   const readBaseline = () => mapDrawings(JSON.stringify(copy), rows, subsetOf);
   const atNumber = (i: number) => (number: string) =>
     copy.faces[i].additions.find((g: { number: string }) => g.number === number)
       .parts;
+  // Undo 0.015 edits in the first thousand entries before comparing older outlines.
+  Object.assign(atNumber(0)("583")[0], {
+    "d": "M51.16 0H68.84L65.72 71H54.28Z",
+  });
+  Object.assign(atNumber(0)("583")[1], { "d": "M51.16 84H68.84V100H51.16Z" });
+  Object.assign(atNumber(0)("654")[0], { "d": "M52.72 28H67.28V100H52.72Z" });
+  Object.assign(atNumber(0)("654")[1], {
+    "x": "51.16",
+    "width": "17.68",
+    "height": "17",
+  });
+  Object.assign(atNumber(0)("590")[1], { "d": "M20 50H100M20 73H100" });
+  Object.assign(atNumber(1)("560")[0], {
+    "d": "M13.54 3.54H106.46V96.46H13.54Z",
+  });
+  Object.assign(atNumber(1)("583")[0], { "d": "M60 6V66" });
+  Object.assign(atNumber(1)("583")[1], { "cy": "93", "r": "8.32" });
+  Object.assign(atNumber(1)("585")[0], { "d": "M16 50H104M60 6V94" });
+  Object.assign(atNumber(2)("561")[0], {
+    "stroke-width": "7",
+    "d": "M17 7H103V93H17Z",
+  });
+  Object.assign(atNumber(3)("561")[0], { "d": "M29 7H115V93H29Z" });
+  Object.assign(atNumber(4)("560")[0], {
+    "d": "M11.24 1.24H108.76V98.76H11.24Z",
+  });
+  Object.assign(atNumber(4)("561")[0], {
+    "stroke-width": "14",
+    "d": "M17 7H103V93H17Z",
+  });
+  Object.assign(atNumber(4)("585")[0], { "d": "M16 50H104M60 6V94" });
+  Object.assign(atNumber(4)("590")[1], { "d": "M20 50H100M20 73H100" });
+  // Recreate the earlier kana on the copy only. The live paths, including
+  // the fullwidth minus restored below, are covered by the 0.014 roster.
+  const kana013 = [[
+    "M8.64 57 41.81 21Q48.23 15 54.65 23Q83.54 53 111.36 75",
+    "M10.86 64.88 38.72 34.64Q44.11 29.6 49.51 36.32Q73.77 61.52 97.14 80",
+    "M12.92 52 108.15 48",
+  ], [
+    "M10.27 57 42.39 21Q48.6 15 54.82 23Q82.79 53 109.73 75",
+    "M12.23 64.88 39.21 34.64Q44.43 29.6 49.65 36.32Q73.15 61.52 95.77 80",
+    "M14.42 52 106.62 48",
+  ], [
+    "M9.31 57 42.05 21Q48.38 15 54.72 23Q83.23 53 110.69 75",
+    "M11.42 64.88 38.92 34.64Q44.24 29.6 49.56 36.32Q73.51 61.52 96.58 80",
+    "M13.54 52 107.52 48",
+  ], [
+    "M13.92 57.56 51.43 18.68Q58.69 12.2 65.95 20.84Q98.62 53.24 130.08 77",
+    "M17.21 65.35 48.72 32.69Q54.82 27.25 60.92 34.51Q88.36 61.72 114.79 81.68",
+    "M18.76 52.16 126.45 47.84",
+  ], [
+    "M11.28 57 42.75 21Q48.84 15 54.92 23Q82.33 53 108.72 75",
+    "M13.08 64.88 39.51 34.64Q44.62 29.6 49.74 36.32Q72.76 61.52 94.92 80",
+    "M15.34 45.18L105.67 41.18V48L98.85 54.82L15.34 58.82Z",
+  ]];
+  for (const [i, [he, marked, long]] of kana013.entries()) {
+    const parts = atNumber(i);
+    parts("252")[0].d = he;
+    parts("253")[0].d = parts("254")[0].d = marked;
+    parts("287")[0].d = long;
+    if (i === 2) parts("287")[0]["stroke-width"] = "4.59";
+  }
+  const current = readBaseline();
   for (const [i, face] of current.entries()) {
     const adjusted = face.glyphs.filter((g) =>
       calibratedKana.includes(String.fromCodePoint(g.code))
@@ -900,6 +963,13 @@ Deno.test("Typography: protect 0.013 mark sizes and distinguish lookalikes", asy
       bounds("｜").height > bounds("丨").height + 180,
       face.family + " vertical bar",
     );
+    for (const [u, v] of ["へヘ", "べベ", "ぺペ", "一ー"]) {
+      assert(
+        JSON.stringify(glyphs.get(u)!.contours) !==
+          JSON.stringify(glyphs.get(v)!.contours),
+        face.family + " " + u + v,
+      );
+    }
     for (
       const [u, v] of [
         "ĂǍ",
@@ -1029,23 +1099,28 @@ Deno.test("Typography: reject later changes to an already checked file", async (
       write(path, bytes, options);
       if (path.endsWith("/AdlaireDisplay-800.ttf")) {
         write(
-          dir + "/AdlaireSans-400.ttf",
+          dir + "/AdlaireRound-400.ttf",
           new Uint8Array(12),
         );
       }
     },
   };
   let failure = "";
+  let reports = 0;
   try {
-    await withGlobals({ Deno: io }, () => generateTrial(dir));
+    await withGlobals({
+      Deno: io,
+      console: { ...console, log: () => reports++ },
+    }, () => generateTrial(dir));
   } catch (error) {
     failure = (error as Error).message;
   } finally {
     await Deno.remove(dir, { recursive: true });
   }
+  assertEquals(reports, 0, "no results from a rejected trial");
   assertEquals(
     failure,
-    "Font bytes changed: AdlaireSans-400.ttf",
+    "Font bytes changed: AdlaireRound-400.ttf",
     "late write",
   );
 });
@@ -1124,7 +1199,7 @@ Deno.test("Typography: 10,000 scalars and preserved ledger and drawings for each
   const { text, rows } = sourceData();
   const codes = ledgerCodes();
   assertEquals([revision, characterCount, rows.length, codes.length], [
-    13,
+    15,
     10000,
     10000,
     10000,
@@ -1139,8 +1214,87 @@ Deno.test("Typography: 10,000 scalars and preserved ledger and drawings for each
   const faces: { glyphs: Drawing[]; additions: Drawing[] }[] =
     JSON.parse(text).faces;
   const hash = (s: string) => digest(new TextEncoder().encode(s));
-  // Freeze the 0.012 records in their original order, omitting only the
-  // parts of the calibrated additions. Check those 386 records separately.
+  // Freeze every 0.015 edit in full. In earlier snapshots mask only
+  // the parts of the affected additions, never IDs, order or advances.
+  const edits015 = [
+    "Ǐ藘鑪！ｉ￥",
+    "•■藘鑪！＋",
+    "ċġ□㋴丨藘鑢",
+    "ȧ―□㋥藘鑢",
+    "Ó•⒳ⓐ■□嚚藘鑪＋￥",
+  ].map((chars) => new Set(chars));
+  const selected015 = (i: number, g: Drawing) =>
+    edits015[i].has(String.fromCodePoint(codes[+g.number - 1]));
+  const active015 = faces.map((f, i) =>
+    f.additions.filter((g) => selected015(i, g))
+  );
+  assertEquals(
+    active015.map((group) => group.length),
+    [6, 6, 7, 6, 11],
+    "0.015 changes per face",
+  );
+  assertEquals(
+    active015.map((group) => group.length),
+    edits015.map((group) => group.size),
+    "0.015 additions only",
+  );
+  assertEquals(
+    await hash(JSON.stringify(active015)),
+    "33d69b73ce300b5666a78604a5086539b78ee69cef5ea5a3183b43a53a710f89",
+    "0.015 complete drawings",
+  );
+  const mask015 = (i: number, g: Drawing) =>
+    selected015(i, g) ? { ...g, parts: null } : g;
+
+  // Project the 0.013 baseline by masking only the approved parts for
+  // each face. Hash the complete new records separately in ledger order.
+  const roster014 = Deno.readTextFileSync("Docs/Master_Spec")
+    .split("### 同形の再評価\n")[1].split("```text\n")[1].split("\n```")[0]
+    .replaceAll("\n", "");
+  const candidates014 = new Set(roster014);
+  assertEquals(candidates014.size, 507, "0.014 candidates");
+  assertEquals(
+    await hash(roster014),
+    "1c8906f576dd562005d0e72e09d124c315c0e856b8f564e05d72bc9e03eafd5a",
+    "0.014 candidate order",
+  );
+  const edited = [
+    "ÅÌÎÒâåêóùĉċėĝġĨĩŃŇňŎőŕŞşŪŬŮŰűżǍǑǦǰǸȞȧȲḆḇḎḏḤḥḦḧḲḳḷḺḾṁṂṅṆṇṚⅬ⑪⑰⑱⑽⒩ⓔⓛⓢⓧヘベペー㉙㉛㋒㋙㋥㋧㋴㋺㿉丨囂姞嫰戯攄旬晝枯條楲滫濾簞縅罡菊葳蕈藘藺虗螢蟲誾轂針鑪閬闇闈闌闔闖闡－ｺ𤄃𨯯",
+    "ÁÅÒÓàôûğġŇŞşŮůǴȞȟȯḎḤḥḦḲḳḶḻṂṆṇṙṚⅩ⑱⑳⑽⒅⒆⒜⒪⒲ⓔⓞⓡⓦⓧヘベペー㊾㋓㋺䦰丨估冣囂囗嫰岣已戲扇據桔楲滫濼瀘瀾甸畫瘼癱笱簞簟絛縅罒萱蔵藘蘭蟲詰誾趯鑓鑪閫閴閼闈闌闔闖闚闡鰄－ﾆ𨵱𨷻",
+    "ÀÂÅÈÊÍÑÕáâåîòôĀćčėĚĝĨĩĵĺļŃňŏşšŢŨŪŮŰűżǓǵǸȟȧȯḠḢḣḤḥḲḶḷḾṁṅṆṇṗṙṚ–⑬⑮⑰⑱⑽⒀⒅⒪ⒺⒾⓋⓌⓞヘベペー㉒㉙㉛㉜㉟㊸㊽㋒㋥㋫㋵㋷㋺仐冖冝吞咺嗚囂嫩怐戲滫祅篳縅罡翛膚苟菊藺辷鑓鑢閆閤閬閴闈闌闢－ｺ𨵱",
+    "ÂÅÒÓÕàáâêìíôûĂĈĉċėĝğġĩĬŃŇňŐŘŞşŬŮůŰżǐǑǓǴǸȞȩȯḆḇḎḏḡḢḣḤḥḲḳḶḻḾṁṂṅṆṇṗṙṚⅠⅬ⑰⑱⑴⑽⒨ⒷⒹⓃⓄⓌⓝⓢⓥヘベペー㉘㉛㊽㋙㋞㋥㋺囂墓嫰峋徽恂滌畫祆簞蔵買鑓閘闈闌闔－ｺ",
+    "ÁÅÈÉÊÌÍÒÕÛéóĆćĈČĝġĤĥĻŃŎŐőŔŞşţŹźǓǰǴǸǹȧȮȲḌḠḡḧḴḻḾḿṈṉṔṗṙṞ–Ⅼ⑪⑱⑳⒃⒅⒜⒠⒦⒨⒲ⒾⓄⓔⓜヘベペー㉒㉖㉙㉚㉛㊴㊻㊾㋞㋠㋡㋾㚖丨囂嫩嬬屧徵槝樌櫂濾畫瘴癇癯皨秕縬翛萱處蛗螢衝誾逋遍鑓鑪閣閩閶閼闇闈闔闖鞫鬘鰄",
+  ].map((s) => new Set(s));
+  const selected = (i: number, g: Drawing) =>
+    edited[i].has(String.fromCodePoint(codes[+g.number - 1]));
+  const active = faces.map((f, i) => f.additions.filter((g) => selected(i, g)));
+  assertEquals(
+    active.map((a) => a.length),
+    [119, 104, 123, 110, 125],
+    "0.014 changes",
+  );
+  assertEquals(
+    active.map((a) => a.length),
+    edited.map((cs) => cs.size),
+    "only additions",
+  );
+  const union = new Set(edited.flatMap((cs) => [...cs]));
+  assertEquals(union.size, 324, "0.014 distinct characters");
+  assert(
+    [...union].every((c) => candidates014.has(c)),
+    "0.014 edits limited to candidates",
+  );
+  assertEquals(
+    await hash(
+      JSON.stringify(active.map((group, i) => group.map((g) => mask015(i, g)))),
+    ),
+    "e71ee2675602c4cc252b6ea92d41ad51f65ef385a70d97af5b4a0483966ae7e5",
+    "0.014 drawing records",
+  );
+  const mask = (i: number, g: Drawing) =>
+    selected(i, g) ? { ...g, parts: null } : mask015(i, g);
+
+  // Retain the 0.013 and pre-calibration checks on all remaining parts.
   const adjusted = new Set(
     "·ÃÄËÏÕÖÜãäëïõöüÿĀāĂăĒēĔĕĘęĚěĞğĨĩĪīĬĭŌōŎŏŨũŪūŬŭŸǍǎǏǐǑǒǓǔǦǧȲȳ–—Ⅰⅰ⒧ⓛ囗已慮濾瀘盧藘蘆鑢鑪－｜",
   );
@@ -1148,7 +1302,7 @@ Deno.test("Typography: 10,000 scalars and preserved ledger and drawings for each
     adjusted.has(String.fromCodePoint(codes[Number(g.number) - 1])) ||
     (i === 2 && g.number === "505");
   const changes = faces.map((f, i) =>
-    f.additions.filter((g) => calibrated(i, g))
+    f.additions.filter((g) => calibrated(i, g)).map((g) => mask(i, g))
   );
   assertEquals(
     changes.map((a) => a.length),
@@ -1157,8 +1311,8 @@ Deno.test("Typography: 10,000 scalars and preserved ledger and drawings for each
   );
   assertEquals(
     await hash(JSON.stringify(changes)),
-    "f1272b0b5edc176092359f6a5513829f45c45234ad9e2f1e62b78c47d829da85",
-    "0.013 drawing records",
+    "02d8b0ce627ba982568c3707d1c06be2b24ae1dd04db1036e1927c8a258218ec",
+    "0.013 drawing records outside the 0.014 corrections",
   );
   const section = Deno.readTextFileSync("Docs/Master_Spec").split(
     "### 10000文字版の字形校正\n",
@@ -1185,34 +1339,36 @@ Deno.test("Typography: 10,000 scalars and preserved ledger and drawings for each
   );
   const frozen = faces.map((f, i) => [
     ...f.glyphs,
-    ...f.additions.map((g) => calibrated(i, g) ? { ...g, parts: null } : g),
+    ...f.additions.map((g) =>
+      calibrated(i, g) ? { ...g, parts: null } : mask(i, g)
+    ),
   ]);
   let start = 0;
   for (
     const [end, ledgerHash, drawingHash] of [[
       1250,
       "b959fbb3db8ebee7afc444a2a202ed85e9962b42035e6da27926a7bb1c8c0fcb",
-      "4b65a2a041c6525d92da09bbc9d50468da3334ade5c04ecbc982d2d023933354",
+      "1e985a1c879dc9eb67f56104086675f4ee1c378e97042d33c167a9b4338ba4ac",
     ], [
       2000,
       "df19895382002443b821d427eb915a42b1d7133cc6dde78c5a862d69d979b052",
-      "796ee0fb648dfdb428122eb2a966c3510acb162c2b39cce94f97a0b17453c148",
+      "25094c31443a21f5191d43aaa42fa00f6836bc5eee2f1d7302ef80f4b364feaf",
     ], [
       4000,
       "a9cc25e4ec3b2fb2c71d9f9471bfd172b47029599b806480d0340ed194abe277",
-      "d85f2c76f9ab6d870a788d132fe568b25270ea6d1bd975d4e89f1d240b58eae2",
+      "b41679cb31df6b50e532814a36eb180bf3e8282a4f19324d28d6c5f7827e7bb0",
     ], [
       6000,
       "99319d3e08721328915450c41f6769d7101f9d9c710a832e873807f8d18febd8",
-      "effab8bd24a73741a804f6bb0dd414303dc2d30223d18e46942e0d1ec838e8d6",
+      "d8c68992a8b77e78f0ff7f50e7f1e7d0592e320506079e10fbad0a48cd1a5408",
     ], [
       8000,
       "10008afc31567de5e30237f4a225979f84502b313f0048c8da72c039dd2b4bb1",
-      "11cd5624070384aa90b5bf7b2f2a43df3f44d6ce49e91540e2cbd05a6e1d7074",
+      "b8933fa6f2510a3bea42ae36da2ccb6d67561c1df1b1fa747e9e03a3797de7b2",
     ], [
       10000,
       "a11fd36a8d8daa7d08ea77e4f0c3f8b9bebf1b5bbda7e8619dff8a690e09dfd7",
-      "4199cec8ebe297f6b6d6992a7dba537442d9404d22a1202b2becc47e306ba1cf",
+      "f2acf0f6655fcd3796e014f7d4d051d1a100c68d22ba53ffd07022c7e9e17845",
     ]] as const
   ) {
     assertEquals(
@@ -1240,6 +1396,108 @@ function sampleFont(codes: number[]) {
     glyphs: codes.map((code) => ({ code, advance: 720, contours })),
   };
 }
+Deno.test("Typography: detect altered fields even with valid table and file checksums", () => {
+  const face = sampleFont([32, 65]);
+  face.glyphs[0] = { code: 32, advance: 360, contours: [] };
+  face.glyphs[1].advance = 900;
+  const clean = makeFont(face);
+  verifyFont(clean, face);
+  const { start, rejectField } = corruptionChecks(clean, face);
+  const names = start("name"), view = new DataView(clean.buffer);
+  const pool = view.getUint16(names + 4);
+  for (
+    const [tag, field, expected] of [
+      ["name", 6, "name 1"], // platform
+      ["name", 8, "name 1"], // encoding
+      ["name", 10, "name 1"], // language
+      ["name", 12, "name 2"], // duplicate ID
+      ["name", 16, "name 1"], // offset
+      ["name", 18, "name 2"],
+      ["name", pool, "family"],
+      ["name", pool + view.getUint16(names + 14), "family"],
+      ["head", 40, "font bounds"],
+      ["head", 44, "head"],
+      ["hhea", 8, "vertical metrics"],
+      ["hhea", 10, "horizontal metrics"],
+      ["hhea", 12, "horizontal metrics"],
+      ["hhea", 14, "horizontal metrics"],
+      ["hhea", 16, "horizontal metrics"],
+      ["maxp", 6, "glyph maxima"],
+      ["maxp", 8, "glyph maxima"],
+      ["OS/2", 2, "average advance"],
+      ["OS/2", 72, "vertical metrics"],
+      ["hmtx", 0, ".notdef advance"],
+      ["glyf", 24, "outline coordinate"], // outer contour
+      ["glyf", 32, "outline coordinate"], // inner contour
+    ] as const
+  ) {
+    rejectField(tag, field, expected);
+  }
+});
+
+function corruptionChecks(clean: Uint8Array, face: Face) {
+  const view = new DataView(clean.buffer);
+  const tables = new Map<string, number>();
+  for (let p = 12; p < 12 + 16 * view.getUint16(4); p += 16) {
+    tables.set(String.fromCharCode(...clean.subarray(p, p + 4)), p);
+  }
+  const start = (tag: string) => view.getUint32(tables.get(tag)! + 8);
+  const adjustment = start("head") + 8;
+  function rejectField(tag: string, field: number, expected: string) {
+    const copy = clean.slice(), v = new DataView(copy.buffer);
+    const sum = (offset: number, length: number) => {
+      let result = 0;
+      for (let i = 0; i < length; i += 4) result += v.getUint32(offset + i);
+      return result >>> 0;
+    };
+    const entry = tables.get(tag)!, at = start(tag) + field;
+    v.setUint32(adjustment, 0);
+    v.setUint16(at, v.getUint16(at) + 1);
+    v.setUint32(entry + 4, sum(start(tag), v.getUint32(entry + 12)));
+    v.setUint32(adjustment, 0xb1b0afba - sum(0, copy.length));
+    assertEquals(sum(0, copy.length), 0xb1b0afba, tag + " file checksum");
+    rejects(() => verifyFont(copy, face), "[TTF] " + expected);
+  }
+  return { start, rejectField };
+}
+
+// Exercise all five generated faces, including the 800 weight and fixed pitch.
+function verifyFixedFields(bytes: Uint8Array, face: Face) {
+  const { rejectField } = corruptionChecks(bytes, face);
+  for (
+    const [tag, offset, reason] of [
+      ["head", 26, "creation time"],
+      ["head", 34, "modification time"],
+      ["head", 46, "minimum ppem"],
+      ["head", 48, "direction hint"],
+      ["OS/2", 6, "width class"],
+      ["OS/2", 8, "embedding flags"],
+      ["OS/2", 62, "selection flags"],
+      ["OS/2", 86, "x height"],
+      ["OS/2", 88, "cap height"],
+      ["OS/2", 92, "break character"],
+      ["post", 0, "post format"],
+      ["post", 4, "italic angle"],
+      ["post", 8, "underline position"],
+      ["post", 10, "underline thickness"],
+      ["hhea", 18, "caret slope rise"],
+      ["hhea", 32, "metric format"],
+      ["maxp", 26, "instruction size"],
+    ] as const
+  ) rejectField(tag, offset, reason);
+}
+
+Deno.test("Typography: check both ends of 64-bit dates and 16.16 post values", () => {
+  const face = sampleFont([65]);
+  const bytes = makeFont(face);
+  verifyFont(bytes, face);
+  const { rejectField } = corruptionChecks(bytes, face);
+  rejectField("head", 20, "creation time");
+  rejectField("head", 28, "modification time");
+  rejectField("post", 2, "post format");
+  rejectField("post", 6, "italic angle");
+});
+
 Deno.test("Typography: cross the old format 4 limit and round-trip supplementary characters", () => {
   for (const count of [8188, 8189, 10000]) {
     const codes = Array.from({ length: count }, (_, i) => 0x4e00 + i);

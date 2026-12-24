@@ -199,7 +199,8 @@ faces = source.fetch("faces")
 count = type.fetch("characterCount")
 revision = type.fetch("revision")
 abort("[Typography] expected five current prototypes") unless
-  (7..13).include?(revision) && [1250,2000,4000,6000,8000,10000,10000].fetch(revision-7) == count &&
+  revision.is_a?(Integer) && (7..15).include?(revision) &&
+  count == (revision >= 12 ? 10000 : [1250,2000,4000,6000,8000].fetch(revision - 7)) &&
   source.fetch("version") == revision && source.fetch("status") == "prototype" && faces.size == 5
 # Compare the specimen and the supplement with the first 64 ledger entries.
 spec = File.read(File.join(root, "Docs/Master_Spec"), encoding: "UTF-8")

@@ -31,6 +31,9 @@ export async function generateTrial(out: string) {
     verifyCopy(Deno.readFileSync(path), bytes, face);
     return { filename, bytes };
   });
+  const hashes = await Promise.all(
+    candidates.map(({ bytes }) => digest(bytes)),
+  );
   await verifiedInputs();
   // Catch changes to an earlier file while the remaining faces were built.
   for (const { filename, bytes } of candidates) {
@@ -41,12 +44,14 @@ export async function generateTrial(out: string) {
     ) {
       throw Error("Font bytes changed: " + filename);
     }
-    console.log(filename, bytes.length, await digest(bytes));
   }
   if ([...Deno.readDirSync(out)].length !== candidates.length) {
     throw Error("Unexpected trial files");
   }
   assertReadable();
+  for (const [i, { filename, bytes }] of candidates.entries()) {
+    console.log(filename, bytes.length, hashes[i]);
+  }
 }
 
 if (import.meta.main) {

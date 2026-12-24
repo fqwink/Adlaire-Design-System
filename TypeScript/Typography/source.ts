@@ -188,8 +188,11 @@ export function mapDrawings<T>(
   };
   check(
     source.version === revision &&
-      [1250, 2000, 4000, 6000, 8000, 10000, 10000][revision - 7] ===
-        characterCount &&
+      Number.isInteger(revision) && revision >= 7 && revision <= 15 &&
+      characterCount ===
+        (revision >= 12
+          ? 10000
+          : [1250, 2000, 4000, 6000, 8000][revision - 7]) &&
       source.status === "prototype" &&
       source.faces.length === 5,
     "source version or face count",
