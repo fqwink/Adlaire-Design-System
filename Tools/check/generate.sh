@@ -88,18 +88,57 @@ if [ "$mode" = typography ]; then
   mkdir -p Work
   trial=$(mktemp -d Work/typography-XXXXXXXX)
   mkdir "$trial/pending"
-  "$DOCKER_BIN" run --rm --network none -v "$PWD:/workspace:ro" -v "$PWD/$trial/pending:/out" \
+  summary=$("$DOCKER_BIN" run --rm --network none -v "$PWD:/workspace:ro" -v "$PWD/$trial/pending:/out" \
     -w /workspace "$image" run --no-npm --check --allow-read --allow-write=/out \
-    TypeScript/Typography/index.ts "$digest"
+    TypeScript/Typography/index.ts "$digest")
   [ "$state" = "$(inspect_contract --inspect-contract)" ] || {
     echo "[Typography] inputs changed; results remain pending in $trial" >&2
     exit 1
   }
-  [ ! -e "$trial/fonts" ] && [ ! -L "$trial/fonts" ] || {
-    echo "[Typography] output already exists in $trial" >&2
-    exit 1
-  }
-  mv "$trial/pending" "$trial/fonts"
+  # Keep the writer's record outside the writable volume. Check the host's
+  # actual files on both sides of the rename, including directory membership.
+  ruby -rdigest -rjson - "$trial" "$summary" "$digest" <<'RUBY'
+trial, summary, digest = ARGV
+pending = File.join(trial, "pending")
+fonts = File.join(trial, "fonts")
+raw = File.binread("Tools/check/adlaire-design-contracts.json")
+abort("[Typography] changed contract") unless Digest::SHA256.hexdigest(raw) == digest
+records = JSON.parse(raw).fetch("assetInventory").fetch("typography").fetch("trialFonts")
+names = %w[Sans-400 Round-400 Serif-400 Mono-400 Display-800].map { |face| "Adlaire#{face}.ttf" }
+abort("[Typography] invalid font inventory") unless records.is_a?(Array) && records.size == names.size
+expected = names.zip(records).map do |name, record|
+  size, sha = record.values_at("bytes", "sha256")
+  abort("[Typography] invalid contract for #{name}") unless record["filename"] == name &&
+    size.is_a?(Integer) && size > 0 && sha.is_a?(String) && sha.match?(/\A[0-9a-f]{64}\z/)
+  "#{name} #{size} #{sha}"
+end
+abort("[Typography] output record differs from contract") unless summary == expected.join("\n")
+
+def verify_files(dir, records)
+  abort("[Typography] invalid output directory: #{dir}") unless File.lstat(dir).directory?
+  expected = records.map { |record| record.fetch("filename") }.sort
+  abort("[Typography] unexpected output files: #{dir}") unless Dir.children(dir).sort == expected
+  records.each do |record|
+    name, size, digest = record.values_at("filename", "bytes", "sha256")
+    path = File.join(dir, name)
+    stat = File.lstat(path)
+    abort("[Typography] invalid output: #{path}") unless stat.file? && stat.nlink == 1 &&
+      stat.size == size && Digest::SHA256.file(path).hexdigest == digest
+  end
+end
+
+abort("[Typography] invalid trial directory") unless File.lstat("Work").directory? && File.lstat(trial).directory?
+verify_files(pending, records)
+abort("[Typography] output already exists in #{trial}") if File.exist?(fonts) || File.symlink?(fonts)
+File.rename(pending, fonts)
+begin
+  verify_files(fonts, records)
+  verified = true
+ensure
+  File.rename(fonts, pending) unless verified || File.exist?(pending) || File.symlink?(pending)
+end
+RUBY
+  printf '%s\n' "$summary"
   echo "typography-ok $trial/fonts"
   exit 0
 fi

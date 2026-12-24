@@ -3,7 +3,7 @@ import { contractBytes, parseUniqueJson } from "../JavaScript/manifest.ts";
 export type Point = [number, number];
 export type Glyph = { code: number; advance: number; contours: Point[][] };
 export type Face = { family: string; weight: number; glyphs: Glyph[] };
-type Part = Record<string, string>;
+type Part = Record<string, unknown>;
 type Drawing = { id: string; number: string; advance: number; parts: Part[] };
 type Sheet = {
   key: string;
@@ -78,6 +78,17 @@ function check(ok: unknown, message: string): asserts ok {
   if (!ok) throw Error("[Typography] " + message);
 }
 
+function hasKeys(value: unknown, keys: string[]) {
+  return typeof value === "object" && value !== null && !Array.isArray(value) &&
+    Object.keys(value).length === keys.length &&
+    keys.every((key) => Object.hasOwn(value, key));
+}
+
+function drawingRecord(g: Drawing) {
+  return hasKeys(g, ["id", "number", "advance", "parts"]) &&
+    typeof g.id === "string" && typeof g.number === "string";
+}
+
 export function readSources() {
   return mapSources((face) => face);
 }
@@ -130,6 +141,14 @@ export function parseSources(text: string, rows: string[]): Face[] {
   return mapDrawings(text, rows, (face) => face);
 }
 
+// The ledger escapes Markdown delimiters with decimal character references.
+function ledgerSymbol(code: number) {
+  if (code === 0x20) return "半角空白";
+  if (code === 0x3000) return "全角空白";
+  const value = String.fromCodePoint(code);
+  return "|&<>\\`".includes(value) ? "&#" + code + ";" : "`" + value + "`";
+}
+
 export function mapDrawings<T>(
   text: string,
   rows: string[],
@@ -139,20 +158,20 @@ export function mapDrawings<T>(
   const numbers = new Map<number, string>();
   const codes = new Set<number>();
   for (const [i, row] of rows.entries()) {
-    const [number, unicode, symbol, , , marks] = row.slice(2, -2).split(" | ");
+    const columns = row.slice(2, -2).split(" | ");
+    const [number, unicode, symbol, category, usage, marks] = columns;
+    check(
+      row.startsWith("| ") && row.endsWith(" |") && columns.length === 6 &&
+        category.trim() && usage.trim() && /^(?:―|[A-E]+)$/.test(marks) &&
+        [...marks].sort().join("") === marks,
+      "ledger row " + number,
+    );
     const code = Number.parseInt(unicode.slice(2), 16);
-    const displayed = symbol === "半角空白"
-      ? " "
-      : symbol === "全角空白"
-      ? "　"
-      : symbol.startsWith("&#")
-      ? String.fromCodePoint(Number(symbol.slice(2, -1)))
-      : symbol.slice(1, -1);
     check(
       number === String(i + 1).padStart(3, "0") &&
         validCode(code) &&
         unicode === "U+" + code.toString(16).toUpperCase().padStart(4, "0") &&
-        displayed === String.fromCodePoint(code) &&
+        symbol === ledgerSymbol(code) &&
         !codes.has(code),
       "ledger row " + number,
     );
@@ -187,21 +206,31 @@ export function mapDrawings<T>(
     faces: Sheet[];
   };
   check(
-    source.version === revision &&
+    hasKeys(source, ["version", "status", "faces"]) &&
+      source.version === revision &&
       Number.isInteger(revision) && revision >= 7 && revision <= 15 &&
       characterCount ===
         (revision >= 12
           ? 10000
           : [1250, 2000, 4000, 6000, 8000][revision - 7]) &&
       source.status === "prototype" &&
-      source.faces.length === 5,
+      Array.isArray(source.faces) && source.faces.length === 5,
     "source version or face count",
   );
   const remaining = new Map(required);
   for (const [i, face] of source.faces.entries()) {
     const group = i < 3 ? "abc" : "de";
     check(
-      face.key === "ABCDE"[i] && face.family === "Adlaire " + families[i] &&
+      hasKeys(face, [
+        "key",
+        "family",
+        "weight",
+        "source",
+        "glyphs",
+        "additions",
+      ]) &&
+        Array.isArray(face.glyphs) &&
+        face.key === "ABCDE"[i] && face.family === "Adlaire " + families[i] &&
         face.source === "adlaire-brand-type-" + group + ".svg" &&
         face.weight === (i === 4 ? 800 : 400),
       "unexpected face " + i,
@@ -215,13 +244,13 @@ export function mapDrawings<T>(
       Array.isArray(face.additions) &&
         face.additions.length === additions.length &&
         face.additions.every((g, j) =>
-          g.id === "g" + i + "x" + additions[j] &&
-          g.number === numbers.get(additions[j]) &&
-          !("source" in g)
+          drawingRecord(g) && g.id === "g" + i + "x" + additions[j] &&
+          g.number === numbers.get(additions[j])
         ),
       "unexpected additions " + face.family,
     );
     for (const drawing of face.glyphs) {
+      check(drawingRecord(drawing), "unexpected drawing in " + face.family);
       const { id, number } = drawing;
       check(
         id.startsWith("g" + i + "x") && remaining.get(id) === number &&
@@ -382,7 +411,7 @@ function flatten(out: Point[], control: Point[], depth = 0) {
 
 function paths(d: string) {
   const tokens = d.match(/[MLHVQCZlhvq]|-?\d+(?:\.\d+)?/g) ?? [];
-  check(tokens.join("") === d.replaceAll(/\s/g, ""), "unsupported path");
+  check(tokens.join("") === d.replaceAll(/[ \t\r\n]/g, ""), "unsupported path");
   const paths: { points: Point[]; closed: boolean }[] = [];
   let points: Point[] = [], cmd = "", i = 0;
   const num = () => {
@@ -399,7 +428,7 @@ function paths(d: string) {
       continue;
     }
     const start = points.at(-1);
-    check(start && cmd, "missing move");
+    check(start && cmd && !paths.at(-1)!.closed, "missing move");
     if (cmd === "Z") {
       paths.at(-1)!.closed = true;
       if (same(points[0], start)) points.pop();
@@ -450,8 +479,7 @@ function arc(
 
 // Offset each smooth centreline on both sides. A closed stroke has an
 // outer loop and a counter, while an open stroke joins its sides at the caps.
-function stroke(points: Point[], closed: boolean, part: Part) {
-  const r = Number(part["stroke-width"]) / 2;
+function stroke(points: Point[], closed: boolean, part: Part, r: number) {
   const round = part["stroke-linecap"] === "round";
   check(
     r > 0 && r < 100 && (round || part["stroke-linecap"] === "butt"),
@@ -513,18 +541,29 @@ function stroke(points: Point[], closed: boolean, part: Part) {
   ];
 }
 
-function outline(part: Part): Point[][] {
+function decimal(value: unknown) {
+  check(
+    typeof value === "string" && /^-?[0-9]+(?:\.[0-9]+)?$/.test(value) &&
+      Number.isFinite(Number(value)),
+    "expected decimal string",
+  );
+  return Number(value);
+}
+
+// Validate the exact drawing vocabulary before doing any numeric coercion.
+export function outline(part: Part): Point[][] {
+  check(part && typeof part === "object", "invalid part");
   if (part.kind === "rect") {
-    const x = +part.x,
-      y = +part.y,
-      w = +part.width,
-      h = +part.height,
-      r = +part.rx;
     check(
-      [x, y, w, h, r].every(Number.isFinite) && r > 0 &&
-        2 * r <= Math.min(w, h) && part.ry === undefined,
+      hasKeys(part, ["kind", "x", "y", "width", "height", "rx", "fill"]) &&
+        part.fill === "currentColor",
       "invalid rounded rectangle",
     );
+    const x = decimal(part.x), y = decimal(part.y);
+    const w = decimal(part.width),
+      h = decimal(part.height),
+      r = decimal(part.rx);
+    check(r > 0 && 2 * r <= Math.min(w, h), "invalid rounded rectangle");
     const quarter = Math.PI / 2;
     const corner = (cx: number, cy: number, k: number): Point[] => [
       ...arc([cx, cy], r, k * quarter, quarter),
@@ -541,15 +580,47 @@ function outline(part: Part): Point[][] {
     ])];
   }
   if (part.kind === "circle") {
-    return [orient(arc([+part.cx, +part.cy], +part.r, 0, 2 * Math.PI))];
+    check(
+      hasKeys(part, ["kind", "cx", "cy", "r", "fill"]) &&
+        part.fill === "currentColor",
+      "invalid circle",
+    );
+    return [
+      orient(
+        arc(
+          [decimal(part.cx), decimal(part.cy)],
+          decimal(part.r),
+          0,
+          2 * Math.PI,
+        ),
+      ),
+    ];
   }
   check(part.kind === "path", "unsupported pilot primitive");
+  check(typeof part.d === "string", "missing path data");
   const lines = paths(part.d);
-  if (part.stroke) {
-    return lines.flatMap((p) => stroke(p.points, p.closed, part));
+  if (Object.hasOwn(part, "stroke")) {
+    check(
+      hasKeys(part, [
+        "kind",
+        "d",
+        "fill",
+        "stroke",
+        "stroke-width",
+        "stroke-linecap",
+        "stroke-linejoin",
+      ]) && part.fill === "none" && part.stroke === "currentColor" &&
+        (part["stroke-linejoin"] === "miter" ||
+          part["stroke-linejoin"] === "round"),
+      "stroke style",
+    );
+    const radius = decimal(part["stroke-width"]) / 2;
+    return lines.flatMap((p) => stroke(p.points, p.closed, part, radius));
   }
   check(
-    part["fill-rule"] === "evenodd" && lines.every((l) => l.closed),
+    hasKeys(part, ["kind", "d", "fill", "fill-rule"]) &&
+      part.fill === "currentColor" &&
+      part["fill-rule"] === "evenodd" && lines.every((l) => l.closed),
     "expected closed fill",
   );
   return lines.map(({ points }) => {
