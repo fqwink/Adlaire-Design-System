@@ -1,4 +1,6 @@
 import {
+  ascent,
+  descent,
   type Face,
   fontVersion,
   type Point,
@@ -30,16 +32,17 @@ function readTables(bytes: Uint8Array) {
   const data = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   expect(
     data.byteLength >= 172 && data.getUint32(0) === 65536 &&
-      data.getUint16(4) === 10,
+      data.getUint16(4) === 10 && data.getUint16(6) === 128 &&
+      data.getUint16(8) === 3 && data.getUint16(10) === 32,
     "directory",
   );
   const tables = new Map<string, DataView>();
-  let end = 172;
+  let end = 172, previous = "";
   for (let i = 12; i < 172; i += 16) {
     const tag = String.fromCharCode(...bytes.subarray(i, i + 4));
     const offset = data.getUint32(i + 8), length = data.getUint32(i + 12);
     expect(
-      !tables.has(tag) && offset === end && offset + length <= bytes.length,
+      tag > previous && offset === end && offset + length <= bytes.length,
       "table bounds " + tag,
     );
     const table = new DataView(bytes.buffer, bytes.byteOffset + offset, length);
@@ -47,8 +50,12 @@ function readTables(bytes: Uint8Array) {
       checksum(table, tag === "head") === data.getUint32(i + 4),
       "checksum " + tag,
     );
+    previous = tag;
     tables.set(tag, table);
     end = offset + Math.ceil(length / 4) * 4;
+    for (let j = offset + length; j < end; j++) {
+      expect(bytes[j] === 0, "table padding " + tag);
+    }
   }
   expect(
     end === bytes.length && checksum(data) === 0xb1b0afba,
@@ -66,14 +73,24 @@ function readTables(bytes: Uint8Array) {
 
 function readNames(table: DataView) {
   const names = new Map<number, string>();
-  const base = table.getUint16(4);
-  for (let i = 0; i < table.getUint16(2); i++) {
+  const ids = [1, 2, 3, 4, 5, 6, 8, 16, 17];
+  const base = 6 + 12 * ids.length;
+  expect(
+    table.byteLength >= base && table.getUint16(0) === 0 &&
+      table.getUint16(2) === ids.length && table.getUint16(4) === base,
+    "name header",
+  );
+  let next = base;
+  for (let i = 0; i < ids.length; i++) {
     const pos = 6 + i * 12,
       id = table.getUint16(pos + 6),
       length = table.getUint16(pos + 8);
     const start = base + table.getUint16(pos + 10);
     expect(
-      !names.has(id) && length % 2 === 0 && start + length <= table.byteLength,
+      table.getUint16(pos) === 3 && table.getUint16(pos + 2) === 1 &&
+        table.getUint16(pos + 4) === 0x409 && id === ids[i] &&
+        start === next && length > 0 && length % 2 === 0 &&
+        start + length <= table.byteLength,
       "name " + id,
     );
     let text = "";
@@ -81,7 +98,9 @@ function readNames(table: DataView) {
       text += String.fromCharCode(table.getUint16(start + j));
     }
     names.set(id, text);
+    next += length;
   }
+  expect(next === table.byteLength, "name data");
   return names;
 }
 
@@ -169,17 +188,23 @@ export function verifyMapping(t: DataView, glyphs: Face["glyphs"]) {
   expect(mapped === glyphs.length, "cmap coverage");
 }
 
-// Compare each delta directly with the original point. The .notdef glyph
-// has no source entry, but its structure, bounds and flags are still checked.
-function verifyContours(t: DataView, expected?: Point[][]) {
+// Glyph 0 has no ledger entry. Keep its expected outer and inner paths
+// independent of the writer so a changed counter cannot go unnoticed.
+const notdef: Point[][] = [
+  [[80, 0], [80, 1000], [640, 1000], [640, 0]],
+  [[140, 60], [580, 60], [580, 940], [140, 940]],
+];
+
+function verifyContours(t: DataView, expected: Point[][]) {
+  expect(t.byteLength >= 12, "short glyph");
   const n = t.getInt16(0);
   expect(n > 0 && 12 + n * 2 < t.byteLength, "simple glyph");
-  if (expected) expect(n === expected.length, "outline count");
+  expect(n === expected.length, "outline count");
   let pos = 10, size = 0;
   for (let i = 0; i < n; i++) {
     const next = t.getUint16(pos) + 1;
     expect(next - size >= 3, "contour length");
-    if (expected) expect(next - size === expected[i].length, "outline length");
+    expect(next - size === expected[i].length, "outline length");
     size = next;
     pos += 2;
   }
@@ -196,12 +221,10 @@ function verifyContours(t: DataView, expected?: Point[][]) {
     for (let i = 0; i < size; i++) {
       p += t.getInt16(pos);
       pos += 2;
-      if (expected) {
-        expect(p === expected[loop][point][axis], "outline coordinate");
-        if (++point === expected[loop].length) {
-          loop++;
-          point = 0;
-        }
+      expect(p === expected[loop][point][axis], "outline coordinate");
+      if (++point === expected[loop].length) {
+        loop++;
+        point = 0;
       }
       min = Math.min(min, p);
       max = Math.max(max, p);
@@ -212,18 +235,27 @@ function verifyContours(t: DataView, expected?: Point[][]) {
     );
   }
   while (pos < t.byteLength) expect(t.getUint8(pos++) === 0, "glyph padding");
+  return size;
 }
 
 export function verifyFont(bytes: Uint8Array, face: Face) {
   const table = readTables(bytes);
   const head = table("head", 54), os = table("OS/2", 96);
   expect(
-    head.getUint32(4) === Math.round(revision * 65.536) &&
+    head.getUint32(0) === 0x10000 &&
+      head.getUint32(4) === Math.round(revision * 65.536) &&
       head.getUint32(12) === 0x5f0f3cf5 &&
-      head.getUint16(18) === 1440 &&
+      head.getUint16(16) === 3 && head.getUint16(18) === 1440 &&
+      head.getUint16(44) === 0 && head.getInt16(52) === 0 &&
       head.getInt16(50) === 1,
     "head",
   );
+  // Both LONGDATETIME fields encode 2026-12-24 UTC in this trial.
+  // Read all eight bytes independently of the writer's 32-bit halves.
+  expect(head.getBigInt64(20) === 3880915200n, "creation time");
+  expect(head.getBigInt64(28) === 3880915200n, "modification time");
+  expect(head.getUint16(46) === 8, "minimum ppem");
+  expect(head.getInt16(48) === 2, "direction hint");
   const names = readNames(table("name"));
   expect(names.get(5) === "Version " + fontVersion, "version");
   verifyMapping(table("cmap"), face.glyphs);
@@ -237,26 +269,46 @@ export function verifyFont(bytes: Uint8Array, face: Face) {
     "Unicode ranges",
   );
   expect(
-    names.get(16) === face.family && names.get(8) === "Adlaire Group" &&
+    names.get(1) ===
+        (face.weight === 800 ? face.family + " ExtraBold" : face.family) &&
+      names.get(2) === "Regular" && names.get(16) === face.family &&
+      names.get(8) === "Adlaire Group" &&
       names.get(4) === face.family + " " + names.get(17) &&
       names.get(6) === face.family.replaceAll(" ", "") + "-" + names.get(17) &&
       names.get(3) === "Adlaire Group:" + fontVersion + ":" + names.get(6),
     "family",
   );
   expect(
-    os.getUint16(4) === face.weight &&
+    os.getUint16(0) === 4 && os.getUint16(4) === face.weight &&
       names.get(17) === (face.weight === 800 ? "ExtraBold" : "Regular"),
     "weight",
   );
+  expect(os.getUint16(6) === 5, "width class");
+  expect(os.getUint16(8) === 0, "embedding flags");
+  expect(os.getUint16(62) === 0xc0, "selection flags");
+  expect(os.getInt16(86) === 740, "x height");
+  expect(os.getInt16(88) === 1000, "cap height");
+  expect(os.getUint16(92) === 0x20, "break character");
+  const post = table("post", 32);
+  expect(post.getUint32(0) === 0x30000, "post format");
+  expect(post.getInt32(4) === 0, "italic angle");
+  expect(post.getInt16(8) === -110, "underline position");
+  expect(post.getInt16(10) === 60, "underline thickness");
   expect(
-    table("post", 32).getUint32(12) ===
+    post.getUint32(12) ===
       (face.family === "Adlaire Mono" ? 1 : 0),
     "pitch",
   );
-  const count = table("maxp", 32).getUint16(4);
+  const maxp = table("maxp", 32), count = maxp.getUint16(4);
   const hhea = table("hhea", 36);
+  expect(hhea.getInt16(18) === 1, "caret slope rise");
+  expect(hhea.getInt16(32) === 0, "metric format");
+  expect(maxp.getUint16(26) === 0, "instruction size");
   expect(
-    hhea.getInt16(4) === os.getInt16(68) &&
+    hhea.getUint32(0) === 0x10000 &&
+      hhea.getInt16(4) === ascent && hhea.getInt16(6) === descent &&
+      hhea.getInt16(8) === 0 && os.getInt16(72) === 0 &&
+      hhea.getInt16(4) === os.getInt16(68) &&
       hhea.getInt16(6) === os.getInt16(70) &&
       hhea.getInt16(4) >= head.getInt16(42) &&
       hhea.getInt16(6) <= head.getInt16(38) &&
@@ -265,7 +317,7 @@ export function verifyFont(bytes: Uint8Array, face: Face) {
     "vertical metrics",
   );
   expect(
-    count === face.glyphs.length + 1 &&
+    maxp.getUint32(0) === 0x10000 && count === face.glyphs.length + 1 &&
       hhea.getUint16(34) === count,
     "glyph count",
   );
@@ -277,6 +329,11 @@ export function verifyFont(bytes: Uint8Array, face: Face) {
       offsets.getUint32(4 * count) === data.byteLength,
     "loca",
   );
+  // Accumulate the decoded values independently, including .notdef in the
+  // extrema but excluding it from the mean of encoded character widths.
+  let widthSum = 0, maxAdvance = 0, maxPoints = 0, maxContours = 0;
+  let xmin = Infinity, ymin = Infinity, xmax = -Infinity, ymax = -Infinity;
+  let minRight = Infinity;
   for (let i = 0; i < count; i++) {
     const offset = offsets.getUint32(i * 4), end = offsets.getUint32(i * 4 + 4);
     expect(
@@ -284,9 +341,14 @@ export function verifyFont(bytes: Uint8Array, face: Face) {
       "glyph offset",
     );
     const glyph = face.glyphs[i - 1];
-    if (i > 0) {
+    const advance = metrics.getUint16(i * 4);
+    maxAdvance = Math.max(maxAdvance, advance);
+    if (i === 0) {
+      expect(advance === 720, ".notdef advance");
+    } else {
+      widthSum += advance;
       expect(
-        glyph.advance > 0 && metrics.getUint16(i * 4) === glyph.advance,
+        glyph.advance > 0 && advance === glyph.advance,
         "advance " + glyph.code,
       );
       if (glyph.code === 0x20 || glyph.code === 0x3000) {
@@ -305,7 +367,33 @@ export function verifyFont(bytes: Uint8Array, face: Face) {
       data.byteOffset + offset,
       end - offset,
     );
-    verifyContours(record, glyph?.contours);
+    const points = verifyContours(record, i === 0 ? notdef : glyph.contours);
+    maxPoints = Math.max(maxPoints, points);
+    maxContours = Math.max(maxContours, record.getInt16(0));
+    xmin = Math.min(xmin, record.getInt16(2));
+    ymin = Math.min(ymin, record.getInt16(4));
+    xmax = Math.max(xmax, record.getInt16(6));
+    ymax = Math.max(ymax, record.getInt16(8));
+    minRight = Math.min(minRight, advance - record.getInt16(6));
     expect(metrics.getInt16(i * 4 + 2) === record.getInt16(2), "side bearing");
   }
+  expect(
+    head.getInt16(36) === xmin && head.getInt16(38) === ymin &&
+      head.getInt16(40) === xmax && head.getInt16(42) === ymax,
+    "font bounds",
+  );
+  // Every nonempty glyph has left side bearing == xMin, so its extent is xMax.
+  expect(
+    hhea.getUint16(10) === maxAdvance && hhea.getInt16(12) === xmin &&
+      hhea.getInt16(14) === minRight && hhea.getInt16(16) === xmax,
+    "horizontal metrics",
+  );
+  expect(
+    maxp.getUint16(6) === maxPoints && maxp.getUint16(8) === maxContours,
+    "glyph maxima",
+  );
+  expect(
+    os.getInt16(2) === Math.round(widthSum / (count - 1)),
+    "average advance",
+  );
 }

@@ -481,11 +481,11 @@
     ],
     "typography": {
       "source": "Brand/adlaire-type-sources.json",
-      "bytes": 42178393,
-      "sha256": "6d04910764c7ecfaa118886c6eddff300436e6bd67e1bd59edde7bc05f4e63a2",
+      "bytes": 42180623,
+      "sha256": "861bef18f94837743c884ee9150a58ff6f395a23d5a5bc106590913a632760d3",
       "ledgerSha256": "a11fd36a8d8daa7d08ea77e4f0c3f8b9bebf1b5bbda7e8619dff8a690e09dfd7",
       "characterCount": 10000,
-      "revision": 13
+      "revision": 15
     },
     "sharedIconFiles": [
       [

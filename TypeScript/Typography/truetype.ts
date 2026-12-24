@@ -175,8 +175,8 @@ function names(face: Face) {
 }
 
 function metrics(face: Face) {
-  const widths = face.glyphs.map((g) => g.advance);
-  const average = Math.round(widths.reduce((a, b) => a + b, 0) / widths.length);
+  const total = face.glyphs.reduce((sum, g) => sum + g.advance, 0);
+  const average = Math.round(total / face.glyphs.length);
   const b = new Bytes().u16(4).i16(average).u16(face.weight, 5, 0)
     .i16(936, 1008, 0, 202, 936, 1008, 0, 490, 72, 380, 0);
   b.u32(0, 0).u16(0);
@@ -210,7 +210,7 @@ export function makeFont(face: Face): Uint8Array {
     capacity += Math.ceil(size / 4) * 4;
   }
   const glyf = new Bytes(capacity), loca = new Bytes(), hmtx = new Bytes();
-  const corners: Point[] = [];
+  let minY = Infinity, maxY = -Infinity;
   let minLeft = Infinity, minRight = Infinity, maxExtent = -Infinity;
   let maxAdvance = 0, maxPoints = 0, maxContours = 0;
   const count = glyphs.length;
@@ -227,7 +227,8 @@ export function makeFont(face: Face): Uint8Array {
     const box = pts.length ? bounds(pts) : null;
     maxAdvance = Math.max(maxAdvance, g.advance);
     if (box) {
-      corners.push([box[0], box[1]], [box[2], box[3]]);
+      minY = Math.min(minY, box[1]);
+      maxY = Math.max(maxY, box[3]);
       minLeft = Math.min(minLeft, box[0]);
       minRight = Math.min(minRight, g.advance - box[2]);
       maxExtent = Math.max(maxExtent, box[2]);
@@ -246,7 +247,7 @@ export function makeFont(face: Face): Uint8Array {
     0,
     0x5f0f3cf5,
   ).u16(3, 1440)
-    .u32(0, stamp, 0, stamp).i16(...bounds(corners))
+    .u32(0, stamp, 0, stamp).i16(minLeft, minY, maxExtent, maxY)
     .u16(0, 8).i16(2, 1, 0);
   const hhea = new Bytes().u32(0x10000).i16(ascent, descent, 0)
     .u16(maxAdvance)
