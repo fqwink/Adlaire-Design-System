@@ -10,8 +10,11 @@
 | 変更や検査の条件を調べる | [作業規則](../AGENTS.md) · [全体仕様](Master_Spec) · [検査契約](../Tools/check/adlaire-design-contracts.json) |
 | 部品とサンプルの対応を調べる | [部品対応表](Component_Contract_Matrix) · [サンプル](../Samples/README.md) |
 | Adlaire Group の5書体を設計・校正する | [用途と内製範囲](Master_Spec#タイポグラフィ) · [共通試験文](Master_Spec#書体の共通試験文) · [検収と復旧](Master_Spec#書体の検収と復旧) |
-| 5書体の試作を検証する | [原稿の登録条件](Brand_Asset_Catalog#書体原稿の登録条件) · [共通8文字の生成試験](Master_Spec#共通8文字の生成試験) · [共通32文字の生成試験](Master_Spec#共通32文字の生成試験) · [原稿の取り扱い](../Brand/README.md#書体の試作原稿) |
-| 収録対象の文字と試作原稿の対応を調べる | [文字台帳の読み方](Master_Spec#書体の文字台帳) · [初回64文字](Master_Spec#初回64文字) · [追加449文字](Master_Spec#追加449文字) |
+| 5書体の原稿と旧版を確認する | [原稿の登録条件](Brand_Asset_Catalog#書体原稿の登録条件) · [共通8文字の生成試験](Master_Spec#共通8文字の生成試験) · [共通32文字の生成試験](Master_Spec#共通32文字の生成試験) · [原稿の取り扱い](../Brand/README.md#書体の試作原稿) |
+| 初回64文字を校正する | [原稿の差分](Brand_Asset_Catalog#64文字版の原稿照合) · [共通64文字の生成試験](Master_Spec#共通64文字の生成試験) · [社内評価の条件](Master_Spec#書体の検収と復旧) |
+| 513文字版の比較基準を確認する | [追加原稿の内訳](Brand_Asset_Catalog#513文字版の原稿照合) · [生成と復元](Master_Spec#共通513文字の生成試験) · [固定文言の表示](Master_Spec#固定文言の表示試験) |
+| 737文字版を生成して検収する | [追加224文字](Master_Spec#追加224文字) · [原稿の差分](Brand_Asset_Catalog#737文字版の原稿照合) · [生成と復元](Master_Spec#共通737文字の生成試験) · [操作文言と記号](Master_Spec#操作文言と記号の表示試験) · [サイズ別の校正](Master_Spec#サイズと描画位置の比較) |
+| 収録対象の文字と試作原稿の対応を調べる | [文字台帳の読み方](Master_Spec#書体の文字台帳) · [初回64文字](Master_Spec#初回64文字) · [追加449文字](Master_Spec#追加449文字) · [追加224文字](Master_Spec#追加224文字) |
 | 文書の編集や保存に関する仕様を調べる | [エディター仕様](Editor_Master_Spec) |
 
 ## 文書の役割
@@ -93,6 +96,12 @@
 
 ### 改訂別の受け入れ条件
 
+[rev.169 の共通737文字](Master_Spec#rev169-の受け入れ条件) は原稿第5版と試作 TTF 0.005 に対応する。原稿と旧版の保全手順は [737文字版の確認](../Brand/README.md#737文字版の確認) に従う。
+
+[rev.168 の共通513文字](Master_Spec#rev168-の受け入れ条件) は原稿第4版と試作 TTF 0.004 に対応する。旧版の保全、全5書体の生成と復元、見本の固定文言の表示、社内評価を個別に判定する。
+
+[rev.167 の共通64文字](Master_Spec#rev167-の受け入れ条件) では、原稿の照合、実装後の生成試験、第三者校正を含む社内評価の順に判定する。
+
 全体仕様の [rev.166 の共通32文字](Master_Spec#rev166-の受け入れ条件) と [rev.165 で定めた書体の受け入れ条件](Master_Spec#rev165-の受け入れ条件) は、仕様の照合と実装後の検収を分けて扱う。[rev.164 の64件と判定方法](Master_Spec#rev164-の受け入れ条件) と [rev.163 の66件](Master_Spec#rev163-の受け入れ条件) も引き続き適用する。
 
 | rev.164 の ID | 試験条件と合格条件の所在 |
@@ -171,7 +180,7 @@
 ## 生成と動作確認の入口
 
 - `Tools/check/generate.sh` は TypeScript 正本から配布物とハッシュを更新する。
-- `sh Tools/check/generate.sh --typography` は [共通32文字版](Master_Spec#共通32文字の生成試験) の評価用 TTF 5本を `Work/` 内に保存する。[8文字版](Master_Spec#共通8文字の生成試験) の輪郭と送り幅は書体の単体テストで照合する。
+- `sh Tools/check/generate.sh --typography` は [共通737文字版](Master_Spec#共通737文字の生成試験) の評価用 TTF 5本を `Work/` 内に保存する。[8文字版](Master_Spec#共通8文字の生成試験)、[32文字版](Master_Spec#共通32文字の生成試験)、[64文字版](Master_Spec#共通64文字の生成試験)、[513文字版](Master_Spec#共通513文字の生成試験) の輪郭と送り幅は校正箇所の新旧を区別して書体の単体テストで照合する。
 - `Tools/check/check-assets.sh` は通常検査の一部として SVG とブランド資産を検査する。
 - `Tools/check/check-browser.sh` は `TypeScript/Tests/browser.ts` を一時ページで実行する。リリース検査にも含める。検査範囲は [サンプルの説明](../Samples/README.md) を参照。
 - 通常検査とブラウザ検査は `DOCKER_BIN`、実行パス上の `docker`、macOS の Docker Desktop の順で参照する。明示した実行ファイルが使えない場合は停止する。ブラウザは macOS の Microsoft Edge を既定とし、`BROWSER_BIN` で変更できる。各画面幅の実行上限は実時間で45秒とする。
