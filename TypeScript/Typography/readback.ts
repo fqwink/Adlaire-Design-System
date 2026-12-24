@@ -238,6 +238,20 @@ function verifyContours(t: DataView, expected: Point[][]) {
   return size;
 }
 
+// Static, unhinted trials have fixed metrics and no composites. Report the
+// exact table-relative word, including the two halves of each 32-bit field.
+function fixedWords(
+  table: DataView,
+  tag: string,
+  start: number,
+  words: number[],
+) {
+  for (const [i, word] of words.entries()) {
+    const offset = start + 2 * i;
+    expect(table.getUint16(offset) === word, tag + " at " + offset);
+  }
+}
+
 export function verifyFont(bytes: Uint8Array, face: Face) {
   const table = readTables(bytes);
   const head = table("head", 54), os = table("OS/2", 96);
@@ -285,6 +299,13 @@ export function verifyFont(bytes: Uint8Array, face: Face) {
   );
   expect(os.getUint16(6) === 5, "width class");
   expect(os.getUint16(8) === 0, "embedding flags");
+  // Subscript, superscript, strikeout, family class and PANOSE.
+  fixedWords(os, "OS/2", 10, [936, 1008, 0, 202, 936, 1008, 0, 490, 72, 380]);
+  fixedWords(os, "OS/2", 30, [0, 0, 0, 0, 0, 0]);
+  fixedWords(os, "OS/2", 58, [0x2020, 0x2020]); // vendor
+  fixedWords(os, "OS/2", 78, [0, 0, 0, 0]); // code page ranges
+  fixedWords(os, "OS/2", 90, [0]); // default character
+  fixedWords(os, "OS/2", 94, [1]); // maximum context
   expect(os.getUint16(62) === 0xc0, "selection flags");
   expect(os.getInt16(86) === 740, "x height");
   expect(os.getInt16(88) === 1000, "cap height");
@@ -294,6 +315,7 @@ export function verifyFont(bytes: Uint8Array, face: Face) {
   expect(post.getInt32(4) === 0, "italic angle");
   expect(post.getInt16(8) === -110, "underline position");
   expect(post.getInt16(10) === 60, "underline thickness");
+  fixedWords(post, "post", 16, [0, 0, 0, 0, 0, 0, 0, 0]); // memory sizes
   expect(
     post.getUint32(12) ===
       (face.family === "Adlaire Mono" ? 1 : 0),
@@ -302,6 +324,9 @@ export function verifyFont(bytes: Uint8Array, face: Face) {
   const maxp = table("maxp", 32), count = maxp.getUint16(4);
   const hhea = table("hhea", 36);
   expect(hhea.getInt16(18) === 1, "caret slope rise");
+  fixedWords(hhea, "hhea", 20, [0, 0, 0, 0, 0, 0]); // run, offset, reserved
+  fixedWords(maxp, "maxp", 10, [0, 0, 1, 0, 0, 0, 0, 0]);
+  fixedWords(maxp, "maxp", 28, [0, 0]);
   expect(hhea.getInt16(32) === 0, "metric format");
   expect(maxp.getUint16(26) === 0, "instruction size");
   expect(

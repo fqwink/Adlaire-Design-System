@@ -1,4 +1,5 @@
 import { assert, assertEquals, withGlobals } from "./assertions.ts";
+import { contractBytes } from "../JavaScript/manifest.ts";
 import { generateTrial } from "../Typography/index.ts";
 import {
   characterCount,
@@ -6,6 +7,7 @@ import {
   type Face,
   mapDrawings,
   mapSources,
+  outline,
   parseSources,
   type Point,
   revision,
@@ -714,6 +716,40 @@ Deno.test("Typography: reject gaps, swaps and noncanonical numbering at the four
   );
 });
 
+Deno.test("Typography: preserve ledger notation and close each subpath once", () => {
+  const { text, rows } = sourceData();
+  for (
+    const [index, from, to] of [
+      [11, "`A`", "[A]"],
+      [34, "&#124;", "&#0x7c;"],
+      [34, "&#124;", "&#124!"],
+      [5, "ABCDE", "EDCBA"],
+      [0, "― |", "― | extra |"],
+      [0, "半角空白", "` `"],
+      [508, "全角空白", "`　`"],
+    ] as const
+  ) {
+    const copy = rows.slice();
+    copy[index] = rows[index].replace(from, to);
+    assert(copy[index] !== rows[index], "ledger fixture");
+    rejects(() => parseSources(text, copy), "ledger row");
+  }
+  const fill = { kind: "path", fill: "currentColor", "fill-rule": "evenodd" };
+  const d = "M1 1L10 5V12Z";
+  for (const suffix of [" Z", "L3 2", "h2", "4"]) {
+    rejects(() => outline({ ...fill, d: d + suffix }), "missing move");
+  }
+  rejects(
+    () => outline({ ...fill, d: "M0\u00a01L3 1L6 5Z" }),
+    "unsupported path",
+  );
+  assertEquals(
+    outline({ ...fill, d: d + " M20 0h4v2Z" }).length,
+    2,
+    "new move",
+  );
+});
+
 Deno.test("Typography: reject an extra outline on U+3000 and substituted drawings", () => {
   const { text, rows } = sourceData();
   const data = JSON.parse(text);
@@ -766,6 +802,100 @@ Deno.test("Typography: validate source membership, empty spaces and rounded dots
   data.faces[0].glyphs.find((g: { id: string }) => g.id === "g0x105").parts[1]
     .rx = "22";
   check("invalid rounded rectangle");
+});
+
+Deno.test("Typography: reject unrepresentable paint, geometry and coercible values", () => {
+  const fill = {
+    kind: "path",
+    fill: "currentColor",
+    "fill-rule": "evenodd",
+    d: "M0 0L1 1H0Z",
+  };
+  const line = {
+    kind: "path",
+    fill: "none",
+    stroke: "currentColor",
+    "stroke-linecap": "butt",
+    "stroke-linejoin": "miter",
+    "stroke-width": "1",
+    d: "M0 0L1 1",
+  };
+  const dot = {
+    kind: "circle",
+    cx: "2",
+    cy: "-0.25",
+    r: "1",
+    fill: "currentColor",
+  };
+  const rect = {
+    kind: "rect",
+    x: "1",
+    y: "0",
+    width: "2",
+    height: "3",
+    rx: "1",
+    fill: "currentColor",
+  };
+  for (const part of [fill, line, dot, rect]) {
+    assert(outline(part).length > 0, part.kind);
+    for (const key of Object.keys(part)) {
+      const copy: Record<string, string> = { ...part };
+      delete copy[key];
+      rejects(() => outline(copy), "[Typography]");
+    }
+    for (const key of ["opacity", "transform", "unknown"]) {
+      rejects(() => outline({ ...part, [key]: "0" }), "[Typography]");
+    }
+    rejects(() => outline({ ...part, fill: "transparent" }), "[Typography]");
+  }
+  for (
+    const value of [
+      null,
+      true,
+      1,
+      [],
+      {},
+      "",
+      " 0",
+      "0x10",
+      "1e2",
+      "9".repeat(400),
+    ]
+  ) {
+    for (
+      const copy of [
+        { ...dot, cy: value },
+        { ...rect, x: value },
+        { ...line, "stroke-width": value },
+      ]
+    ) {
+      rejects(() => outline(copy), "decimal string");
+    }
+  }
+  for (const key of ["stroke", "stroke-linecap", "stroke-linejoin"]) {
+    rejects(() => outline({ ...line, [key]: "invalid" }), "stroke style");
+  }
+  rejects(() => outline({ ...fill, fill: "none" }), "closed fill");
+  rejects(() => outline({ ...line, "stroke-width": "0" }), "stroke style");
+  rejects(() => outline({ ...dot, r: "-1" }), "arc radius");
+});
+
+Deno.test("Typography: reject extra metadata at every drawing level", () => {
+  const { text, rows } = sourceData();
+  const data = JSON.parse(text);
+  const face = data.faces[0];
+  for (
+    const [item, reason] of [
+      [data, "source version"],
+      [face, "unexpected face"],
+      [face.glyphs[0], "unexpected drawing"],
+      [face.additions[0], "unexpected additions"],
+    ]
+  ) {
+    item.unknown = true;
+    rejects(() => parseSources(JSON.stringify(data), rows), reason);
+    delete item.unknown;
+  }
 });
 
 Deno.test("Typography: prohibit missing ink and visible spaces in the TTF", async () => {
@@ -1128,9 +1258,43 @@ Deno.test("Typography: reject later changes to an already checked file", async (
 Deno.test("Typography: saved files round-trip, existing results cannot be replaced", async () => {
   const dir = await Deno.makeTempDir({ dir: "/tmp" });
   try {
-    await generateTrial(dir);
+    const reports: string[] = [];
+    await withGlobals({
+      console: {
+        ...console,
+        log: (...parts: unknown[]) => reports.push(parts.join(" ")),
+      },
+    }, () => generateTrial(dir));
     const files = [...Deno.readDirSync(dir)];
     assertEquals(files.length, 5, "five trial files");
+    const { trialFonts } = JSON.parse(new TextDecoder().decode(contractBytes))
+      .assetInventory.typography;
+    const expected = [];
+    for (
+      const face of [
+        "Sans-400",
+        "Round-400",
+        "Serif-400",
+        "Mono-400",
+        "Display-800",
+      ]
+    ) {
+      const filename = "Adlaire" + face + ".ttf";
+      const data = Deno.readFileSync(dir + "/" + filename);
+      expected.push({
+        filename,
+        bytes: data.length,
+        sha256: await digest(data),
+      });
+    }
+    assertEquals(trialFonts, expected, "saved TTF inventory");
+    assertEquals(
+      reports,
+      expected.map(({ filename, bytes, sha256 }) =>
+        [filename, bytes, sha256].join(" ")
+      ),
+      "Docker output records",
+    );
     const originals = files.map((f) => Deno.readFileSync(dir + "/" + f.name));
     let refused = false;
     try {
@@ -1464,6 +1628,26 @@ function corruptionChecks(clean: Uint8Array, face: Face) {
 // Exercise all five generated faces, including the 800 weight and fixed pitch.
 function verifyFixedFields(bytes: Uint8Array, face: Face) {
   const { rejectField } = corruptionChecks(bytes, face);
+  let checked = 0;
+  for (
+    const [tag, first, last] of [
+      ["OS/2", 10, 40],
+      ["OS/2", 58, 60],
+      ["OS/2", 78, 84],
+      ["OS/2", 90, 90],
+      ["OS/2", 94, 94],
+      ["hhea", 20, 30],
+      ["post", 16, 30],
+      ["maxp", 10, 24],
+      ["maxp", 28, 30],
+    ] as const
+  ) {
+    for (let offset = first; offset <= last; offset += 2) {
+      rejectField(tag, offset, tag + " at " + offset);
+      checked++;
+    }
+  }
+  assertEquals(checked, 48, face.family);
   for (
     const [tag, offset, reason] of [
       ["head", 26, "creation time"],

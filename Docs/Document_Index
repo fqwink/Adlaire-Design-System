@@ -101,6 +101,8 @@
 
 ### 改訂別の受け入れ条件
 
+[rev.176 の配布前検査](Master_Spec#rev176-の受け入れ条件) では、5書体の [全工程](Master_Spec#正式配布前の全工程) を3回繰り返す。[原稿と保存版](Brand_Asset_Catalog#配布候補の原稿と保存版)、[TTF の異常検出と保存](Master_Spec#書体の異常検出と保存)、[検査記録](../Brand/README.md#配布前の検査記録) を [正式配布の判定](Master_Spec#書体の検収と復旧) に使う。
+
 [rev.175 の小サイズ校正](Master_Spec#rev175-の受け入れ条件) は試作 TTF 0.014 を基準とする。[試作 TTF 0.015 の結果](Master_Spec#小サイズ校正の試作結果) に白黒画像の同形47組の解消、固定値検査、ブラウザと文書の比較、検収保留の範囲を記録した。
 
 [rev.174 の再校正](Master_Spec#rev174-の受け入れ条件) は試作 TTF 0.013 を基準とする。[試作 TTF 0.014 の結果](Master_Spec#再校正後の試作結果) に字形の差分、白黒画像で残った同形、読み戻し検査と未検証の範囲を記録した。
@@ -197,7 +199,7 @@
 ## 生成と動作確認の入口
 
 - `Tools/check/generate.sh` は TypeScript 正本から配布物とハッシュを更新する。
-- `sh Tools/check/generate.sh --typography` は [校正後の共通10,000文字版](Master_Spec#校正後の試作結果) の評価用 TTF 5本を `Work/` 内に保存する。[8文字版](Master_Spec#共通8文字の生成試験)、[32文字版](Master_Spec#共通32文字の生成試験)、[64文字版](Master_Spec#共通64文字の生成試験)、[513文字版](Master_Spec#共通513文字の生成試験)、[737文字版](Master_Spec#共通737文字の生成試験)、[1,000文字版](Master_Spec#共通1000文字の生成試験) の輪郭と送り幅は校正箇所の新旧を区別して書体の単体テストで照合する。
+- `sh Tools/check/generate.sh --typography` は [小サイズ校正後の共通10,000文字版](Master_Spec#小サイズ校正の試作結果) の評価用 TTF 5本を `Work/` 内に保存する。[8文字版](Master_Spec#共通8文字の生成試験)、[32文字版](Master_Spec#共通32文字の生成試験)、[64文字版](Master_Spec#共通64文字の生成試験)、[513文字版](Master_Spec#共通513文字の生成試験)、[737文字版](Master_Spec#共通737文字の生成試験)、[1,000文字版](Master_Spec#共通1000文字の生成試験) の輪郭と送り幅は校正箇所の新旧を区別して書体の単体テストで照合する。
 - `Tools/check/check-assets.sh` は通常検査の一部として SVG とブランド資産を検査する。
 - `Tools/check/check-browser.sh` は `TypeScript/Tests/browser.ts` を一時ページで実行する。リリース検査にも含める。検査範囲は [サンプルの説明](../Samples/README.md) を参照。
 - 通常検査とブラウザ検査は `DOCKER_BIN`、実行パス上の `docker`、macOS の Docker Desktop の順で参照する。明示した実行ファイルが使えない場合は停止する。ブラウザは macOS の Microsoft Edge を既定とし、`BROWSER_BIN` で変更できる。各画面幅の実行上限は実時間で45秒とする。
