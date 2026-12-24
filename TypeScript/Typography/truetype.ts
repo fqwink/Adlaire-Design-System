@@ -2,24 +2,44 @@ import {
   ascent,
   descent,
   type Face,
+  fontVersion,
   type Glyph,
   isSpace,
   type Point,
+  revision,
+  unicodeRanges,
+  validCode,
 } from "./source.ts";
 
 // Big-endian OpenType fields. Reject overflow instead of silently wrapping a
 // coordinate, count or offset. This writer only emits simple, unhinted glyphs.
 class Bytes {
-  readonly data: number[] = [];
+  private storage: Uint8Array;
+  constructor(capacity = 256) {
+    this.storage = new Uint8Array(capacity);
+  }
+  private used = 0;
   get size() {
-    return this.data.length;
+    return this.used;
+  }
+  get data() {
+    return this.storage.subarray(0, this.used);
+  }
+  byte(n: number) {
+    if (this.used === this.storage.length) {
+      const next = new Uint8Array(2 * this.used);
+      next.set(this.storage);
+      this.storage = next;
+    }
+    this.storage[this.used++] = n;
   }
   u16(...values: number[]) {
     for (const n of values) {
       if (!Number.isInteger(n) || n < 0 || n > 65535) {
         throw Error("Invalid uint16: " + n);
       }
-      this.data.push(n >>> 8, n & 255);
+      this.byte(n >>> 8);
+      this.byte(n & 255);
     }
     return this;
   }
@@ -42,19 +62,19 @@ class Bytes {
     return this;
   }
   text(s: string) {
-    for (const c of s) this.data.push(c.charCodeAt(0));
+    for (const c of s) this.byte(c.charCodeAt(0));
     return this;
   }
   pad() {
-    while (this.size % 4) this.data.push(0);
+    while (this.size % 4) this.byte(0);
     return this;
   }
 }
 
 function sum(b: Bytes) {
+  const a = b.data;
   let result = 0;
   for (let i = 0; i < b.size; i += 4) {
-    const a = b.data;
     result = (result +
       ((a[i] << 24) | (a[i + 1] << 16) | (a[i + 2] << 8) | a[i + 3])) >>> 0;
   }
@@ -77,7 +97,7 @@ function writeGlyph(b: Bytes, glyph: Glyph, points: Point[], box: number[]) {
   b.u16(0); // instruction length
   // All points are on the curve. Mark possible stroke overlap on the first flag.
   for (let i = 0; i < points.length; i++) {
-    b.data.push(i === 0 && glyph.contours.length > 1 ? 0x41 : 1);
+    b.byte(i === 0 && glyph.contours.length > 1 ? 0x41 : 1);
   }
   for (const axis of [0, 1]) {
     let last = 0;
@@ -95,18 +115,39 @@ function search(count: number, unit: number) {
   return [range, exponent, count * unit - range];
 }
 function characterMap(glyphs: Glyph[]) {
-  // One format 4 segment per character, shared by Unicode and Windows.
-  const codes = glyphs.map((g) => g.code).concat(0xffff);
-  const n = codes.length;
-  const b = new Bytes().u16(0, 2, 0, 3).u32(20).u16(3, 1).u32(20);
-  b.u16(4, 16 + n * 8, 0, n * 2, ...search(n, 2));
-  for (const code of codes) b.u16(code); // endCode
+  // GIDs follow sorted scalar values, with zero reserved for .notdef.
+  const runs: { start: number; end: number; gid: number }[] = [];
+  for (const [i, { code }] of glyphs.entries()) {
+    const last = runs.at(-1);
+    if (!validCode(code) || (last && code <= last.end)) {
+      throw Error("Invalid or unordered character " + code);
+    }
+    if (last && code === last.end + 1) last.end = code;
+    else runs.push({ start: code, end: code, gid: i + 1 });
+  }
+  const bmp = runs.filter((r) => r.start < 0xffff);
+  bmp.push({ start: 0xffff, end: 0xffff, gid: 0 });
+  const n = bmp.length, length = 16 + 8 * n;
+  if (length > 65535) throw Error("cmap format 4 length overflow");
+  const base = 36, full = base + length;
+  const b = new Bytes().u16(0, 4);
+  for (
+    const [platform, encoding, offset] of [[0, 3, base], [0, 4, full], [
+      3,
+      1,
+      base,
+    ], [3, 10, full]]
+  ) {
+    b.u16(platform, encoding).u32(offset);
+  }
+  b.u16(4, length, 0, 2 * n, ...search(n, 2));
+  for (const r of bmp) b.u16(r.end);
   b.u16(0);
-  for (const code of codes) b.u16(code); // startCode
-  codes.forEach((code, i) =>
-    b.u16(code === 0xffff ? 1 : (i + 1 - code) & 65535)
-  );
-  for (let i = 0; i < n; i++) b.u16(0); // idRangeOffset
+  for (const r of bmp) b.u16(r.start);
+  for (const r of bmp) b.u16((r.gid - r.start) & 65535);
+  for (const _ of bmp) b.u16(0);
+  b.u16(12, 0).u32(16 + 12 * runs.length, 0, runs.length);
+  for (const r of runs) b.u32(r.start, r.end, r.gid);
   return b;
 }
 function names(face: Face) {
@@ -115,9 +156,9 @@ function names(face: Face) {
   const strings: [number, string][] = [
     [1, face.weight === 800 ? face.family + " ExtraBold" : face.family],
     [2, "Regular"],
-    [3, "Adlaire Group:0.005:" + ps],
+    [3, "Adlaire Group:" + fontVersion + ":" + ps],
     [4, face.family + " " + style],
-    [5, "Version 0.005"],
+    [5, "Version " + fontVersion],
     [6, ps],
     [8, "Adlaire Group"],
     [16, face.family],
@@ -129,20 +170,19 @@ function names(face: Face) {
     b.u16(3, 1, 0x409, id, value.length * 2, pool.size);
     for (const c of value) pool.u16(c.charCodeAt(0));
   }
-  for (const byte of pool.data) b.data.push(byte);
+  for (const byte of pool.data) b.byte(byte);
   return b;
 }
 
 function metrics(face: Face) {
   const widths = face.glyphs.map((g) => g.advance);
   const average = Math.round(widths.reduce((a, b) => a + b, 0) / widths.length);
-  // OS/2 bits 0, 1, 31 (Latin and punctuation), 37–39, 45, 47 (symbols),
-  // 48–50, 59 (Japanese), 68 (fullwidth forms).
   const b = new Bytes().u16(4).i16(average).u16(face.weight, 5, 0)
     .i16(936, 1008, 0, 202, 936, 1008, 0, 490, 72, 380, 0);
-  b.data.push(...Array(10).fill(0));
-  b.u32(0x80000003, 0x0807a0e0, 0x10, 0).text("    ")
-    .u16(0xc0, face.glyphs[0].code, face.glyphs.at(-1)!.code)
+  b.u32(0, 0).u16(0);
+  const last = face.glyphs.at(-1)!.code;
+  b.u32(...unicodeRanges(face.glyphs)).text("    ")
+    .u16(0xc0, Math.min(65535, face.glyphs[0].code), Math.min(65535, last))
     .i16(ascent, descent, 0).u16(ascent, -descent)
     .u32(0, 0).i16(740, 1000).u16(0, 0x20, 1);
   return b;
@@ -158,8 +198,18 @@ const missing: Glyph = {
   ]],
 };
 export function makeFont(face: Face): Uint8Array {
+  const cmap = characterMap(face.glyphs);
   const glyphs = [missing, ...face.glyphs];
-  const glyf = new Bytes(), loca = new Bytes(), hmtx = new Bytes();
+  // Reserve the padded records once. Each simple glyph uses 12 header
+  // bytes, two per contour end and five per point (flag and two deltas).
+  let capacity = 0;
+  for (const { contours } of glyphs) {
+    if (!contours.length) continue;
+    let size = 12 + 2 * contours.length;
+    for (const loop of contours) size += 5 * loop.length;
+    capacity += Math.ceil(size / 4) * 4;
+  }
+  const glyf = new Bytes(capacity), loca = new Bytes(), hmtx = new Bytes();
   const corners: Point[] = [];
   let minLeft = Infinity, minRight = Infinity, maxExtent = -Infinity;
   let maxAdvance = 0, maxPoints = 0, maxContours = 0;
@@ -190,7 +240,12 @@ export function makeFont(face: Face): Uint8Array {
   loca.u32(glyf.size);
   // Fixed revision and timestamp make equal inputs reproducible.
   const stamp = 3880915200; // 2026-12-24 UTC, in seconds since 1904-01-01
-  const head = new Bytes().u32(0x10000, 328, 0, 0x5f0f3cf5).u16(3, 1440)
+  const head = new Bytes().u32(
+    0x10000,
+    Math.round(revision * 65536 / 1000),
+    0,
+    0x5f0f3cf5,
+  ).u16(3, 1440)
     .u32(0, stamp, 0, stamp).i16(...bounds(corners))
     .u16(0, 8).i16(2, 1, 0);
   const hhea = new Bytes().u32(0x10000).i16(ascent, descent, 0)
@@ -233,7 +288,7 @@ export function makeFont(face: Face): Uint8Array {
   );
   const tables = Object.entries({
     "OS/2": metrics(face),
-    cmap: characterMap(face.glyphs),
+    cmap,
     glyf,
     head,
     hhea,

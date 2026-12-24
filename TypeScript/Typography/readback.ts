@@ -1,4 +1,10 @@
-import type { Face, Point } from "./source.ts";
+import {
+  type Face,
+  fontVersion,
+  type Point,
+  revision,
+  unicodeRanges,
+} from "./source.ts";
 
 // This reader accepts the subset emitted for the static trial fonts only.
 // The directory, mapping, metrics and coordinates are decoded from the bytes,
@@ -79,94 +85,162 @@ function readNames(table: DataView) {
   return names;
 }
 
-function readMapping(t: DataView, count: number) {
+// Decode both encodings independently. No group may claim an unlisted scalar.
+export function verifyMapping(t: DataView, glyphs: Face["glyphs"]) {
+  const u16 = (i: number) => t.getUint16(i),
+    u32 = (i: number) => t.getUint32(i);
   expect(
-    t.getUint16(2) === 2 && t.getUint32(8) === 20 && t.getUint32(16) === 20 &&
-      t.getUint16(20) === 4 && t.getUint16(22) === t.byteLength - 20,
-    "cmap header",
+    t.byteLength >= 76 && u32(0) === 4 && u32(4) === 3 && u32(12) === 4 &&
+      u32(20) === 0x30001 && u32(28) === 0x3000a,
+    "cmap records",
   );
-  const n = t.getUint16(26) / 2;
-  expect(n === count && t.byteLength === 36 + n * 8, "segment count");
-  const map = new Map<number, number>();
+  const b = u32(8), f = u32(16);
+  expect(
+    b === 36 && u32(24) === b && u32(32) === f && f + 16 <= t.byteLength &&
+      u16(b) === 4 && u16(b + 2) === f - b && u16(b + 4) === 0,
+    "cmap format 4",
+  );
+  const n = u16(b + 6) / 2, exp = Math.floor(Math.log2(n));
+  expect(
+    Number.isInteger(n) && n >= 1 && f - b === 16 + 8 * n &&
+      u16(b + 8) === 2 ** (exp + 1) &&
+      u16(b + 10) === exp && u16(b + 12) === 2 * n - u16(b + 8) &&
+      u16(b + 14 + 2 * n) === 0,
+    "cmap segment count",
+  );
+  let mapped = 0, prev = -1;
   for (let i = 0; i < n; i++) {
-    const end = t.getUint16(34 + i * 2),
-      start = t.getUint16(36 + 2 * n + i * 2);
-    const gid = (end + t.getInt16(36 + 4 * n + i * 2)) & 65535;
+    const pos = b + 16 + 2 * i;
+    const start = u16(pos + 2 * n),
+      end = u16(pos - 2),
+      delta = t.getInt16(pos + 4 * n);
     expect(
-      start === end && (i === 0 || end > t.getUint16(32 + i * 2)) &&
-        t.getUint16(36 + 6 * n + i * 2) === 0 && !map.has(end),
-      "segment " + i,
+      start > prev && start <= end && u16(pos + 6 * n) === 0,
+      "cmap segment",
     );
-    if (i === n - 1) expect(end === 65535 && gid === 0, "sentinel");
-    else map.set(end, gid);
+    prev = end;
+    if (i === n - 1) {
+      expect(start === 65535 && delta === 1, "cmap sentinel");
+      break;
+    }
+    expect(
+      end < 65535 && mapped + end - start < glyphs.length,
+      "cmap BMP bounds",
+    );
+    for (let code = start; code <= end; code++) {
+      expect(
+        glyphs[mapped].code === code && ((code + delta) & 65535) === mapped + 1,
+        "character BMP",
+      );
+      mapped++;
+    }
   }
-  return map;
+  expect(
+    mapped === glyphs.length || glyphs[mapped].code > 65535,
+    "cmap BMP coverage",
+  );
+  const groups = u32(f + 12);
+  expect(
+    u32(f) === 0xc0000 && u32(f + 4) === 16 + 12 * groups &&
+      f + u32(f + 4) === t.byteLength && u32(f + 8) === 0,
+    "cmap format 12",
+  );
+  mapped = 0;
+  prev = -1;
+  for (let i = 0; i < groups; i++) {
+    const pos = f + 16 + i * 12,
+      start = u32(pos),
+      end = u32(pos + 4),
+      gid = u32(pos + 8);
+    expect(
+      start > prev && start <= end && end <= 0x10ffff &&
+        (end < 0xd800 || start > 0xdfff) &&
+        gid === mapped + 1 && gid + end - start <= glyphs.length,
+      "cmap group",
+    );
+    prev = end;
+    for (let code = start; code <= end; code++) {
+      expect(
+        (code & 65535) < 0xfffe && glyphs[mapped++].code === code,
+        "character format 12",
+      );
+    }
+  }
+  expect(mapped === glyphs.length, "cmap coverage");
 }
 
-function readContours(t: DataView): Point[][] {
+// Compare each delta directly with the original point. The .notdef glyph
+// has no source entry, but its structure, bounds and flags are still checked.
+function verifyContours(t: DataView, expected?: Point[][]) {
   const n = t.getInt16(0);
   expect(n > 0 && 12 + n * 2 < t.byteLength, "simple glyph");
-  let pos = 10;
-  const ends: number[] = [];
-  while (ends.length < n) {
-    const end = t.getUint16(pos);
-    expect(end - (ends.at(-1) ?? -1) >= 3, "contour length");
-    ends.push(end);
+  if (expected) expect(n === expected.length, "outline count");
+  let pos = 10, size = 0;
+  for (let i = 0; i < n; i++) {
+    const next = t.getUint16(pos) + 1;
+    expect(next - size >= 3, "contour length");
+    if (expected) expect(next - size === expected[i].length, "outline length");
+    size = next;
     pos += 2;
   }
   expect(t.getUint16(pos) === 0, "unexpected instructions");
   pos += 2;
-  const size = ends[n - 1] + 1;
   const stop = pos + size * 5;
   expect(stop <= t.byteLength && t.byteLength - stop < 4, "glyph size");
   for (let i = 0; i < size; i++) {
-    const flag = t.getUint8(pos++);
-    expect(flag === 1 || (i === 0 && flag === 0x41), "point flag");
+    expect(t.getUint8(pos++) === (i === 0 && n > 1 ? 0x41 : 1), "point flag");
   }
-  const points: Point[] = Array.from({ length: size }, () => [0, 0]);
   for (const axis of [0, 1]) {
     let p = 0, min = Infinity, max = -Infinity;
-    for (const point of points) {
+    let loop = 0, point = 0;
+    for (let i = 0; i < size; i++) {
       p += t.getInt16(pos);
       pos += 2;
-      point[axis] = p;
+      if (expected) {
+        expect(p === expected[loop][point][axis], "outline coordinate");
+        if (++point === expected[loop].length) {
+          loop++;
+          point = 0;
+        }
+      }
       min = Math.min(min, p);
       max = Math.max(max, p);
     }
     expect(
-      min === t.getInt16(2 + 2 * axis) &&
-        max === t.getInt16(6 + 2 * axis),
+      min === t.getInt16(2 + 2 * axis) && max === t.getInt16(6 + 2 * axis),
       "glyph bounds",
     );
   }
-  return ends.map((end, i) =>
-    points.slice(i === 0 ? 0 : ends[i - 1] + 1, end + 1)
-  );
+  while (pos < t.byteLength) expect(t.getUint8(pos++) === 0, "glyph padding");
 }
 
 export function verifyFont(bytes: Uint8Array, face: Face) {
   const table = readTables(bytes);
   const head = table("head", 54), os = table("OS/2", 96);
   expect(
-    head.getUint32(4) === 328 && head.getUint32(12) === 0x5f0f3cf5 &&
+    head.getUint32(4) === Math.round(revision * 65.536) &&
+      head.getUint32(12) === 0x5f0f3cf5 &&
       head.getUint16(18) === 1440 &&
       head.getInt16(50) === 1,
     "head",
   );
   const names = readNames(table("name"));
-  expect(names.get(5) === "Version 0.005", "version");
+  expect(names.get(5) === "Version " + fontVersion, "version");
+  verifyMapping(table("cmap"), face.glyphs);
+  const last = face.glyphs.at(-1)!.code;
   expect(
-    os.getUint32(42) === 0x80000003 && os.getUint32(46) === 0x0807a0e0 &&
-      os.getUint32(50) === 0x10 && os.getUint32(54) === 0 &&
-      os.getUint16(64) === 0x20 &&
-      os.getUint16(66) === 0xffe5,
+    unicodeRanges(face.glyphs).every((word, i) =>
+      os.getUint32(42 + i * 4) === word
+    ) &&
+      os.getUint16(64) === Math.min(face.glyphs[0].code, 65535) &&
+      os.getUint16(66) === Math.min(last, 65535),
     "Unicode ranges",
   );
   expect(
     names.get(16) === face.family && names.get(8) === "Adlaire Group" &&
       names.get(4) === face.family + " " + names.get(17) &&
       names.get(6) === face.family.replaceAll(" ", "") + "-" + names.get(17) &&
-      names.get(3) === "Adlaire Group:0.005:" + names.get(6),
+      names.get(3) === "Adlaire Group:" + fontVersion + ":" + names.get(6),
     "family",
   );
   expect(
@@ -191,14 +265,13 @@ export function verifyFont(bytes: Uint8Array, face: Face) {
     "vertical metrics",
   );
   expect(
-    count === 738 && count === face.glyphs.length + 1 &&
+    count === face.glyphs.length + 1 &&
       hhea.getUint16(34) === count,
     "glyph count",
   );
   const offsets = table("loca", 4 * (count + 1)),
     data = table("glyf"),
     metrics = table("hmtx", 4 * count);
-  const mapping = readMapping(table("cmap"), count);
   expect(
     offsets.getUint32(0) === 0 &&
       offsets.getUint32(4 * count) === data.byteLength,
@@ -212,7 +285,6 @@ export function verifyFont(bytes: Uint8Array, face: Face) {
     );
     const glyph = face.glyphs[i - 1];
     if (i > 0) {
-      expect(mapping.get(glyph.code) === i, "character " + glyph.code);
       expect(
         glyph.advance > 0 && metrics.getUint16(i * 4) === glyph.advance,
         "advance " + glyph.code,
@@ -233,12 +305,7 @@ export function verifyFont(bytes: Uint8Array, face: Face) {
       data.byteOffset + offset,
       end - offset,
     );
-    const contours = readContours(record);
+    verifyContours(record, glyph?.contours);
     expect(metrics.getInt16(i * 4 + 2) === record.getInt16(2), "side bearing");
-    if (i === 0) continue;
-    expect(
-      JSON.stringify(contours) === JSON.stringify(glyph.contours),
-      "outline " + glyph.code,
-    );
   }
 }
