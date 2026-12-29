@@ -14,7 +14,6 @@ type Sheet = {
   additions: Drawing[];
 };
 
-const donors = [..."àáâãāăċäåőčḄșçąḆ≠がパ"];
 const marks = [
   0x300,
   0x301,
@@ -182,6 +181,7 @@ export function mapDrawings<T>(
   rows: string[],
   consume: (face: Face, index: number) => T,
 ): T[] {
+  const donors = new Map<number, number>();
   const required = new Map<string, string>();
   const numbers = new Map<number, string>();
   const codes = new Set<number>();
@@ -203,6 +203,16 @@ export function mapDrawings<T>(
         !codes.has(code),
       "ledger row " + number,
     );
+    if (isMark(code)) {
+      const parts = [...usage.normalize("NFD")];
+      const donor = usage.codePointAt(0)!;
+      check(
+        [...usage].length === 1 && codes.has(donor) && parts.length === 2 &&
+          parts[1].codePointAt(0) === code && !donors.has(code),
+        "mark donor " + number,
+      );
+      donors.set(code, donor);
+    }
     codes.add(code);
     numbers.set(code, number);
     if (marks === "―") continue;
@@ -219,7 +229,7 @@ export function mapDrawings<T>(
     codes.size === characterCount && required.size === 131,
     "expected " + characterCount + " ledger characters and 131 drawings",
   );
-  if (revision === 16) {
+  if (revision >= 16) {
     check(
       marks.every((m, i) => numbers.get(m) === String(10001 + i)),
       "mark ledger",
@@ -242,9 +252,9 @@ export function mapDrawings<T>(
   check(
     hasKeys(source, ["version", "status", "faces"]) &&
       source.version === revision &&
-      Number.isInteger(revision) && revision >= 7 && revision <= 16 &&
+      Number.isInteger(revision) && revision >= 7 && revision <= 17 &&
       characterCount ===
-        (revision === 16
+        (revision >= 16
           ? 10019
           : revision >= 12
           ? 10000
@@ -326,7 +336,7 @@ export function mapDrawings<T>(
       // Marks are drawn relative to the end of a preceding cell.
       let offset = wide && i !== 3 ? 120 : 0;
       if (mark) {
-        const donor = donors[marks.indexOf(code)].codePointAt(0)!;
+        const donor = donors.get(code)!;
         const original = face.additions.find((g) =>
           g.id === "g" + i + "x" + donor
         );

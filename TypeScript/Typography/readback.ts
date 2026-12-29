@@ -212,17 +212,32 @@ function verifyContours(t: DataView, expected: Point[][]) {
   }
   expect(t.getUint16(pos) === 0, "unexpected instructions");
   pos += 2;
-  const stop = pos + size * 5;
-  expect(stop <= t.byteLength && t.byteLength - stop < 4, "glyph size");
+  const flags = pos;
+  expect(pos + size <= t.byteLength, "glyph size");
   for (let i = 0; i < size; i++) {
-    expect(t.getUint8(pos++) === (i === 0 && n > 1 ? 0x41 : 1), "point flag");
+    expect(
+      (t.getUint8(pos++) & 0xc9) === (i === 0 && n > 1 ? 0x41 : 1),
+      "point flag",
+    );
   }
   for (const axis of [0, 1]) {
     let p = 0, min = Infinity, max = -Infinity;
     let loop = 0, point = 0;
     for (let i = 0; i < size; i++) {
-      p += t.getInt16(pos);
-      pos += 2;
+      const flag = t.getUint8(flags + i);
+      const same = !!(flag & (16 << axis));
+      if (flag & (2 << axis)) {
+        expect(pos < t.byteLength, "short delta");
+        const magnitude = t.getUint8(pos++);
+        expect(magnitude !== 0, "noncanonical short delta");
+        p += same ? magnitude : -magnitude;
+      } else if (!same) {
+        expect(pos + 2 <= t.byteLength, "long delta");
+        const delta = t.getInt16(pos);
+        pos += 2;
+        expect(Math.abs(delta) > 255, "noncanonical long delta");
+        p += delta;
+      }
       expect(p === expected[loop][point][axis], "outline coordinate");
       if (++point === expected[loop].length) {
         loop++;
@@ -236,6 +251,7 @@ function verifyContours(t: DataView, expected: Point[][]) {
       "glyph bounds",
     );
   }
+  expect(t.byteLength - pos < 4, "glyph size");
   while (pos < t.byteLength) expect(t.getUint8(pos++) === 0, "glyph padding");
   return size;
 }
@@ -256,14 +272,13 @@ function fixedWords(
 
 // Build a reverse index independent of the writer's group and set offsets.
 function expectedPairs(face: Face) {
-  const ids = new Map(
-    face.glyphs.map((g, i) => [String.fromCodePoint(g.code), i + 1]),
-  );
+  const ids = new Map(face.glyphs.map((g, i) => [g.code, i + 1]));
   const pairs = new Map<number, number>();
-  for (const [text, id] of ids) {
-    const parts = [...text.normalize("NFD")];
-    if (parts.length !== 2 || !isMark(parts[1].codePointAt(0)!)) continue;
-    const base = ids.get(parts[0]), mark = ids.get(parts[1]);
+  for (const [code, id] of ids) {
+    const parts = String.fromCodePoint(code).normalize("NFD");
+    if (parts.length !== 2 || !/\p{M}$/u.test(parts)) continue;
+    const base = ids.get(parts.charCodeAt(0)),
+      mark = ids.get(parts.charCodeAt(1));
     if (base && mark) pairs.set(base * 65536 + mark, id);
   }
   return pairs;
@@ -299,7 +314,10 @@ function verifyComposition(t: DataView, pairs: Map<number, number>) {
     8,
     1,
   ]);
-  const word = (pos: number) => t.getUint16(pos);
+  const word = (pos: number) => {
+    expect(pos + 2 <= t.byteLength, "GSUB bounds");
+    return t.getUint16(pos);
+  };
   const sub = 74, n = word(sub + 4), cov = sub + word(sub + 2);
   expect(
     cov === sub + 6 + 2 * n && word(cov) === 1 && word(cov + 2) === n,
@@ -313,11 +331,14 @@ function verifyComposition(t: DataView, pairs: Map<number, number>) {
     const size = word(set);
     expect(size > 0, "GSUB empty set");
     next = set + 2 + 2 * size;
+    let lastOutput = 0;
     for (let j = 0; j < size; j++) {
       const at = set + word(set + 2 + 2 * j);
       expect(at === next && word(at + 2) === 2, "GSUB ligature");
       const key = base * 65536 + word(at + 4);
       expect(pairs.get(key) === word(at) && pairs.delete(key), "GSUB mapping");
+      expect(word(at) > lastOutput, "GSUB order");
+      lastOutput = word(at);
       next += 6;
     }
   }

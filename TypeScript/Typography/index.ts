@@ -3,8 +3,28 @@ import { digest, type Face, mapSources, verifiedInputs } from "./source.ts";
 import { makeFont } from "./truetype.ts";
 import { verifyFont } from "./readback.ts";
 
+// RTF proof only. Keep every UTF-16 unit explicit, including spaces and
+// combining marks that AppKit may compose when exporting attributed text.
+export function proofRtf(text: string, postScriptName: string, points: number) {
+  if (
+    !/^Adlaire(?:(?:Sans|Round|Serif|Mono)-Regular|Display-ExtraBold)$/.test(
+      postScriptName,
+    ) ||
+    ![12, 14, 16, 24, 48].includes(points)
+  ) throw Error("Invalid proof font or size");
+  let body = "";
+  for (let i = 0; i < text.length; i++) {
+    const unit = text.charCodeAt(i);
+    body += "\\u" + (unit >= 32768 ? unit - 65536 : unit) + " ";
+  }
+  return "{\\rtf1\\ansi\\uc0{\\fonttbl{\\f0\\fnil " + postScriptName +
+    ";}}\\f0\\fs" + points * 2 + " " + body + "}";
+}
+
 function equalBytes(a: Uint8Array, b: Uint8Array) {
-  return a.length === b.length && a.every((v, i) => v === b[i]);
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
 }
 
 function verifyCopy(copy: Uint8Array, original: Uint8Array, face: Face) {

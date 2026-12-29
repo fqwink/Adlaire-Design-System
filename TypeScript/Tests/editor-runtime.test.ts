@@ -3594,3 +3594,47 @@ editorTest(
     );
   },
 );
+
+Deno.test("editor preserves decomposed marks through paste, history and save", async () => {
+  const rows = Deno.readTextFileSync("Docs/Master_Spec");
+  const chars = Array.from(
+    rows.matchAll(/^\| \d+ \| U\+([0-9A-F]+)/gm),
+    (m) => String.fromCodePoint(parseInt(m[1], 16)),
+  );
+  const pairs = chars.filter((c) => [...c.normalize("NFD")].length === 2);
+  assertEquals(pairs.length, 305, "composition cases");
+  const original = pairs.join(" | ");
+  for (
+    const text of [
+      original,
+      original.normalize("NFD"),
+      chars.slice(-19).join(""),
+      "q\u0301あ\u3099e\u0301\u0301 　",
+    ]
+  ) {
+    const [block] = await handlePaste(
+      { type: "text", data: text },
+      createDefaultToolRegistry(),
+    );
+    const editor = createEditor();
+    assert(
+      editor.dispatch({ type: "insert-block", payload: { block } }).changed,
+      "insert",
+    );
+    const expected = { text: [{ type: "text", text }] };
+    assertEquals(editor.getDocument().blocks[0].data, expected, "paste");
+    assert(
+      editor.undo().changed && editor.getDocument().blocks.length === 0,
+      "undo",
+    );
+    assert(editor.redo().changed, "redo");
+    const request = editor.save();
+    assertEquals(request.document.blocks[0].data, expected, "save");
+    const copy = JSON.parse(JSON.stringify(request.document));
+    assertEquals(
+      createEditor({ document: copy }).getDocument().blocks[0].data,
+      expected,
+      "reload",
+    );
+  }
+});

@@ -96,14 +96,25 @@ function writeGlyph(b: Bytes, glyph: Glyph, points: Point[], box: number[]) {
   let end = -1;
   for (const loop of glyph.contours) b.u16(end += loop.length);
   b.u16(0); // instruction length
-  // All points are on the curve. Mark possible stroke overlap on the first flag.
+  // A zero delta takes no bytes. For short deltas the same bit is the sign.
+  let x = 0, y = 0;
   for (let i = 0; i < points.length; i++) {
-    b.byte(i === 0 && glyph.contours.length > 1 ? 0x41 : 1);
+    const p = points[i], dx = p[0] - x, dy = p[1] - y;
+    const flags = (i === 0 && glyph.contours.length > 1 ? 0x41 : 1) |
+      (dx === 0 ? 16 : Math.abs(dx) > 255 ? 0 : dx > 0 ? 18 : 2) |
+      (dy === 0 ? 32 : Math.abs(dy) > 255 ? 0 : dy > 0 ? 36 : 4);
+    b.byte(flags);
+    x = p[0];
+    y = p[1];
   }
-  for (const axis of [0, 1]) {
+  for (let axis = 0; axis < 2; axis++) {
     let last = 0;
     for (const p of points) {
-      b.i16(p[axis] - last);
+      const d = p[axis] - last;
+      if (d !== 0) {
+        if (Math.abs(d) <= 255 && Number.isInteger(d)) b.byte(Math.abs(d));
+        else b.i16(d);
+      }
       last = p[axis];
     }
   }
@@ -244,13 +255,14 @@ const missing: Glyph = {
 export function makeFont(face: Face): Uint8Array {
   const cmap = characterMap(face.glyphs);
   const glyphs = [missing, ...face.glyphs];
-  // Reserve the padded records once. Each simple glyph uses 12 header
-  // bytes, two per contour end and five per point (flag and two deltas).
+  // Estimate storage for short deltas. Bytes grows for larger records.
+  // Each simple glyph uses 12 header
+  // bytes, two per contour end and up to five per point (flag and two deltas).
   let capacity = 0;
   for (const { contours } of glyphs) {
     if (!contours.length) continue;
     let size = 12 + 2 * contours.length;
-    for (const loop of contours) size += 5 * loop.length;
+    for (const loop of contours) size += 3 * loop.length;
     capacity += Math.ceil(size / 4) * 4;
   }
   const glyf = new Bytes(capacity), loca = new Bytes(), hmtx = new Bytes();
