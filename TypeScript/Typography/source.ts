@@ -14,6 +14,32 @@ type Sheet = {
   additions: Drawing[];
 };
 
+const donors = [..."àáâãāăċäåőčḄșçąḆ≠がパ"];
+const marks = [
+  0x300,
+  0x301,
+  0x302,
+  0x303,
+  0x304,
+  0x306,
+  0x307,
+  0x308,
+  0x30a,
+  0x30b,
+  0x30c,
+  0x323,
+  0x326,
+  0x327,
+  0x328,
+  0x331,
+  0x338,
+  0x3099,
+  0x309a,
+];
+export function isMark(code: number) {
+  return marks.includes(code);
+}
+
 export function isSpace(code: number) {
   return code === 0x20 || code === 0x3000;
 }
@@ -37,6 +63,7 @@ const blocks = [
   [1, 0x80, 0xff],
   [2, 0x100, 0x17f],
   [3, 0x180, 0x24f],
+  [6, 0x300, 0x36f],
   [29, 0x1e00, 0x1eff],
   [31, 0x2000, 0x206f],
   [33, 0x20a0, 0x20cf],
@@ -145,6 +172,7 @@ export function parseSources(text: string, rows: string[]): Face[] {
 function ledgerSymbol(code: number) {
   if (code === 0x20) return "半角空白";
   if (code === 0x3000) return "全角空白";
+  if (isMark(code)) return "&#" + code + ";";
   const value = String.fromCodePoint(code);
   return "|&<>\\`".includes(value) ? "&#" + code + ";" : "`" + value + "`";
 }
@@ -191,6 +219,12 @@ export function mapDrawings<T>(
     codes.size === characterCount && required.size === 131,
     "expected " + characterCount + " ledger characters and 131 drawings",
   );
+  if (revision === 16) {
+    check(
+      marks.every((m, i) => numbers.get(m) === String(10001 + i)),
+      "mark ledger",
+    );
+  }
   const targets = [...codes].sort((a, b) => a - b);
   check(
     numbers.get(0x20) === "001" && numbers.get(0x3000) === "509",
@@ -208,9 +242,11 @@ export function mapDrawings<T>(
   check(
     hasKeys(source, ["version", "status", "faces"]) &&
       source.version === revision &&
-      Number.isInteger(revision) && revision >= 7 && revision <= 15 &&
+      Number.isInteger(revision) && revision >= 7 && revision <= 16 &&
       characterCount ===
-        (revision >= 12
+        (revision === 16
+          ? 10019
+          : revision >= 12
           ? 10000
           : [1250, 2000, 4000, 6000, 8000][revision - 7]) &&
       source.status === "prototype" &&
@@ -273,11 +309,13 @@ export function mapDrawings<T>(
       const narrow = code < 128 || (code >= 0xff61 && code <= 0xff9f) ||
         (code >= 0xc0 && code <= 0x24f && code !== 0xd7 && code !== 0xf7) ||
         (code >= 0x1e00 && code <= 0x1eff);
-      const wide = !narrow;
+      const mark = isMark(code);
+      const wide = !narrow && !mark;
       check(
-        Number.isInteger(advance) && advance > 0 && advance <= 1440 &&
-          (!wide || advance === 1440) &&
-          (i !== 3 || advance === (wide ? 1440 : 720)),
+        Number.isInteger(advance) &&
+          (mark ? advance === 0 : advance > 0 && advance <= 1440 &&
+            (!wide || advance === 1440) &&
+            (i !== 3 || advance === (wide ? 1440 : 720))),
         "advance " + id,
       );
       const space = isSpace(code);
@@ -285,7 +323,17 @@ export function mapDrawings<T>(
         Array.isArray(parts) && (space ? parts.length === 0 : parts.length > 0),
         "invalid parts " + id,
       );
-      const offset = wide && i !== 3 ? 120 : 0;
+      // Marks are drawn relative to the end of a preceding cell.
+      let offset = wide && i !== 3 ? 120 : 0;
+      if (mark) {
+        const donor = donors[marks.indexOf(code)].codePointAt(0)!;
+        const original = face.additions.find((g) =>
+          g.id === "g" + i + "x" + donor
+        );
+        check(original, "missing mark source");
+        offset = (original.advance === 1440 && i !== 3 ? 120 : 0) -
+          original.advance;
+      }
       const contours = parts.flatMap(outline).map((loop) => {
         const points: Point[] = [];
         for (const [x, y] of loop) {
@@ -294,7 +342,8 @@ export function mapDrawings<T>(
             1000 - Math.round(y * 10),
           ];
           check(
-            p.every(Number.isSafeInteger) && p[0] >= 0 && p[0] <= advance &&
+            p.every(Number.isSafeInteger) && p[0] >= (mark ? -1440 : 0) &&
+              p[0] <= advance &&
               p[1] >= descent && p[1] <= ascent,
             "bounds " + id,
           );

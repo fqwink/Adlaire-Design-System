@@ -10,12 +10,13 @@
 | 変更や検査の条件を調べる | [作業規則](../AGENTS.md) · [全体仕様](Master_Spec) · [検査契約](../Tools/check/adlaire-design-contracts.json) |
 | 部品とサンプルの対応を調べる | [部品対応表](Component_Contract_Matrix) · [サンプル](../Samples/README.md) |
 | Adlaire Group の5書体を設計・校正する | [用途と内製範囲](Master_Spec#タイポグラフィ) · [共通試験文](Master_Spec#書体の共通試験文) · [検収と復旧](Master_Spec#書体の検収と復旧) |
+| 分解入力での代替表示と桁ずれを調べる | [試作 0.016 の結果](Master_Spec#結合記号の試作結果) · [rev.177 の判定](Master_Spec#rev177-の受け入れ条件) · [305組と結合記号19種](Master_Spec#結合記号と分解表現) · [原稿照合](Brand_Asset_Catalog#結合記号の原稿照合) · [比較手順](../Brand/README.md#分解表現の比較手順) |
 | 5書体の原稿と旧版を確認する | [原稿の登録条件](Brand_Asset_Catalog#書体原稿の登録条件) · [共通8文字の生成試験](Master_Spec#共通8文字の生成試験) · [共通32文字の生成試験](Master_Spec#共通32文字の生成試験) · [原稿の取り扱い](../Brand/README.md#書体の試作原稿) |
 | 初回64文字を校正する | [原稿の差分](Brand_Asset_Catalog#64文字版の原稿照合) · [共通64文字の生成試験](Master_Spec#共通64文字の生成試験) · [社内評価の条件](Master_Spec#書体の検収と復旧) |
 | 513文字版の比較基準を確認する | [追加原稿の内訳](Brand_Asset_Catalog#513文字版の原稿照合) · [生成と復元](Master_Spec#共通513文字の生成試験) · [固定文言の表示](Master_Spec#固定文言の表示試験) |
 | 737文字版の比較基準を調べる | [追加224文字](Master_Spec#追加224文字) · [原稿の差分](Brand_Asset_Catalog#737文字版の原稿照合) · [生成と復元](Master_Spec#共通737文字の生成試験) · [操作文言と記号](Master_Spec#操作文言と記号の表示試験) · [サイズ別の校正](Master_Spec#サイズと描画位置の比較) |
 | 1,000文字版の比較基準を確認する | [追加263文字と台帳番号](Master_Spec#追加263文字) · [原稿の登録条件](Brand_Asset_Catalog#1000文字版の原稿照合) · [生成と復元](Master_Spec#共通1000文字の生成試験) · [文書と業務文言](Master_Spec#文書と業務文言の表示試験) · [半濁点の校正](Master_Spec#半濁点の校正) |
-| 5書体の各10,000文字版を生成する | [収録範囲と試作結果](Master_Spec#共通10000文字の試作結果) · [6段階の計画](Master_Spec#共通10000文字までの拡大計画) · [第1弾の候補と文言](Master_Spec#第1弾の追加候補) · [濁点の校正](Master_Spec#濁点の校正) · [原稿の保全](Brand_Asset_Catalog#拡大時の原稿照合) · [文字対応の生成試験](Master_Spec#拡大時の生成試験) · [段階ごとの判定](Master_Spec#段階ごとの判定) |
+| 5書体の各10,000文字版を参照する | [収録範囲と試作結果](Master_Spec#共通10000文字の試作結果) · [6段階の計画](Master_Spec#共通10000文字までの拡大計画) · [第1弾の候補と文言](Master_Spec#第1弾の追加候補) · [濁点の校正](Master_Spec#濁点の校正) · [原稿の保全](Brand_Asset_Catalog#拡大時の原稿照合) · [文字対応の生成試験](Master_Spec#拡大時の生成試験) · [段階ごとの判定](Master_Spec#段階ごとの判定) |
 | 5書体の字形を校正する | [554文字と描画条件](Master_Spec#10000文字版の字形校正) · [原稿の差分と保護範囲](Brand_Asset_Catalog#校正時の原稿照合) · [画面と文書での比較](../Brand/README.md#校正前後の比較) |
 | 5書体を再校正する | [同形の再評価](Master_Spec#同形の再評価) · [原稿の保全](Brand_Asset_Catalog#再校正時の原稿照合) · [比較手順](../Brand/README.md#再校正の比較手順) · [TTF の再検査](Master_Spec#ttf-の再検査) |
 | 小サイズの同形と文書での表示を検証する | [残る47組と漢字8文字](Master_Spec#小サイズでの字形校正) · [原稿の保護範囲](Brand_Asset_Catalog#小サイズ校正時の原稿照合) · [TTF の固定値](Master_Spec#ttf-の固定値検査) · [画面と文書の校正](../Brand/README.md#小サイズと文書の校正手順) |
@@ -199,7 +200,7 @@
 ## 生成と動作確認の入口
 
 - `Tools/check/generate.sh` は TypeScript 正本から配布物とハッシュを更新する。
-- `sh Tools/check/generate.sh --typography` は [小サイズ校正後の共通10,000文字版](Master_Spec#小サイズ校正の試作結果) の評価用 TTF 5本を `Work/` 内に保存する。[8文字版](Master_Spec#共通8文字の生成試験)、[32文字版](Master_Spec#共通32文字の生成試験)、[64文字版](Master_Spec#共通64文字の生成試験)、[513文字版](Master_Spec#共通513文字の生成試験)、[737文字版](Master_Spec#共通737文字の生成試験)、[1,000文字版](Master_Spec#共通1000文字の生成試験) の輪郭と送り幅は校正箇所の新旧を区別して書体の単体テストで照合する。
+- `sh Tools/check/generate.sh --typography` は [結合記号を含む共通10,019文字版](Master_Spec#結合記号の試作結果) の評価用 TTF 5本を `Work/` 内に保存する。[8文字版](Master_Spec#共通8文字の生成試験)、[32文字版](Master_Spec#共通32文字の生成試験)、[64文字版](Master_Spec#共通64文字の生成試験)、[513文字版](Master_Spec#共通513文字の生成試験)、[737文字版](Master_Spec#共通737文字の生成試験)、[1,000文字版](Master_Spec#共通1000文字の生成試験) の輪郭と送り幅は校正箇所の新旧を区別して書体の単体テストで照合する。
 - `Tools/check/check-assets.sh` は通常検査の一部として SVG とブランド資産を検査する。
 - `Tools/check/check-browser.sh` は `TypeScript/Tests/browser.ts` を一時ページで実行する。リリース検査にも含める。検査範囲は [サンプルの説明](../Samples/README.md) を参照。
 - 通常検査とブラウザ検査は `DOCKER_BIN`、実行パス上の `docker`、macOS の Docker Desktop の順で参照する。明示した実行ファイルが使えない場合は停止する。ブラウザは macOS の Microsoft Edge を既定とし、`BROWSER_BIN` で変更できる。各画面幅の実行上限は実時間で45秒とする。
