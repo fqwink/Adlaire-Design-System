@@ -3,6 +3,7 @@ import {
   descent,
   type Face,
   fontVersion,
+  isMark,
   type Point,
   revision,
   unicodeRanges,
@@ -28,17 +29,18 @@ function checksum(view: DataView, head = false) {
   return total;
 }
 
-function readTables(bytes: Uint8Array) {
+function readTables(bytes: Uint8Array, hasComposition: boolean) {
+  const count = hasComposition ? 11 : 10, limit = 12 + 16 * count;
   const data = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   expect(
-    data.byteLength >= 172 && data.getUint32(0) === 65536 &&
-      data.getUint16(4) === 10 && data.getUint16(6) === 128 &&
-      data.getUint16(8) === 3 && data.getUint16(10) === 32,
+    data.byteLength >= limit && data.getUint32(0) === 65536 &&
+      data.getUint16(4) === count && data.getUint16(6) === 128 &&
+      data.getUint16(8) === 3 && data.getUint16(10) === count * 16 - 128,
     "directory",
   );
   const tables = new Map<string, DataView>();
-  let end = 172, previous = "";
-  for (let i = 12; i < 172; i += 16) {
+  let end = limit, previous = "";
+  for (let i = 12; i < limit; i += 16) {
     const tag = String.fromCharCode(...bytes.subarray(i, i + 4));
     const offset = data.getUint32(i + 8), length = data.getUint32(i + 12);
     expect(
@@ -252,8 +254,81 @@ function fixedWords(
   }
 }
 
+// Build a reverse index independent of the writer's group and set offsets.
+function expectedPairs(face: Face) {
+  const ids = new Map(
+    face.glyphs.map((g, i) => [String.fromCodePoint(g.code), i + 1]),
+  );
+  const pairs = new Map<number, number>();
+  for (const [text, id] of ids) {
+    const parts = [...text.normalize("NFD")];
+    if (parts.length !== 2 || !isMark(parts[1].codePointAt(0)!)) continue;
+    const base = ids.get(parts[0]), mark = ids.get(parts[1]);
+    if (base && mark) pairs.set(base * 65536 + mark, id);
+  }
+  return pairs;
+}
+function verifyComposition(t: DataView, pairs: Map<number, number>) {
+  fixedWords(t, "GSUB", 0, [1, 0, 10, 48, 62, 4]);
+  for (const [i, tag] of ["DFLT", "hani", "kana", "latn"].entries()) {
+    fixedWords(t, "GSUB", 12 + 6 * i, [
+      tag.charCodeAt(0) * 256 + tag.charCodeAt(1),
+      tag.charCodeAt(2) * 256 + tag.charCodeAt(3),
+      26,
+    ]);
+  }
+  fixedWords(t, "GSUB", 36, [
+    4,
+    0,
+    0,
+    65535,
+    1,
+    0,
+    1,
+    0x6363,
+    0x6d70,
+    8,
+    0,
+    1,
+    0,
+    1,
+    4,
+    4,
+    0,
+    1,
+    8,
+    1,
+  ]);
+  const word = (pos: number) => t.getUint16(pos);
+  const sub = 74, n = word(sub + 4), cov = sub + word(sub + 2);
+  expect(
+    cov === sub + 6 + 2 * n && word(cov) === 1 && word(cov + 2) === n,
+    "GSUB coverage",
+  );
+  let next = cov + 4 + 2 * n, prev = 0;
+  for (let i = 0; i < n; i++) {
+    const base = word(cov + 4 + 2 * i), set = sub + word(sub + 6 + 2 * i);
+    expect(base > prev && set === next, "GSUB set");
+    prev = base;
+    const size = word(set);
+    expect(size > 0, "GSUB empty set");
+    next = set + 2 + 2 * size;
+    for (let j = 0; j < size; j++) {
+      const at = set + word(set + 2 + 2 * j);
+      expect(at === next && word(at + 2) === 2, "GSUB ligature");
+      const key = base * 65536 + word(at + 4);
+      expect(pairs.get(key) === word(at) && pairs.delete(key), "GSUB mapping");
+      next += 6;
+    }
+  }
+  expect(!pairs.size && next === t.byteLength, "GSUB completeness");
+}
+
 export function verifyFont(bytes: Uint8Array, face: Face) {
-  const table = readTables(bytes);
+  const pairs = expectedPairs(face);
+  const context = pairs.size ? 2 : 1;
+  const table = readTables(bytes, pairs.size > 0);
+  if (pairs.size) verifyComposition(table("GSUB"), pairs);
   const head = table("head", 54), os = table("OS/2", 96);
   expect(
     head.getUint32(0) === 0x10000 &&
@@ -305,7 +380,7 @@ export function verifyFont(bytes: Uint8Array, face: Face) {
   fixedWords(os, "OS/2", 58, [0x2020, 0x2020]); // vendor
   fixedWords(os, "OS/2", 78, [0, 0, 0, 0]); // code page ranges
   fixedWords(os, "OS/2", 90, [0]); // default character
-  fixedWords(os, "OS/2", 94, [1]); // maximum context
+  fixedWords(os, "OS/2", 94, [context]); // maximum context
   expect(os.getUint16(62) === 0xc0, "selection flags");
   expect(os.getInt16(86) === 740, "x height");
   expect(os.getInt16(88) === 1000, "cap height");
@@ -356,6 +431,7 @@ export function verifyFont(bytes: Uint8Array, face: Face) {
   );
   // Accumulate the decoded values independently, including .notdef in the
   // extrema but excluding it from the mean of encoded character widths.
+  let spacing = 0;
   let widthSum = 0, maxAdvance = 0, maxPoints = 0, maxContours = 0;
   let xmin = Infinity, ymin = Infinity, xmax = -Infinity, ymax = -Infinity;
   let minRight = Infinity;
@@ -372,8 +448,10 @@ export function verifyFont(bytes: Uint8Array, face: Face) {
       expect(advance === 720, ".notdef advance");
     } else {
       widthSum += advance;
+      if (advance) spacing++;
       expect(
-        glyph.advance > 0 && advance === glyph.advance,
+        (isMark(glyph.code) ? glyph.advance === 0 : glyph.advance > 0) &&
+          advance === glyph.advance,
         "advance " + glyph.code,
       );
       if (glyph.code === 0x20 || glyph.code === 0x3000) {
@@ -418,7 +496,7 @@ export function verifyFont(bytes: Uint8Array, face: Face) {
     "glyph maxima",
   );
   expect(
-    os.getInt16(2) === Math.round(widthSum / (count - 1)),
+    os.getInt16(2) === (spacing ? Math.round(widthSum / spacing) : 0),
     "average advance",
   );
 }

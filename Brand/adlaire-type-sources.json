@@ -1,5 +1,5 @@
 {
-  "version": 15,
+  "version": 16,
   "status": "prototype",
   "faces": [
     {
@@ -2635,6 +2635,143 @@
           "parts": [
             {"kind": "path", "fill": "currentColor", "fill-rule": "evenodd", "d": "M2 28L18 28L39 82L58 28L73 28L44 105Q36 129 15 129L7 129L7 117L15 117Q26 117 31 103L32 100Z"},
             {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "8.8", "d": "M11 -4L65 -4"}
+          ]
+        },
+        {
+          "id": "g0x768",
+          "number": "10001",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "6.4", "d": "M24.5 -4L45.88 13"}
+          ]
+        },
+        {
+          "id": "g0x769",
+          "number": "10002",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "6.4", "d": "M30.12 13L51.5 -4"}
+          ]
+        },
+        {
+          "id": "g0x770",
+          "number": "10003",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "7.42", "d": "M18.2 15L38 -2L57.8 15"}
+          ]
+        },
+        {
+          "id": "g0x771",
+          "number": "10004",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "7.6", "d": "M15.5 16Q24.05 -2 38 8Q52.85 18 60.5 0"}
+          ]
+        },
+        {
+          "id": "g0x772",
+          "number": "10005",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "8.8", "d": "M11 -4L65 -4"}
+          ]
+        },
+        {
+          "id": "g0x774",
+          "number": "10006",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "8.1", "d": "M14 -5C16.88 13 59.12 13 62 -5"}
+          ]
+        },
+        {
+          "id": "g0x775",
+          "number": "10007",
+          "advance": 0,
+          "parts": [
+            {"kind": "circle", "cx": "36.5", "cy": "4", "r": "9.3", "fill": "currentColor"}
+          ]
+        },
+        {
+          "id": "g0x776",
+          "number": "10008",
+          "advance": 0,
+          "parts": [
+            {"kind": "circle", "cx": "22", "cy": "5", "r": "6.7", "fill": "currentColor"},
+            {"kind": "circle", "cx": "54", "cy": "5", "r": "6.7", "fill": "currentColor"}
+          ]
+        },
+        {
+          "id": "g0x778",
+          "number": "10009",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "5.42", "d": "M47.9 5C47.9 9.97 43.47 14 38 14C32.53 14 28.1 9.97 28.1 5C28.1 0.03 32.53 -4 38 -4C43.47 -4 47.9 0.03 47.9 5Z"}
+          ]
+        },
+        {
+          "id": "g0x779",
+          "number": "10010",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "7.42", "d": "M20.2 13L33.82 -4M42.48 13L56.08 -4"}
+          ]
+        },
+        {
+          "id": "g0x780",
+          "number": "10011",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "6.4", "d": "M18.5 -2L36.5 12L54.5 -2"}
+          ]
+        },
+        {
+          "id": "g0x803",
+          "number": "10012",
+          "advance": 0,
+          "parts": [
+            {"kind": "circle", "cx": "48", "cy": "111", "r": "5.5", "fill": "currentColor"}
+          ]
+        },
+        {
+          "id": "g0x806",
+          "number": "10013",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "6.4", "d": "M40.12 108L31.12 125"}
+          ]
+        },
+        {
+          "id": "g0x807",
+          "number": "10014",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "6.4", "d": "M38.75 99L32 109C54.5 109 45.5 128 26.38 122"}
+          ]
+        },
+        {
+          "id": "g0x808",
+          "number": "10015",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "6.4", "d": "M49.25 99Q22.25 126 48.12 124"}
+          ]
+        },
+        {
+          "id": "g0x817",
+          "number": "10016",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "7.42", "d": "M28.2 115L67.8 115"}
+          ]
+        },
+        {
+          "id": "g0x824",
+          "number": "10017",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "7.6", "d": "M85.2 3.65L34.8 96.35"}
           ]
         },
         {
@@ -5926,6 +6063,22 @@
           "advance": 1440,
           "parts": [
             {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "7.82", "d": "M32.35 26.32Q21.78 64.32 32.35 90.16L38.86 71.16M45.36 46.84 95.78 43.8M77.89 22.52 78.7 62.8Q79.52 84.84 59.19 94.72"}
+          ]
+        },
+        {
+          "id": "g0x12441",
+          "number": "10018",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "10", "d": "M78 -8L87 5M107 -11L116 2"}
+          ]
+        },
+        {
+          "id": "g0x12442",
+          "number": "10019",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "currentColor", "fill-rule": "evenodd", "d": "M117 5C117 16.05 108.05 25 97 25C85.95 25 77 16.05 77 5C77 -6.05 85.95 -15 97 -15C108.05 -15 117 -6.05 117 5ZM109 5C109 11.63 103.63 17 97 17C90.37 17 85 11.63 85 5C85 -1.63 90.37 -7 97 -7C103.63 -7 109 -1.63 109 5Z"}
           ]
         },
         {
@@ -83439,6 +83592,143 @@
           ]
         },
         {
+          "id": "g1x768",
+          "number": "10001",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "round", "stroke-linejoin": "round", "stroke-width": "8.05", "d": "M23.8 -5L49.46 12"}
+          ]
+        },
+        {
+          "id": "g1x769",
+          "number": "10002",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "round", "stroke-linejoin": "round", "stroke-width": "6.6", "d": "M32.12 13L53.5 -4"}
+          ]
+        },
+        {
+          "id": "g1x770",
+          "number": "10003",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "round", "stroke-linejoin": "round", "stroke-width": "6.6", "d": "M22 12L40 -2L58 12"}
+          ]
+        },
+        {
+          "id": "g1x771",
+          "number": "10004",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "round", "stroke-linejoin": "round", "stroke-width": "7.7", "d": "M17.5 16Q26.05 -2 40 8Q54.85 18 62.5 0"}
+          ]
+        },
+        {
+          "id": "g1x772",
+          "number": "10005",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "round", "stroke-linejoin": "round", "stroke-width": "8.7", "d": "M13 -4L67 -4"}
+          ]
+        },
+        {
+          "id": "g1x774",
+          "number": "10006",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "round", "stroke-linejoin": "round", "stroke-width": "8", "d": "M17 -5C19.76 13 60.24 13 63 -5"}
+          ]
+        },
+        {
+          "id": "g1x775",
+          "number": "10007",
+          "advance": 0,
+          "parts": [
+            {"kind": "circle", "cx": "38", "cy": "5", "r": "5.68", "fill": "currentColor"}
+          ]
+        },
+        {
+          "id": "g1x776",
+          "number": "10008",
+          "advance": 0,
+          "parts": [
+            {"kind": "circle", "cx": "24", "cy": "5", "r": "6.8", "fill": "currentColor"},
+            {"kind": "circle", "cx": "56", "cy": "5", "r": "6.8", "fill": "currentColor"}
+          ]
+        },
+        {
+          "id": "g1x778",
+          "number": "10009",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "round", "stroke-linejoin": "round", "stroke-width": "4.82", "d": "M49.0 5C49.0 9.9707 44.9707 14 40.0 14C35.0293 14 31.0 9.9707 31.0 5C31.0 0.029300000000000104 35.0293 -4 40.0 -4C44.9707 -4 49.0 0.029300000000000104 49.0 5Z"}
+          ]
+        },
+        {
+          "id": "g1x779",
+          "number": "10010",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "round", "stroke-linejoin": "round", "stroke-width": "6.6", "d": "M24 13L36.38 -4M44.25 13L56.62 -4"}
+          ]
+        },
+        {
+          "id": "g1x780",
+          "number": "10011",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "round", "stroke-linejoin": "round", "stroke-width": "6.6", "d": "M20 -2L38 12L56 -2"}
+          ]
+        },
+        {
+          "id": "g1x803",
+          "number": "10012",
+          "advance": 0,
+          "parts": [
+            {"kind": "circle", "cx": "49", "cy": "111", "r": "5.68", "fill": "currentColor"}
+          ]
+        },
+        {
+          "id": "g1x806",
+          "number": "10013",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "round", "stroke-linejoin": "round", "stroke-width": "6.6", "d": "M41.12 108L32.12 125"}
+          ]
+        },
+        {
+          "id": "g1x807",
+          "number": "10014",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "round", "stroke-linejoin": "round", "stroke-width": "6.6", "d": "M40.25 99L33.5 109C56 109 47 128 27.88 122"}
+          ]
+        },
+        {
+          "id": "g1x808",
+          "number": "10015",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "round", "stroke-linejoin": "round", "stroke-width": "6.6", "d": "M51.25 99Q24.25 126 50.12 124"}
+          ]
+        },
+        {
+          "id": "g1x817",
+          "number": "10016",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "round", "stroke-linejoin": "round", "stroke-width": "6.6", "d": "M31 113L67 113"}
+          ]
+        },
+        {
+          "id": "g1x824",
+          "number": "10017",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "round", "stroke-linejoin": "round", "stroke-width": "7.07", "d": "M84.48 4.1L35.52 95.9"}
+          ]
+        },
+        {
           "id": "g1x7682",
           "number": "1703",
           "advance": 980,
@@ -86727,6 +87017,22 @@
           "advance": 1440,
           "parts": [
             {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "round", "stroke-linejoin": "round", "stroke-width": "7.54", "d": "M33.23 26.32Q22.99 64.32 33.23 90.16L39.53 71.16M45.83 46.84 94.64 43.8M77.32 22.52 78.11 62.8Q78.9 84.84 59.21 94.72"}
+          ]
+        },
+        {
+          "id": "g1x12441",
+          "number": "10018",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "round", "stroke-linejoin": "round", "stroke-width": "10", "d": "M78 -6L85 4M107 -9L114 1"}
+          ]
+        },
+        {
+          "id": "g1x12442",
+          "number": "10019",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "currentColor", "fill-rule": "evenodd", "d": "M118 4.11C118 14.66 108.6 23.22 97 23.22C85.4 23.22 76 14.66 76 4.11C76 -6.44 85.4 -15 97 -15C108.6 -15 118 -6.44 118 4.11ZM110 4.11C110 10.64 104.18 15.94 97 15.94C89.82 15.94 84 10.64 84 4.11C84 -2.42 89.82 -7.72 97 -7.72C104.18 -7.72 110 -2.42 110 4.11Z"}
           ]
         },
         {
@@ -164370,6 +164676,143 @@
           ]
         },
         {
+          "id": "g2x768",
+          "number": "10001",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "5.6", "d": "M23.5 -4L44.88 13"}
+          ]
+        },
+        {
+          "id": "g2x769",
+          "number": "10002",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "6.5", "d": "M28.33 13L51.85 -4"}
+          ]
+        },
+        {
+          "id": "g2x770",
+          "number": "10003",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "6.5", "d": "M17.2 15L37 -2L56.8 15"}
+          ]
+        },
+        {
+          "id": "g2x771",
+          "number": "10004",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "6.8", "d": "M14.5 16Q23.05 -2 37 8Q51.85 18 59.5 0"}
+          ]
+        },
+        {
+          "id": "g2x772",
+          "number": "10005",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "7.7", "d": "M10 -4L64 -4"}
+          ]
+        },
+        {
+          "id": "g2x774",
+          "number": "10006",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "7.6", "d": "M13 -5C15.88 13 58.12 13 61 -5"}
+          ]
+        },
+        {
+          "id": "g2x775",
+          "number": "10007",
+          "advance": 0,
+          "parts": [
+            {"kind": "circle", "cx": "36.5", "cy": "1", "r": "11", "fill": "currentColor"}
+          ]
+        },
+        {
+          "id": "g2x776",
+          "number": "10008",
+          "advance": 0,
+          "parts": [
+            {"kind": "circle", "cx": "21", "cy": "5", "r": "6.4", "fill": "currentColor"},
+            {"kind": "circle", "cx": "53", "cy": "5", "r": "6.4", "fill": "currentColor"}
+          ]
+        },
+        {
+          "id": "g2x778",
+          "number": "10009",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "4.74", "d": "M46.9 5C46.9 9.97 42.47 14 37 14C31.53 14 27.1 9.97 27.1 5C27.1 0.03 31.53 -4 37 -4C42.47 -4 46.9 0.03 46.9 5Z"}
+          ]
+        },
+        {
+          "id": "g2x779",
+          "number": "10010",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "5.6", "d": "M21 13L33.38 -4M41.25 13L53.62 -4"}
+          ]
+        },
+        {
+          "id": "g2x780",
+          "number": "10011",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "6.5", "d": "M18.9 -2L36.5 15L54.1 -2"}
+          ]
+        },
+        {
+          "id": "g2x803",
+          "number": "10012",
+          "advance": 0,
+          "parts": [
+            {"kind": "circle", "cx": "50", "cy": "111", "r": "4.82", "fill": "currentColor"}
+          ]
+        },
+        {
+          "id": "g2x806",
+          "number": "10013",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "5.6", "d": "M37.62 108L28.62 125"}
+          ]
+        },
+        {
+          "id": "g2x807",
+          "number": "10014",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "5.6", "d": "M38.75 99L32 109C54.5 109 45.5 128 26.38 122"}
+          ]
+        },
+        {
+          "id": "g2x808",
+          "number": "10015",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "5.6", "d": "M48.25 99Q21.25 126 47.12 124"}
+          ]
+        },
+        {
+          "id": "g2x817",
+          "number": "10016",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "5.6", "d": "M32 113L68 113"}
+          ]
+        },
+        {
+          "id": "g2x824",
+          "number": "10017",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "6.92", "d": "M85.68 2.75L34.32 97.25"}
+          ]
+        },
+        {
           "id": "g2x7682",
           "number": "1703",
           "advance": 1000,
@@ -167829,6 +168272,22 @@
           "parts": [
             {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "6.88", "d": "M32.71 26.32Q22.28 64.32 32.71 90.16L39.13 71.16M77.66 22.52 78.46 62.8Q79.26 84.84 59.2 94.72"},
             {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "4.22", "d": "M45.55 46.84 95.31 43.8"}
+          ]
+        },
+        {
+          "id": "g2x12441",
+          "number": "10018",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "9", "d": "M78 -8L87 5M107 -11L116 2"}
+          ]
+        },
+        {
+          "id": "g2x12442",
+          "number": "10019",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "currentColor", "fill-rule": "evenodd", "d": "M117 5C117 18 110 25 97 25C84 25 77 18 77 5C77 -8 84 -15 97 -15C110 -15 117 -8 117 5ZM109 5C109 12.8 104.8 17 97 17C89.2 17 85 12.8 85 5C85 -2.8 89.2 -7 97 -7C104.8 -7 109 -2.8 109 5Z"}
           ]
         },
         {
@@ -286936,6 +287395,143 @@
           ]
         },
         {
+          "id": "g3x768",
+          "number": "10001",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "8.32", "d": "M20.07 -5L45.3 12"}
+          ]
+        },
+        {
+          "id": "g3x769",
+          "number": "10002",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "8.32", "d": "M26.7 12L51.93 -5"}
+          ]
+        },
+        {
+          "id": "g3x770",
+          "number": "10003",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "7.31", "d": "M16.2 15L36 -2L55.8 15"}
+          ]
+        },
+        {
+          "id": "g3x771",
+          "number": "10004",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "7.4", "d": "M13.5 16Q22.05 -2 36 8Q50.85 18 58.5 0"}
+          ]
+        },
+        {
+          "id": "g3x772",
+          "number": "10005",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "8.9", "d": "M9 -4L63 -4"}
+          ]
+        },
+        {
+          "id": "g3x774",
+          "number": "10006",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "8.2", "d": "M12 -5C14.88 13 57.12 13 60 -5"}
+          ]
+        },
+        {
+          "id": "g3x775",
+          "number": "10007",
+          "advance": 0,
+          "parts": [
+            {"kind": "circle", "cx": "36", "cy": "4", "r": "9.3", "fill": "currentColor"}
+          ]
+        },
+        {
+          "id": "g3x776",
+          "number": "10008",
+          "advance": 0,
+          "parts": [
+            {"kind": "circle", "cx": "20", "cy": "5", "r": "6.7", "fill": "currentColor"},
+            {"kind": "circle", "cx": "52", "cy": "5", "r": "6.7", "fill": "currentColor"}
+          ]
+        },
+        {
+          "id": "g3x778",
+          "number": "10009",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "4.6", "d": "M45.0 5C45.0 9.9707 40.9707 14 36.0 14C31.0293 14 27.0 9.9707 27.0 5C27.0 0.029300000000000104 31.0293 -4 36.0 -4C40.9707 -4 45.0 0.029300000000000104 45.0 5Z"}
+          ]
+        },
+        {
+          "id": "g3x779",
+          "number": "10010",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "6.3", "d": "M18 13L30.38 -4M38.25 13L50.62 -4"}
+          ]
+        },
+        {
+          "id": "g3x780",
+          "number": "10011",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "6.3", "d": "M18 -2L36 12L54 -2"}
+          ]
+        },
+        {
+          "id": "g3x803",
+          "number": "10012",
+          "advance": 0,
+          "parts": [
+            {"kind": "circle", "cx": "36", "cy": "111", "r": "5.42", "fill": "currentColor"}
+          ]
+        },
+        {
+          "id": "g3x806",
+          "number": "10013",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "6.3", "d": "M41.62 108L32.62 125"}
+          ]
+        },
+        {
+          "id": "g3x807",
+          "number": "10014",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "6.3", "d": "M38.25 99L31.5 109C54 109 45 128 25.88 122"}
+          ]
+        },
+        {
+          "id": "g3x808",
+          "number": "10015",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "6.3", "d": "M47.25 99Q20.25 126 46.12 124"}
+          ]
+        },
+        {
+          "id": "g3x817",
+          "number": "10016",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "7.31", "d": "M16.2 115L55.8 115"}
+          ]
+        },
+        {
+          "id": "g3x824",
+          "number": "10017",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "8.17", "d": "M98.16 0.95L45.84 99.05"}
+          ]
+        },
+        {
           "id": "g3x7682",
           "number": "1703",
           "advance": 720,
@@ -290224,6 +290820,22 @@
           "advance": 1440,
           "parts": [
             {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "8.46", "d": "M40.73 23.71Q28.78 64.75 40.73 92.65L48.09 72.13M55.45 45.87 112.46 42.58M92.23 19.6 93.15 63.1Q94.07 86.91 71.08 97.58"}
+          ]
+        },
+        {
+          "id": "g3x12441",
+          "number": "10018",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "10.6", "d": "M91 -8L100 6M121 -11L130 3"}
+          ]
+        },
+        {
+          "id": "g3x12442",
+          "number": "10019",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "currentColor", "fill-rule": "evenodd", "d": "M135 4.11C135 14.66 125.6 23.22 114 23.22C102.4 23.22 93 14.66 93 4.11C93 -6.44 102.4 -15 114 -15C125.6 -15 135 -6.44 135 4.11ZM127 4.11C127 10.64 121.18 15.94 114 15.94C106.82 15.94 101 10.64 101 4.11C101 -2.42 106.82 -7.72 114 -7.72C121.18 -7.72 127 -2.42 127 4.11Z"}
           ]
         },
         {
@@ -367802,6 +368414,143 @@
           ]
         },
         {
+          "id": "g4x768",
+          "number": "10001",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "8.2", "d": "M33.5 -4L54.88 13"}
+          ]
+        },
+        {
+          "id": "g4x769",
+          "number": "10002",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "8.2", "d": "M39.12 13L60.5 -4"}
+          ]
+        },
+        {
+          "id": "g4x770",
+          "number": "10003",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "8.2", "d": "M29 12L47 -2L65 12"}
+          ]
+        },
+        {
+          "id": "g4x771",
+          "number": "10004",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "9.0", "d": "M24.5 16Q33.05 -2 47 8Q61.85 18 69.5 0"}
+          ]
+        },
+        {
+          "id": "g4x772",
+          "number": "10005",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "10.5", "d": "M20 -4L74 -4"}
+          ]
+        },
+        {
+          "id": "g4x774",
+          "number": "10006",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "9.5", "d": "M22 -5C25 13 69 13 72 -5"}
+          ]
+        },
+        {
+          "id": "g4x775",
+          "number": "10007",
+          "advance": 0,
+          "parts": [
+            {"kind": "circle", "cx": "46", "cy": "5", "r": "7.05", "fill": "currentColor"}
+          ]
+        },
+        {
+          "id": "g4x776",
+          "number": "10008",
+          "advance": 0,
+          "parts": [
+            {"kind": "circle", "cx": "31", "cy": "5", "r": "7.5", "fill": "currentColor"},
+            {"kind": "circle", "cx": "63", "cy": "5", "r": "7.5", "fill": "currentColor"}
+          ]
+        },
+        {
+          "id": "g4x778",
+          "number": "10009",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "5.99", "d": "M56.0 5C56.0 9.9707 51.9707 14 47.0 14C42.0293 14 38.0 9.9707 38.0 5C38.0 0.029300000000000104 42.0293 -4 47.0 -4C51.9707 -4 56.0 0.029300000000000104 56.0 5Z"}
+          ]
+        },
+        {
+          "id": "g4x779",
+          "number": "10010",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "10.58", "d": "M31.5 14L43.88 -3M51.75 14L64.12 -3"}
+          ]
+        },
+        {
+          "id": "g4x780",
+          "number": "10011",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "8.2", "d": "M28 -2L46 12L64 -2"}
+          ]
+        },
+        {
+          "id": "g4x803",
+          "number": "10012",
+          "advance": 0,
+          "parts": [
+            {"kind": "circle", "cx": "56", "cy": "111", "r": "7.05", "fill": "currentColor"}
+          ]
+        },
+        {
+          "id": "g4x806",
+          "number": "10013",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "8.2", "d": "M49.12 108L40.12 125"}
+          ]
+        },
+        {
+          "id": "g4x807",
+          "number": "10014",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "8.2", "d": "M48.25 99L41.5 109C64 109 55 128 35.88 122"}
+          ]
+        },
+        {
+          "id": "g4x808",
+          "number": "10015",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "8.2", "d": "M58.25 99Q31.25 126 57.12 124"}
+          ]
+        },
+        {
+          "id": "g4x817",
+          "number": "10016",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "8.2", "d": "M38 113L74 113"}
+          ]
+        },
+        {
+          "id": "g4x824",
+          "number": "10017",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "11.17", "d": "M85.92 1.4L34.08 98.6"}
+          ]
+        },
+        {
           "id": "g4x7682",
           "number": "1703",
           "advance": 1120,
@@ -371114,6 +371863,22 @@
           "parts": [
             {"kind": "path", "fill": "currentColor", "fill-rule": "evenodd", "d": "M46.11 40.57L93.94 37.53V43.8L87.67 50.07L46.11 53.11Z"},
             {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "14.26", "d": "M33.77 26.32Q23.74 64.32 33.77 90.16L39.94 71.16M76.97 22.52 77.74 62.8Q78.51 84.84 59.23 94.72"}
+          ]
+        },
+        {
+          "id": "g4x12441",
+          "number": "10018",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "12", "d": "M75 -8L84 5M108 -11L117 2"}
+          ]
+        },
+        {
+          "id": "g4x12442",
+          "number": "10019",
+          "advance": 0,
+          "parts": [
+            {"kind": "path", "fill": "currentColor", "fill-rule": "evenodd", "d": "M119 5.02C119 20.04 113.5 25.04 97 25.04C80.5 25.04 75 20.04 75 5.02C75 -10 80.5 -15 97 -15C113.5 -15 119 -10 119 5.02ZM109 5.02C109 13.21 106 15.94 97 15.94C88 15.94 85 13.21 85 5.02C85 -3.17 88 -5.9 97 -5.9C106 -5.9 109 -3.17 109 5.02Z"}
           ]
         },
         {

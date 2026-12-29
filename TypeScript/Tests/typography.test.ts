@@ -5,6 +5,7 @@ import {
   characterCount,
   digest,
   type Face,
+  isMark,
   mapDrawings,
   mapSources,
   outline,
@@ -68,7 +69,7 @@ Deno.test("Typography: five faces cover the ledger, specimen and supplement", as
     );
     assert(
       face.glyphs.every((g) =>
-        g.advance > 0 &&
+        (isMark(g.code) ? g.advance === 0 : g.advance > 0) &&
         ([32, 0x3000].includes(g.code) === (g.contours.length === 0))
       ),
       "only the two spaces can be empty",
@@ -90,7 +91,7 @@ Deno.test("Typography: five faces cover the ledger, specimen and supplement", as
     assert(!widths.has("한"), "unmapped Hangul");
     assertEquals(
       unicodeRanges(face.glyphs),
-      [0xa000000f, 0x0a47e4fa, 16, 0],
+      [0xa000004f, 0x0a47e4fa, 16, 0],
       "OS/2 coverage",
     );
     assert(!widths.has("\u{10ffff}"), "unmapped non-character");
@@ -107,8 +108,10 @@ Deno.test("Typography: five faces cover the ledger, specimen and supplement", as
       assert(
         mono.every((g) =>
           g.advance ===
-            (/^[\x20-\x7e\uff61-\uff9f\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u024f\u1e00-\u1eff]$/u
-                .test(String.fromCodePoint(g.code))
+            (isMark(g.code)
+              ? 0
+              : /^[\x20-\x7e\uff61-\uff9f\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u024f\u1e00-\u1eff]$/u
+                  .test(String.fromCodePoint(g.code))
               ? 720
               : 1440)
         ),
@@ -1359,21 +1362,53 @@ Deno.test("Typography: exact 250 additions and fixed address, contact and symbol
   );
 });
 
-Deno.test("Typography: 10,000 scalars and preserved ledger and drawings for each expansion", async () => {
+Deno.test("Typography: 10,019 scalars and preserved ledger and drawings for each expansion", async () => {
   const { text, rows } = sourceData();
   const codes = ledgerCodes();
   assertEquals([revision, characterCount, rows.length, codes.length], [
-    15,
-    10000,
-    10000,
-    10000,
+    16,
+    10019,
+    10019,
+    10019,
   ], "final prototype");
+  const marks = codes.slice(10000);
+  const pairs: string[] = [];
+  for (const [i, code] of codes.slice(0, 10000).entries()) {
+    const parts = Array.from(
+      String.fromCodePoint(code).normalize("NFD"),
+      (c) => c.codePointAt(0)!,
+    );
+    if (parts.length === 1) continue;
+    assert(
+      parts.length === 2 && marks.includes(parts[1]) &&
+        codes.includes(parts[0]),
+      "missing component",
+    );
+    pairs.push(
+      [
+        String(i + 1).padStart(3, "0"),
+        ...[code, ...parts].map((c) =>
+          c.toString(16).toUpperCase().padStart(4, "0")
+        ),
+      ].join(" "),
+    );
+  }
+  assertEquals(pairs.length, 305, "composition count");
+  assertEquals(
+    await digest(new TextEncoder().encode(pairs.join("\n") + "\n")),
+    "0f8bf39c63bdd0932c0d241f06f4e99b6651e89f93bcc14326e563c0989ec27d",
+    "composition ledger",
+  );
   const han = codes.filter((c) =>
     /^\p{Unified_Ideograph}$/u.test(String.fromCodePoint(c))
   );
   assertEquals(han.length, 9000, "Han coverage");
   assertEquals(codes.filter((c) => c > 0xffff).length, 256, "non-BMP");
-  assertEquals(codes.slice(-2), [0x9825, 0x9847], "ledger 9999 and 10000");
+  assertEquals(
+    codes.slice(9998, 10000),
+    [0x9825, 0x9847],
+    "ledger 9999 and 10000",
+  );
   type Drawing = { number: string; parts: unknown[] };
   const faces: { glyphs: Drawing[]; additions: Drawing[] }[] =
     JSON.parse(text).faces;
@@ -1743,4 +1778,23 @@ Deno.test("Typography: reject bad segments, false mappings, and disagreement bet
     }
     assert(threw, "undetected cmap change " + at);
   }
+});
+
+Deno.test("Typography: ccmp maps each base and mark to its original glyph", () => {
+  const f = sampleFont([0x65, 0xe9, 0x301]);
+  const mark = f.glyphs[2];
+  rejects(() => makeFont(f), "Invalid space or outline");
+  mark.advance = 0;
+  const bytes = makeFont(f);
+  verifyFont(bytes, f);
+  const { rejectField } = corruptionChecks(bytes, f);
+  // One base, one set and one ligature. Recompute both checksums on mutation.
+  rejectField("GSUB", 48, "GSUB");
+  rejectField("GSUB", 80, "GSUB set");
+  rejectField("GSUB", 92, "GSUB mapping");
+  rejectField("GSUB", 94, "GSUB ligature");
+  rejectField("GSUB", 96, "GSUB mapping");
+  rejectField("hmtx", 12, "advance");
+  f.glyphs[0].advance = 0;
+  rejects(() => makeFont(f), "Invalid space or outline");
 });

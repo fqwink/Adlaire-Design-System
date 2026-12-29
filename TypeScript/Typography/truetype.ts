@@ -4,6 +4,7 @@ import {
   type Face,
   fontVersion,
   type Glyph,
+  isMark,
   isSpace,
   type Point,
   revision,
@@ -174,9 +175,52 @@ function names(face: Face) {
   return b;
 }
 
-function metrics(face: Face) {
+// One ccmp ligature lookup shared by default, Han, kana and Latin scripts.
+// Only the shaping engine sees substitutions. Input scalars are untouched.
+function composition(glyphs: Glyph[]) {
+  const ids = new Map(glyphs.map((g, i) => [g.code, i + 1]));
+  const groups = new Map<number, number[][]>();
+  for (const { code } of glyphs) {
+    const seq = Array.from(
+      String.fromCodePoint(code).normalize("NFD"),
+      (c) => c.codePointAt(0)!,
+    );
+    if (seq.length !== 2 || !isMark(seq[1])) continue;
+    const base = ids.get(seq[0]), mark = ids.get(seq[1]);
+    if (!base || !mark) continue;
+    const pairs = groups.get(base) ?? [];
+    pairs.push([ids.get(code)!, mark]);
+    groups.set(base, pairs);
+  }
+  if (!groups.size) return;
+  const bases = [...groups.keys()].sort((a, b) => a - b);
+  const b = new Bytes().u32(0x10000).u16(10, 48, 62);
+  b.u16(4);
+  for (const tag of ["DFLT", "hani", "kana", "latn"]) b.text(tag).u16(26);
+  b.u16(4, 0, 0, 0xffff, 1, 0);
+  b.u16(1).text("ccmp").u16(8, 0, 1, 0);
+  b.u16(1, 4, 4, 0, 1, 8);
+  // LigatureSubst format 1. Set offsets are relative to the subtable.
+  const coverage = 6 + 2 * bases.length;
+  b.u16(1, coverage, bases.length);
+  let offset = coverage + 4 + 2 * bases.length;
+  for (const base of bases) {
+    b.u16(offset);
+    offset += 2 + 8 * groups.get(base)!.length;
+  }
+  b.u16(1, bases.length, ...bases);
+  for (const base of bases) {
+    const pairs = groups.get(base)!;
+    b.u16(pairs.length, ...pairs.map((_, j) => 2 + 2 * pairs.length + 6 * j));
+    for (const [out, mark] of pairs) b.u16(out, 2, mark);
+  }
+  return b;
+}
+
+function metrics(face: Face, context: number) {
   const total = face.glyphs.reduce((sum, g) => sum + g.advance, 0);
-  const average = Math.round(total / face.glyphs.length);
+  const spacing = face.glyphs.filter((g) => g.advance > 0).length;
+  const average = spacing ? Math.round(total / spacing) : 0;
   const b = new Bytes().u16(4).i16(average).u16(face.weight, 5, 0)
     .i16(936, 1008, 0, 202, 936, 1008, 0, 490, 72, 380, 0);
   b.u32(0, 0).u16(0);
@@ -184,7 +228,7 @@ function metrics(face: Face) {
   b.u32(...unicodeRanges(face.glyphs)).text("    ")
     .u16(0xc0, Math.min(65535, face.glyphs[0].code), Math.min(65535, last))
     .i16(ascent, descent, 0).u16(ascent, -descent)
-    .u32(0, 0).i16(740, 1000).u16(0, 0x20, 1);
+    .u32(0, 0).i16(740, 1000).u16(0, 0x20, context);
   return b;
 }
 const missing: Glyph = {
@@ -217,7 +261,8 @@ export function makeFont(face: Face): Uint8Array {
   for (const g of glyphs) {
     const pts = g.contours.flat();
     if (
-      isSpace(g.code) !== (pts.length === 0) || g.advance <= 0 ||
+      isSpace(g.code) !== (pts.length === 0) ||
+      (isMark(g.code) ? g.advance !== 0 : g.advance <= 0) ||
       (g.code === 0x3000 && g.advance !== 1440)
     ) {
       throw Error("Invalid space or outline: " + g.code);
@@ -287,8 +332,10 @@ export function makeFont(face: Face): Uint8Array {
     0,
     0,
   );
+  const gsub = composition(face.glyphs);
   const tables = Object.entries({
-    "OS/2": metrics(face),
+    ...(gsub ? { GSUB: gsub } : {}),
+    "OS/2": metrics(face, gsub ? 2 : 1),
     cmap,
     glyf,
     head,
