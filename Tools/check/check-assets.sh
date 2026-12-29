@@ -199,8 +199,8 @@ faces = source.fetch("faces")
 count = type.fetch("characterCount")
 revision = type.fetch("revision")
 abort("[Typography] expected five current prototypes") unless
-  revision.is_a?(Integer) && (7..16).include?(revision) &&
-  count == (revision == 16 ? 10019 : revision >= 12 ? 10000 : [1250,2000,4000,6000,8000].fetch(revision - 7)) &&
+  revision.is_a?(Integer) && (7..17).include?(revision) &&
+  count == (revision >= 16 ? 10019 : revision >= 12 ? 10000 : [1250,2000,4000,6000,8000].fetch(revision - 7)) &&
   source.fetch("version") == revision && source.fetch("status") == "prototype" && faces.size == 5
 # Compare the specimen and the supplement with the first 64 ledger entries.
 spec = File.read(File.join(root, "Docs/Master_Spec"), encoding: "UTF-8")
@@ -229,7 +229,7 @@ abort("[Typography] unexpected ledger entries") unless codes.uniq.size == count 
   }
 marks = [0x300,0x301,0x302,0x303,0x304,0x306,0x307,0x308,0x30a,0x30b,0x30c,
          0x323,0x326,0x327,0x328,0x331,0x338,0x3099,0x309a]
-abort("[Typography] unexpected marks") if revision == 16 && ledger.values.drop(10000).map(&:hex) != marks
+abort("[Typography] unexpected marks") if revision >= 16 && ledger.values.drop(10000).map(&:hex) != marks
 faces.each_with_index do |face, i|
   originals = face.fetch("glyphs").map { |g| g.fetch("id") }
   needed = codes.map { |code| "g#{i}x#{code}" } - originals

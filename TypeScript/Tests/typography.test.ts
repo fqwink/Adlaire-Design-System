@@ -1,6 +1,6 @@
 import { assert, assertEquals, withGlobals } from "./assertions.ts";
 import { contractBytes } from "../JavaScript/manifest.ts";
-import { generateTrial } from "../Typography/index.ts";
+import { generateTrial, proofRtf } from "../Typography/index.ts";
 import {
   characterCount,
   digest,
@@ -1366,11 +1366,19 @@ Deno.test("Typography: 10,019 scalars and preserved ledger and drawings for each
   const { text, rows } = sourceData();
   const codes = ledgerCodes();
   assertEquals([revision, characterCount, rows.length, codes.length], [
-    16,
+    17,
     10019,
     10019,
     10019,
   ], "final prototype");
+  // Only the version field may change relative to the 0.016 manuscript.
+  assertEquals(
+    await digest(
+      new TextEncoder().encode(text.replace('"version": 17', '"version": 16')),
+    ),
+    "252845c0dd7e8bb780811f04adfc3bf9e99eb78d6391042eb82c93b3aff8a096",
+    "all 50,095 manuscript records",
+  );
   const marks = codes.slice(10000);
   const pairs: string[] = [];
   for (const [i, code] of codes.slice(0, 10000).entries()) {
@@ -1627,7 +1635,7 @@ Deno.test("Typography: detect altered fields even with valid table and file chec
       ["OS/2", 72, "vertical metrics"],
       ["hmtx", 0, ".notdef advance"],
       ["glyf", 24, "outline coordinate"], // outer contour
-      ["glyf", 32, "outline coordinate"], // inner contour
+      ["glyf", 28, "outline coordinate"], // inner contour
     ] as const
   ) {
     rejectField(tag, field, expected);
@@ -1642,7 +1650,12 @@ function corruptionChecks(clean: Uint8Array, face: Face) {
   }
   const start = (tag: string) => view.getUint32(tables.get(tag)! + 8);
   const adjustment = start("head") + 8;
-  function rejectField(tag: string, field: number, expected: string) {
+  function rejectField(
+    tag: string,
+    field: number,
+    expected: string,
+    mutate?: (v: DataView, at: number) => void,
+  ) {
     const copy = clean.slice(), v = new DataView(copy.buffer);
     const sum = (offset: number, length: number) => {
       let result = 0;
@@ -1651,7 +1664,8 @@ function corruptionChecks(clean: Uint8Array, face: Face) {
     };
     const entry = tables.get(tag)!, at = start(tag) + field;
     v.setUint32(adjustment, 0);
-    v.setUint16(at, v.getUint16(at) + 1);
+    if (mutate) mutate(v, at);
+    else v.setUint16(at, v.getUint16(at) + 1);
     v.setUint32(entry + 4, sum(start(tag), v.getUint32(entry + 12)));
     v.setUint32(adjustment, 0xb1b0afba - sum(0, copy.length));
     assertEquals(sum(0, copy.length), 0xb1b0afba, tag + " file checksum");
@@ -1797,4 +1811,74 @@ Deno.test("Typography: ccmp maps each base and mark to its original glyph", () =
   rejectField("hmtx", 12, "advance");
   f.glyphs[0].advance = 0;
   rejects(() => makeFont(f), "Invalid space or outline");
+});
+
+Deno.test("Typography: compact coordinate boundaries and malformed flags", () => {
+  const face = sampleFont([65]);
+  face.glyphs[0].contours = [[
+    [0, 0],
+    [1, -1],
+    [256, 255],
+    [512, 510],
+    [512, 254],
+    [256, -1],
+    [1, 0],
+  ]];
+  const bytes = makeFont(face);
+  verifyFont(bytes, face);
+  const { start, rejectField } = corruptionChecks(bytes, face);
+  const offset = new DataView(bytes.buffer).getUint32(start("loca") + 4);
+  // The first point repeats the origin. The next uses signed short bytes.
+  assertEquals(
+    [...bytes.slice(start("glyf") + offset + 14, start("glyf") + offset + 16)],
+    [49, 23],
+    "zero and signed flags",
+  );
+  rejectField("glyf", offset + 14, "point flag");
+  rejects(() => verifyFont(bytes.slice(0, -4), face), "table bounds");
+});
+
+Deno.test("Typography: reject a mismatched or repeated donor in the ledger", () => {
+  const { text, rows } = sourceData();
+  for (const donor of ["á", "àà", "x"]) {
+    const bad = rows.slice();
+    bad[10000] = bad[10000].replace(" | à | ", " | " + donor + " | ");
+    rejects(() => parseSources(text, bad), "mark donor 10001");
+  }
+});
+
+Deno.test("Typography: enforce ordered, unique GSUB pairs even with repaired checksums", () => {
+  const face = sampleFont([0x65, 0xe8, 0xe9, 0x300, 0x301]);
+  face.glyphs[3].advance = face.glyphs[4].advance = 0;
+  const bytes = makeFont(face);
+  verifyFont(bytes, face);
+  const { rejectField } = corruptionChecks(bytes, face);
+  // With two ligatures the set starts at 88, followed by two offsets.
+  rejectField("GSUB", 88, "GSUB ligature", (v, p) => v.setUint16(p, 1));
+  rejectField("GSUB", 90, "GSUB ligature", (v, p) => v.setUint16(p, 65535));
+  rejectField("GSUB", 94, "GSUB mapping", (v, p) => {
+    v.setUint16(p + 6, v.getUint16(p));
+    v.setUint16(p + 10, v.getUint16(p + 4));
+  });
+  rejectField("GSUB", 94, "GSUB order", (v, p) => {
+    for (const i of [0, 4]) {
+      const first = v.getUint16(p + i);
+      v.setUint16(p + i, v.getUint16(p + i + 6));
+      v.setUint16(p + i + 6, first);
+    }
+  });
+});
+
+Deno.test("Typography: RTF proof preserves every UTF-16 unit without normalization", () => {
+  const pairs = ledgerCodes().map((c) => String.fromCodePoint(c)).filter((c) =>
+    [...c.normalize("NFD")].length === 2
+  ).join(" | ");
+  for (const text of [pairs, pairs.normalize("NFD"), "a 　\\{}𠮷😀\u0301"]) {
+    const rtf = proofRtf(text, "AdlaireMono-Regular", 16);
+    const units = [...rtf.matchAll(/\\u(-?\d+) /g)].map((m) => Number(m[1]));
+    assert(units.every((n) => n >= -32768 && n <= 32767), "signed code units");
+    assertEquals(String.fromCharCode(...units), text, "RTF code units");
+  }
+  rejects(() => proofRtf("a", "x}", 16), "Invalid proof");
+  rejects(() => proofRtf("a", "AdlaireMono-Regular", 0), "Invalid proof");
 });
