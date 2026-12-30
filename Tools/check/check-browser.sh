@@ -27,8 +27,10 @@ if [ "$#" -gt 0 ]; then
     echo "usage: sh Tools/check/check-browser.sh [--typography Work/typography-XXXXXXXX/fonts]" >&2
     exit 1
   fi
-  ruby -rjson -rdigest -rtimeout -ruri - "$browser" "$tmp" "$2" <<'RUBY'
+  result=0
+  ruby -rjson -rdigest -rtimeout -ruri - "$browser" "$tmp" "$2" <<'RUBY' || result=$?
 browser, tmp, dir = ARGV
+$stdout.sync = true
 abort("[TF15] expected a saved trial") unless dir.match?(%r{\AWork/typography-[a-zA-Z0-9]{8}/fonts\z}) &&
   File.realpath(dir) == File.expand_path(dir)
 inventory = JSON.parse(File.read("Tools/check/adlaire-design-contracts.json")).fetch("assetInventory").fetch("typography")
@@ -49,167 +51,280 @@ fonts.each do |record|
   File.binwrite(File.join(tmp, name), data)
 end
 File.write(File.join(tmp,"frame.html"), "<!doctype html><meta charset=utf-8><body></body>")
-reader, output = IO.pipe
-input, writer = IO.pipe
-pid = Process.spawn(browser, "--headless", "--disable-gpu", "--disable-background-networking",
-  "--no-first-run", "--disable-sync", "--remote-debugging-pipe", "--user-data-dir=#{tmp}/trial",
-  "about:blank", 3 => input, 4 => output, pgroup: true)
-input.close
-output.close
-serial = 0
-session = nil
-differences = 0
-call = lambda do |method, params = {}|
-  message = {id: serial += 1, method: method, params: params}
-  message[:sessionId] = session if session
-  writer.write(JSON.generate(message) + "\0")
-  loop do
-    event = JSON.parse(reader.readline("\0").chop)
-    next unless event["id"] == serial
-    abort("[TF15] #{method}: #{event['error']}") if event["error"]
-    break event.fetch("result")
+sample = "AV To Wa |éééé|がパ|議機響鬱≠がパé。"
+lines = {"original" => sample}
+%w[eeee éeee eéee eeeé].each { |word| lines[word] = sample.sub("éééé",word) }
+lines["spaces"] = sample.tr("|"," ")
+lines["slashes"] = sample.tr("|","/")
+lines.transform_values! { |line| line * 2 }
+abort("[TF06] incomplete line controls") unless lines.values.uniq.size == 7
+lines.merge!(lines.transform_keys { |k| "brackets-"+k }.transform_values { |line|
+  line.gsub("議機響鬱≠","「議機響鬱」、≠")
+})
+marks = inventory.fetch("markDonors").keys.map { |code| code.hex.chr("UTF-8") }
+sizes,widths,zooms = inventory.fetch("assessment").values_at("sizes","widths","zoomPercent")
+abort("[TF06] incomplete trial plan") unless lines.values.uniq.size == 14 && marks.uniq.size == 19 &&
+  sizes == [12,14,16,24,48] && widths.uniq.size == 15 && ([120,320]-widths).empty? &&
+  zooms == [100,125,150,200,400]
+failed = 0
+zooms.each do |percent|
+  totals = Hash.new { |h,k| h[k] = Array.new(7,0) }
+  profile = File.join(tmp,"trial-#{percent}")
+  Dir.mkdir(profile)
+  Dir.mkdir(File.join(profile,"Default"))
+  level = Math.log(percent/100.0) / Math.log(1.2)
+  File.write(File.join(profile,"Default","Preferences"), JSON.generate(partition: {default_zoom_level: {x: level}}))
+  reader, output = IO.pipe
+  input, writer = IO.pipe
+  pid = Process.spawn(browser, "--headless", "--disable-gpu", "--disable-background-networking",
+    "--no-first-run", "--disable-sync", "--remote-debugging-pipe", "--user-data-dir=#{profile}",
+    "about:blank", 3 => input, 4 => output, pgroup: true)
+  input.close
+  output.close
+  serial = 0
+  session = nil
+  call = lambda do |method, params = {}|
+    message = {id: serial += 1, method: method, params: params}
+    message[:sessionId] = session if session
+    writer.write(JSON.generate(message) + "\0")
+    loop do
+      event = JSON.parse(reader.readline("\0").chop)
+      next unless event["id"] == serial
+      abort("[TF15] #{method}: #{event['error']}") if event["error"]
+      break event.fetch("result")
+    end
   end
-end
-begin
-  Timeout.timeout(90) do
-    puts "trial-browser #{call.call('Browser.getVersion')['product']}"
-    target = call.call("Target.createTarget", url: "about:blank")
-    session = call.call("Target.attachToTarget", target.merge(flatten: true)).fetch("sessionId")
-    call.call("Page.enable")
-    call.call("DOM.enable")
-    call.call("CSS.enable")
-    evaluate = lambda do |script|
-      r = call.call("Runtime.evaluate", expression: script, awaitPromise: true, returnByValue: true)
-      abort("[TF15] #{r['exceptionDetails']}") if r["exceptionDetails"]
-      r.fetch("result").fetch("value")
-    end
-    navigate = lambda do |file|
-      url = "file://" + URI::DEFAULT_PARSER.escape(File.expand_path(file))
-      response = call.call("Page.navigate", url: url)
-      abort("[TF15] navigation failed") if response["errorText"]
-      sleep 0.05 until evaluate.call("location.href === #{url.to_json} && document.readyState === 'complete'")
-    end
-    call.call("Emulation.setDeviceMetricsOverride", width: 1440, height: 1440, deviceScaleFactor: 1, mobile: false)
-    navigate.call("Samples/design/index.html")
-    evaluate.call('document.fonts.ready.then(()=>true)')
-    root = call.call("DOM.getDocument").fetch("root").fetch("nodeId")
-    heading = call.call("DOM.querySelector", nodeId: root, selector: ".sample-hero h1").fetch("nodeId")
-    used = call.call("CSS.getPlatformFontsForNode", nodeId: heading).fetch("fonts")
-    abort("[D08] missing current heading fonts") if used.empty?
-    puts "current-heading #{used.to_json} comparison=manual"
-    navigate.call(File.join(tmp,"frame.html"))
-    fonts.each do |font|
-      name = font.fetch("filename")
-      ps = name.sub("-400.ttf", "-Regular").sub("-800.ttf", "-ExtraBold")
-      result = evaluate.call(<<~JS)
-        (async () => {
-          const font = new FontFace("#{ps}",'url("./#{name}")');
-          document.fonts.add(await font.load());
-          const pairs = #{JSON.generate(pairs)};
-          const canvas = document.createElement("canvas");
-          canvas.width = 600; canvas.height = 96;
-          const ctx = canvas.getContext("2d",{willReadFrequently:true});
-          document.body.replaceChildren();
-          const differences = [];
-          for (const px of [12,14,16,24,48]) {
-            ctx.font = px+'px #{ps}';
-            const span = document.createElement("div");
-            span.style.font = ctx.font;
-            span.textContent = pairs.join("") + pairs.join("").normalize("NFD") + "議機響鬱AVToWa|。未末口日田目";
-            document.body.append(span);
-            const measure = text => ctx.measureText(text).width;
-            for (const c of pairs) {
-              if (measure(c) !== measure(c.normalize("NFD"))) throw Error("advance "+c+" "+px);
-            }
-            for (const text of ["議機響鬱","AV To Wa","未末口日田目","がパé≠","|éééé|","|がパ|"]) {
+  begin
+    Timeout.timeout(180) do
+      puts "trial-browser #{call.call('Browser.getVersion')['product']}"
+      target = call.call("Target.createTarget", url: "about:blank")
+      session = call.call("Target.attachToTarget", target.merge(flatten: true)).fetch("sessionId")
+      call.call("Page.enable")
+      call.call("DOM.enable")
+      call.call("CSS.enable")
+      evaluate = lambda do |script|
+        r = call.call("Runtime.evaluate", expression: script, awaitPromise: true, returnByValue: true)
+        abort("[TF15] #{r['exceptionDetails']}") if r["exceptionDetails"]
+        r.fetch("result").fetch("value")
+      end
+      navigate = lambda do |file|
+        url = "file://" + URI::DEFAULT_PARSER.escape(File.expand_path(file))
+        response = call.call("Page.navigate", url: url)
+        abort("[TF15] navigation failed") if response["errorText"]
+        sleep 0.05 until evaluate.call("location.href === #{url.to_json} && document.readyState === 'complete'")
+      end
+      call.call("Emulation.setDeviceMetricsOverride", width: 1440, height: 1440, deviceScaleFactor: 1, mobile: false)
+      navigate.call("Samples/design/index.html")
+      evaluate.call('document.fonts.ready.then(()=>true)')
+      root = call.call("DOM.getDocument").fetch("root").fetch("nodeId")
+      heading = call.call("DOM.querySelector", nodeId: root, selector: ".sample-hero h1").fetch("nodeId")
+      used = call.call("CSS.getPlatformFontsForNode", nodeId: heading).fetch("fonts")
+      abort("[D08] missing current heading fonts") if used.empty?
+      puts "current-heading #{used.to_json} comparison=manual"
+      navigate.call(File.join(tmp,"frame.html"))
+      scale, visual, width = evaluate.call("[devicePixelRatio,visualViewport.scale,innerWidth]")
+      puts "trial-zoom #{percent} #{scale} #{visual} #{width}"
+      abort("[TF17] incorrect zoom") unless (scale*100-percent).abs < 0.01 && visual == 1 &&
+        (width*scale-1440).abs < 1
+      fonts.each_with_index do |font,index|
+        name = font.fetch("filename")
+        ps = name.sub("-400.ttf", "-Regular").sub("-800.ttf", "-ExtraBold")
+        modes = %w[normal anywhere group short]
+        modes << "system" if index.zero?
+        result = evaluate.call(<<~JS)
+          (async () => {
+            const font = new FontFace("#{ps}",'url("./#{name}")');
+            document.fonts.add(await font.load());
+            const pairs = #{JSON.generate(pairs)};
+            const canvas = document.createElement("canvas");
+            canvas.width = 600; canvas.height = 96;
+            const ctx = canvas.getContext("2d",{willReadFrequently:true});
+            document.body.replaceChildren();
+            const segmenter = new Intl.Segmenter("ja",{granularity:"grapheme"});
+            const lines = Object.entries(#{lines.to_json});
+            const observations = [], issues = [];
+            let blank = 0, pixelsChanged = 0, mono = 0, markBlank = 0;
+            for (const px of #{sizes.to_json}) {
+              ctx.font = px+'px #{ps}';
+              const span = document.createElement("div");
+              span.style.font = ctx.font;
+              span.textContent = pairs.join("") + pairs.join("").normalize("NFD") +
+                "議機響鬱AVToWa|/e。未末口日田目「」、q１２３1,024.50" + #{marks.to_json}.join("") +
+                lines.map(([,line])=>line+line.normalize("NFD")).join("");
+              document.body.append(span);
+              const measure = text => ctx.measureText(text).width;
               const pixels = value => {
                 ctx.clearRect(0,0,600,96);
-                ctx.fillText(value,12,64);
+                ctx.fillText(value,64,64);
                 return ctx.getImageData(0,0,600,96).data;
               };
-              const a = pixels(text), b = pixels(text.normalize("NFD"));
-              if (!a.some(Boolean) || a.some((v,i)=>v!==b[i])) throw Error("pixels "+text+" "+px);
-            }
-            // Retain the default wrapping result even if a scoped rule fixes it.
-            for (const width of [120,320]) for (const mode of ["normal","anywhere","system","group"]) {
-              const positions = text => {
-                const box = document.createElement("div");
-                box.style.width = width+"px";
-                if (mode === "group") box.style.overflowWrap = "anywhere";
-                box.style.font = mode === "system" ? px+"px sans-serif" : ctx.font;
-                if (mode === "anywhere") box.style.lineBreak = mode;
-                const chunks = mode === "group" ? text.split(/([|][^|]+(?=[|]))/) : [text];
-                const nodes = chunks.map(part => document.createTextNode(part));
-                nodes.forEach((node,i) => {
-                  if (i % 2) {
-                    const word = document.createElement("span");
-                    word.style.cssText = "display:inline-block;max-width:100%;line-break:anywhere";
-                    word.append(node); box.append(word);
-                  } else box.append(node);
-                });
-                if (box.textContent !== text) throw Error("modified input");
-                document.body.append(box);
-                const range = new Range(), result = [];
-                for (const node of nodes) {
-                  for (const {index,segment} of new Intl.Segmenter("ja").segment(node.data)) {
-                    range.setStart(node,index); range.setEnd(node,index+segment.length);
-                    const rect = range.getBoundingClientRect();
-                    result.push([rect.x,rect.y,rect.width]);
-                  }
-                }
-                if (mode === "group" && box.scrollWidth > width) throw Error("group overflow");
-                box.remove();
-                return result;
+              const checkPixels = text => {
+                const a = pixels(text), b = pixels(text.normalize("NFD"));
+                if (!a.some(Boolean) || !b.some(Boolean)) { blank++; issues.push([px,text,"blank"]); }
+                else if (a.some((v,i)=>v!==b[i])) { pixelsChanged++; issues.push([px,text,"pixels"]); }
               };
-              const line = "AV To Wa |éééé|がパ|議機響鬱≠がパé。".repeat(2);
-              const a = positions(line), b = positions(line.normalize("NFD"));
-              if (a.length !== line.length || b.length !== a.length) throw Error("grapheme count");
-              const at = a.findIndex((p,i) => p.some((v,j)=>v!==b[i][j]));
-              if (at >= 0) differences.push([px,width,mode,at,line[at],a[at],b[at],
-                a.findIndex((p,i) => p[1]!==b[i][1])]);
+              for (const c of pairs) {
+                if (measure(c) !== measure(c.normalize("NFD"))) throw Error("advance "+c+" "+px);
+                checkPixels(c);
+              }
+              for (const text of ["議機響鬱","AV To Wa","未末口日田目","がパé≠","|éééé|","|がパ|"]) checkPixels(text);
+              for (const mark of #{marks.to_json}) {
+                for (const text of [mark,mark+mark,"q"+mark+mark]) {
+                  if (!pixels(text).some(Boolean)) { markBlank++; issues.push([px,text,"mark"]); }
+                }
+              }
+              if ("#{ps}"==="AdlaireMono-Regular") {
+                const table = document.createElement("div");
+                table.style.cssText="white-space:pre;tab-size:8";
+                table.style.font=ctx.font;
+                document.body.append(table);
+                const starts = ["001","１２３","é00","é00","が0","が0"].map(label=>{
+                  const row=document.createElement("div");
+                  row.textContent=label+String.fromCharCode(9);
+                  const value=document.createElement("span");
+                  value.textContent="1,024.50";
+                  row.append(value); table.append(row);
+                  return value.getBoundingClientRect().x;
+                });
+                if(new Set(starts).size!==1) { mono++; issues.push([px,starts,"mono"]); }
+                table.remove();
+              }
+              for (const width of #{widths.to_json}) for (const mode of #{modes.to_json}) {
+                const positions = text => {
+                  const box = document.createElement("div");
+                  box.style.width = width+"px";
+                  if (mode === "group" || mode === "short") box.style.overflowWrap = "anywhere";
+                  box.style.font = mode === "system" ? px+"px sans-serif" : ctx.font;
+                  if (mode === "anywhere") box.style.lineBreak = mode;
+                  const chunks = mode === "short" ? text.split(/([|/][^ |/。、「」]+(?=[|/]))/) :
+                    mode === "group" ? text.split(/([|/][^|/]+(?=[|/]))/) : [text];
+                  const nodes = chunks.map(part => document.createTextNode(part));
+                  nodes.forEach((node,i) => {
+                    if (i % 2) {
+                      const word = document.createElement("span");
+                      word.style.cssText = "display:inline-block;max-width:100%;line-break:anywhere";
+                      word.append(node); box.append(word);
+                    } else box.append(node);
+                  });
+                  if (box.textContent !== text) throw Error("modified input");
+                  document.body.append(box);
+                  const range = new Range(), result = [];
+                  for (const node of nodes) {
+                    for (const {index,segment} of segmenter.segment(node.data)) {
+                      range.setStart(node,index); range.setEnd(node,index+segment.length);
+                      const rect = range.getBoundingClientRect();
+                      result.push({segment,rect:[rect.x,rect.y,rect.width]});
+                    }
+                  }
+                  range.selectNodeContents(box);
+                  if (box.textContent !== text || range.toString()!==text) throw Error("modified selection");
+                  const left = box.getBoundingClientRect().x;
+                  const starts = (p,i) => i>0 && p.rect[1]>result[i-1].rect[1] && p.rect[0]===left;
+                  const errors = [
+                    Math.max(0,box.scrollWidth-width),
+                    result.some((p,i)=>"。、".includes(p.segment) && starts(p,i)),
+                    result.some((p,i)=>"」』）】".includes(p.segment) && starts(p,i)),
+                    result.some((p,i)=>"「『（【".includes(p.segment) && i+1<result.length && result[i+1].rect[1]>p.rect[1])
+                  ];
+                  box.remove();
+                  return [result,errors];
+                };
+                for (const [key,line] of lines) {
+                  const [a,ea] = positions(line), [b,eb] = positions(line.normalize("NFD"));
+                  if (!a.length || a.length !== b.length ||
+                      a.some((p,i) => p.segment.normalize("NFD") !== b[i].segment)) {
+                    throw Error("grapheme mismatch "+key);
+                  }
+                  const at = a.findIndex((p,i) => p.rect.some((v,j)=>v!==b[i].rect[j]));
+                  const detail = at<0 ? null : [at,a[at].segment,a[at].rect,b[at].rect,
+                    a.findIndex((p,i) => p.rect[1]!==b[i].rect[1])];
+                  observations.push([key,px,width,mode,detail,ea,eb]);
+                }
+              }
             }
-          }
-          const control = document.createElement("div");
-          control.style.font = ctx.font; control.textContent = "한"; document.body.append(control);
-          return differences;
-        })()
+            const control = document.createElement("div");
+            control.style.font = ctx.font; control.textContent = "한"; document.body.append(control);
+            return [observations,issues,blank,pixelsChanged,markBlank,mono];
+          })()
       JS
-      root = call.call("DOM.getDocument").fetch("root").fetch("nodeId")
-      ids = call.call("DOM.querySelectorAll", nodeId: root, selector: "body > div").fetch("nodeIds")
-      differences += result.count { |r| r[2] != "system" }
-      puts "measurements #{ps} #{result.group_by { |r| r[2] }.transform_values(&:size)}"
-      puts "layout-differences #{ps} #{result.to_json}"
-      abort("[TF15] missing specimen") unless ids.size == 6
-      ids.each_with_index do |id,i|
-        used = call.call("CSS.getPlatformFontsForNode", nodeId: id).fetch("fonts")
-        abort("[TF15] missing platform data") if used.empty?
-        if i == 5
-          abort("[TF15] missed fallback") unless used.all? { |f| !f["isCustomFont"] && f["glyphCount"] > 0 }
-          puts "fallback #{used.to_json}"
-        else
-          abort("[TF15] #{name}: #{used.inspect}") unless used.size == 1 && used.first["isCustomFont"] &&
-            used.first["postScriptName"] == ps && used.first["glyphCount"] > 0
+        root = call.call("DOM.getDocument").fetch("root").fetch("nodeId")
+        ids = call.call("DOM.querySelectorAll", nodeId: root, selector: "body > div").fetch("nodeIds")
+        result, issues, blank, changed, mark_blank, mono = result
+        failed += issues.size
+        puts "pixel-issues #{ps} #{issues.to_json}" unless issues.empty?
+        plan = sizes.product(widths,modes,lines.keys)
+        abort("[TF06] missing or duplicate measurements for #{ps}") unless
+          result.map { |key,px,width,mode,*_| [px,width,mode,key] } == plan
+        by_input = Hash.new { |h,k| h[k] = [0,0] }
+        result.each do |key,px,width,mode,detail,a,b|
+          problem = [!detail.nil?] + a.zip(b).map { |x,y| [x,y].any? { |v| v && v != 0 } }
+          group = key.start_with?("brackets-") ? "brackets" : "base"
+          if mode == "normal" && group == "base"
+            counts = by_input[key]
+            counts[0] += 1 if detail
+            counts[1] += 1 if detail && [120,320].include?(width)
+          end
+          ["all",([120,320].include?(width) ? "reference" : nil)].compact.each do |range|
+            row = totals[[group,mode,range]]
+            row[0] += 1
+            problem.each_with_index { |v,i| row[i+1] += 1 if v }
+            row[6] += 1 if problem.any?
+          end
+          next unless problem.any?
+          failed += 1 unless mode == "system"
+          # Preserve the two reference widths in full precision for regression analysis.
+          if [120,320].include?(width) && mode == "normal" && group == "base"
+            puts "layout-detail #{percent} #{ps} #{[key,px,width,detail,a,b].to_json}"
+          end
         end
+        puts "layout-counts #{percent} #{ps} #{by_input.to_json}"
+        abort("[TF15] missing specimen") unless ids.size == 6
+        ids.each_with_index do |id,i|
+          used = call.call("CSS.getPlatformFontsForNode", nodeId: id).fetch("fonts")
+          abort("[TF15] missing platform data") if used.empty?
+          if i == 5
+            abort("[TF15] missed fallback") unless used.all? { |f| !f["isCustomFont"] && f["glyphCount"] > 0 }
+            puts "fallback #{used.to_json}"
+          else
+            abort("[TF15] #{name}: #{used.inspect}") unless used.size == 1 && used.first["isCustomFont"] &&
+              used.first["postScriptName"] == ps && used.first["glyphCount"] > 0
+          end
+        end
+        control = result.count { |row| row[3] == "system" }
+        puts "trial-font #{ps} #{font['sha256']} sizes=5 pairs=1525 pixels=1555 blank=#{blank} changed=#{changed} markBlank=#{mark_blank} mono=#{mono} wraps=#{result.size-control} control=#{control}"
       end
-      puts "trial-font #{ps} #{font['sha256']} sizes=5 pairs=1525 pixels=30 wraps=30 control=10"
+      session = nil
+      call.call("Browser.close")
+      Timeout.timeout(5) { reader.read }
     end
-    session = nil
-    call.call("Browser.close")
-    Timeout.timeout(5) { reader.read }
+  ensure
+    writer.close
+    reader.close
+    begin
+      Timeout.timeout(5) { Process.wait(pid) }
+    rescue Timeout::Error
+      Process.kill("KILL", -pid) rescue nil
+      Process.wait(pid)
+    end
   end
-ensure
-  writer.close
-  reader.close
-  begin
-    Timeout.timeout(5) { Process.wait(pid) }
-  rescue Timeout::Error
-    Process.kill("KILL", -pid) rescue nil
-    Process.wait(pid)
+  totals.each do |(group,mode,range),values|
+    expected = 7 * (mode == "system" ? 1 : fonts.size) * sizes.size * (range == "all" ? widths.size : 2)
+    abort("[TF06] incomplete #{group} #{mode}") unless values[0] == expected
+    puts "measurements #{percent} #{group} #{mode} #{range} #{values.join(' ')}"
   end
+  abort("[TF06] incomplete matrix") unless totals.size == 20
 end
-abort("[TF06 TF09] layout differs in #{differences} conditions; distribution blocked") unless differences.zero?
+fonts.each do |record|
+  path = File.join(dir,record.fetch("filename"))
+  abort("[TF15] saved font changed") unless File.realpath(path) == File.expand_path(path) &&
+    File.lstat(path).file? && File.stat(path).nlink == 1 &&
+    Digest::SHA256.file(path).hexdigest == record.fetch("sha256")
+end
+abort("[TF15] inventory changed") unless Dir.children(dir).sort == names.sort
+abort("[TF06 TF09] #{failed} failed conditions; distribution blocked") unless failed.zero?
 RUBY
   [ "$initial_state" = "$(sh Tools/check/generate.sh --inspect-contract)" ] || exit 1
+  [ "$result" -eq 0 ] || exit "$result"
   echo "trial-browser-ok"
   exit 0
 fi

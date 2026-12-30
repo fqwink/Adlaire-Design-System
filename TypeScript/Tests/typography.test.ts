@@ -1,12 +1,16 @@
 import { assert, assertEquals, withGlobals } from "./assertions.ts";
 import { contractBytes } from "../JavaScript/manifest.ts";
 import {
+  compareProofFiles,
+  compareProofText,
   firstTextChange,
   generateTrial,
   proofInputs,
+  proofReport,
   proofRtf,
 } from "../Typography/index.ts";
 import {
+  affectedCodes,
   characterCount,
   digest,
   type Face,
@@ -20,7 +24,11 @@ import {
   unicodeRanges,
 } from "../Typography/source.ts";
 import { makeFont } from "../Typography/truetype.ts";
-import { verifyFont, verifyMapping } from "../Typography/readback.ts";
+import {
+  outlineIssues,
+  verifyFont,
+  verifyMapping,
+} from "../Typography/readback.ts";
 
 function rejects(fn: () => void, expected: string) {
   try {
@@ -1982,7 +1990,9 @@ Deno.test("Typography: eight proof inputs preserve the requested face, size and 
           /\\u(-?\d+) /g,
           (_, unit) => String.fromCharCode(Number(unit)),
         );
-        assertEquals(firstTextChange(text, restored), null, "proof text");
+        const comparison = compareProofText(text, restored);
+        assertEquals(comparison.kind, "exact", "proof text");
+        assertEquals(comparison.first, null, "proof difference");
       }
     }
   }
@@ -2004,5 +2014,197 @@ Deno.test("Typography: distinguish extraction losses from canonical equivalence"
       expected: left.codePointAt(0) ?? null,
       received: right.codePointAt(0) ?? null,
     }, "first changed scalar");
+  }
+});
+
+Deno.test("Typography: RTF readback counts scalars before diagnosis", () => {
+  const { crlf, marks } = proofInputs("");
+  assertEquals(compareProofText(crlf, "a\nb\n\n"), {
+    first: { offset: 1, expected: 13, received: 10 },
+    lengths: { expected: 8, received: 5 },
+    kind: "line-endings",
+  }, "CRLF changes");
+  assertEquals(compareProofText(marks, marks.replace("e\u0301", "é")), {
+    first: { offset: 6, expected: 0x65, received: 0xe9 },
+    lengths: { expected: 10, received: 9 },
+    kind: "canonical",
+  }, "partial composition");
+  for (
+    const [input, output, kind] of [
+      ["𠮷e\u0301", "𠮷é", "canonical"],
+      ["𠮷\t", "𠮷", "whitespace"],
+      ["𠮷", "𠮷。", "other"],
+      ["𠮷é", "𠮷e", "other"],
+      ["𠮷Ａ", "𠮷A", "other"],
+    ]
+  ) {
+    const result = compareProofText(input, output);
+    assertEquals(result.kind, kind, "diagnosis");
+    assertEquals(result.first?.offset, 1, "supplementary prefix");
+    assertEquals(result.lengths, {
+      expected: [...input].length,
+      received: [...output].length,
+    }, "scalar lengths");
+  }
+});
+
+Deno.test("Typography: PDF whitespace and composition never count as matches", () => {
+  for (
+    const [original, extracted, offset] of [
+      ["Adlaire Group　議機響鬱 é≠がパ", "Adlaire Group 議機響鬱 é≠がパ", 13],
+      [
+        "Adlaire  Group　議機響鬱\r\né≠がパ",
+        "Adlaire Group 議機響鬱\né≠がパ",
+        8,
+      ],
+    ] as const
+  ) {
+    for (const form of ["NFC", "NFD"] as const) {
+      const text = original.normalize(form);
+      const result = compareProofText(text, extracted);
+      assertEquals(result.first?.offset, offset, "first space");
+      assertEquals(
+        result.kind,
+        form === "NFC" ? "whitespace" : "canonical-and-whitespace",
+        "combined changes",
+      );
+      assertEquals(result.lengths.received, 23, "extracted length");
+      assertEquals(compareProofText(text, text).kind, "exact", "source");
+    }
+  }
+});
+
+Deno.test("Typography: file comparison preserves BOM and rejects damaged or identical inputs", () => {
+  const dir = Deno.makeTempDirSync({ dir: "/tmp" });
+  const original = dir + "/original", actual = dir + "/readback";
+  try {
+    const bytes = new TextEncoder().encode("\uFEFF𠮷\r\n");
+    Deno.writeFileSync(original, bytes);
+    Deno.writeFileSync(actual, bytes);
+    assertEquals(compareProofFiles(original, actual).kind, "exact", "copy");
+    rejects(() => compareProofFiles(original, original), "distinct");
+    Deno.writeFileSync(actual, bytes.slice(3));
+    assertEquals(compareProofFiles(original, actual).first, {
+      offset: 0,
+      expected: 0xfeff,
+      received: 0x20bb7,
+    }, "missing byte order mark");
+    Deno.writeFileSync(actual, new Uint8Array([0xc0, 0xaf]));
+    let invalid = false;
+    try {
+      compareProofFiles(original, actual);
+    } catch (error) {
+      invalid = error instanceof TypeError;
+    }
+    assert(invalid, "invalid UTF-8 must fail");
+    assertEquals(Deno.readFileSync(original), bytes, "original preserved");
+  } finally {
+    Deno.removeSync(dir, { recursive: true });
+  }
+});
+
+Deno.test("Typography: distinguish repeated segments and crossings from touching edges", () => {
+  const box: Point[] = [[0, 0], [10, 0], [10, 10], [0, 10]];
+  assertEquals(outlineIssues([box, [[10, 10], [3, 7], [4, 2]]]), [], "touch");
+  const cross: Point[] = [[0, 0], [10, 10], [0, 10], [10, 0]];
+  assertEquals(outlineIssues([cross]), [{
+    kind: "crossing",
+    loop: 0,
+    edge: 2,
+    otherLoop: 0,
+    otherEdge: 0,
+  }], "crossing");
+  const dup = outlineIssues([box, [[10, 0], [0, 0], [5, 5]]]);
+  assertEquals(dup, [{
+    kind: "repeated",
+    loop: 1,
+    edge: 0,
+    otherLoop: 0,
+    otherEdge: 0,
+  }], "reversed segment");
+});
+
+Deno.test("Typography: changes propagate through donor and decomposed inputs in ledger order", () => {
+  const codes = ledgerCodes();
+  const targets = affectedCodes([0xe0], codes);
+  assert(
+    targets.includes(0x300) && targets.includes(0xe8) &&
+      !targets.includes(0xe9),
+    "grave vs acute",
+  );
+  assertEquals(
+    targets,
+    codes.filter((c) => targets.includes(c)),
+    "ledger order",
+  );
+  assertEquals(affectedCodes([], codes), [], "empty change");
+  rejects(() => affectedCodes([0x110000], codes), "unknown changed code");
+});
+
+Deno.test("Typography: compare immutable inputs and hash the exact Markdown response", async () => {
+  const dir = await Deno.makeTempDir({ dir: "/tmp" });
+  const a = dir + "/original", b = dir + "/actual";
+  try {
+    Deno.writeTextFileSync(a, "é\r\n");
+    Deno.writeTextFileSync(b, "é\n");
+    const report = await proofReport(a, b);
+    assertEquals(report.code, 1, "line ending");
+    const document = dir + "/proof.rtf";
+    Deno.writeTextFileSync(
+      document,
+      proofRtf("é\r\n", "AdlaireSans-Regular", 12),
+    );
+    const bound = await proofReport(a, b, document);
+    assert(
+      bound.text.includes(await digest(Deno.readFileSync(document))) &&
+        bound.code === 1,
+      "document identity",
+    );
+    let duplicate = false;
+    try {
+      await proofReport(a, b, b);
+    } catch (error) {
+      duplicate = String(error).includes("separate source");
+    }
+    assert(duplicate, "source must not be the readback");
+    assert(
+      report.text.includes(await digest(Deno.readFileSync(a))) &&
+        report.text.includes(await digest(Deno.readFileSync(b))),
+      "both byte digests",
+    );
+    assertEquals(
+      report.sha256,
+      await digest(new TextEncoder().encode(report.text)),
+      "Markdown digest",
+    );
+    Deno.writeTextFileSync(b, "é\r\n");
+    assertEquals((await proofReport(a, b)).code, 0, "match");
+    const read = Deno.readFileSync;
+    for (const target of [a, b]) {
+      let changed = false;
+      const io = {
+        ...Deno,
+        readFileSync(path: string) {
+          const data = read(path);
+          if (path === b && !changed) {
+            changed = true;
+            Deno.writeTextFileSync(target, "è\r\n");
+          }
+          return data;
+        },
+      };
+      await withGlobals({ Deno: io }, () => {
+        rejects(() => compareProofFiles(a, b), "changed");
+        return Promise.resolve();
+      });
+      assertEquals(
+        Deno.readTextFileSync(target),
+        "è\r\n",
+        "concurrent edit preserved",
+      );
+      Deno.writeTextFileSync(target, "é\r\n");
+    }
+  } finally {
+    await Deno.remove(dir, { recursive: true });
   }
 });

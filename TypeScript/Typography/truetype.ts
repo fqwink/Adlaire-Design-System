@@ -383,8 +383,12 @@ export function makeFont(face: Face): Uint8Array {
     ...search(tables.length, 16),
   );
   let pos = 12 + 16 * tables.length, adjust = 0;
+  let tableSum = 0;
   for (const [tag, t] of tables) {
-    directory.text(tag).u32(sum(t), pos, t.size);
+    // sum() already treats the last partial word as zero-padded.
+    const checksum = sum(t);
+    directory.text(tag).u32(checksum, pos, t.size);
+    tableSum = (tableSum + checksum) >>> 0;
     if (tag === "head") adjust = pos + 8;
     pos += t.pad().size;
   }
@@ -392,11 +396,11 @@ export function makeFont(face: Face): Uint8Array {
   // runtime's argument limit even when all individual records are small.
   const data = new Uint8Array(pos);
   data.set(directory.data);
-  let offset = directory.size, checksum = sum(directory);
+  let offset = directory.size;
+  const checksum = (sum(directory) + tableSum) >>> 0;
   for (const [, t] of tables) {
     data.set(t.data, offset);
     offset += t.size;
-    checksum = (checksum + sum(t)) >>> 0;
   }
   new DataView(data.buffer).setUint32(
     adjust,

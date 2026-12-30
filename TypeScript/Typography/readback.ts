@@ -364,6 +364,56 @@ function verifyComposition(t: DataView, pairs: Map<number, number>) {
   expect(!pairs.size && next === t.byteLength, "GSUB completeness");
 }
 
+// Distinct strokes can intentionally overlap. Record only proper crossings
+// within a single loop, and repeated segments in either direction.
+export function outlineIssues(contours: Point[][]) {
+  const issues: {
+    kind: "crossing" | "repeated";
+    loop: number;
+    edge: number;
+    otherLoop: number;
+    otherEdge: number;
+  }[] = [];
+  const seen = new Map<number, [number, number]>();
+  const side = (a: Point, b: Point, c: Point) =>
+    (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  // Coordinates in trial drawings are bounded to [-1440,1440] x [-340,1160].
+  const point = ([x, y]: Point) => (x + 1440) * 2048 + y + 340;
+  for (const [loop, path] of contours.entries()) {
+    for (let edge = 0; edge < path.length; edge++) {
+      const a = path[edge], b = path[(edge + 1) % path.length];
+      const u = point(a), v = point(b);
+      const key = Math.min(u, v) * 8388608 + Math.max(u, v);
+      const prior = seen.get(key);
+      if (prior) {
+        issues.push({
+          kind: "repeated",
+          loop,
+          edge,
+          otherLoop: prior[0],
+          otherEdge: prior[1],
+        });
+      } else seen.set(key, [loop, edge]);
+      for (let j = 0; j < edge - 1; j++) {
+        if (j === 0 && edge === path.length - 1) continue;
+        const c = path[j], d = path[j + 1];
+        if (
+          side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0
+        ) {
+          issues.push({
+            kind: "crossing",
+            loop,
+            edge,
+            otherLoop: loop,
+            otherEdge: j,
+          });
+        }
+      }
+    }
+  }
+  return issues;
+}
+
 export function verifyFont(bytes: Uint8Array, face: Face) {
   const pairs = expectedPairs(face);
   const context = pairs.size ? 2 : 1;

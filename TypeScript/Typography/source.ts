@@ -119,6 +119,28 @@ export function readSources() {
   return mapSources((face) => face);
 }
 
+// A donor edit can change a mark, and a component edit can affect a
+// decomposed input even when its precomposed outline stays the same.
+export function affectedCodes(changed: Iterable<number>, codes: number[]) {
+  const affected = new Set(changed);
+  const available = new Set(codes);
+  for (const code of affected) {
+    check(available.has(code), "unknown changed code");
+  }
+  for (const mark of marks) {
+    const key = mark.toString(16).toUpperCase().padStart(4, "0");
+    const ref = inventory.typography.markDonors[key];
+    if (available.has(mark) && ref && affected.has(ref[1].codePointAt(0))) {
+      affected.add(mark);
+    }
+  }
+  return codes.filter((code) => {
+    const parts = [...String.fromCodePoint(code).normalize("NFD")];
+    return affected.has(code) || (parts.length === 2 &&
+      parts.some((c) => affected.has(c.codePointAt(0)!)));
+  });
+}
+
 // Consume one face at a time so verification need not retain every contour.
 export async function mapSources<T>(consume: (face: Face, index: number) => T) {
   const { data, rows } = await verifiedInputs();
@@ -348,6 +370,7 @@ export function mapDrawings<T>(
   return source.faces.map((face, i) => {
     const glyphs: Glyph[] = [];
     const outlines = new Map<number, Glyph[]>();
+    const originals = new Map(face.additions.map((g) => [g.id, g]));
     for (const drawing of [...face.glyphs, ...face.additions]) {
       const { id, advance, parts } = drawing;
       const code = Number(id.split("x")[1]);
@@ -372,9 +395,7 @@ export function mapDrawings<T>(
       let offset = wide && i !== 3 ? 120 : 0;
       if (mark) {
         const donor = donors.get(code)!;
-        const original = face.additions.find((g) =>
-          g.id === "g" + i + "x" + donor
-        );
+        const original = originals.get("g" + i + "x" + donor);
         check(
           original && original.number === numbers.get(donor),
           "missing mark source",
@@ -426,6 +447,11 @@ export function mapDrawings<T>(
       }
       glyphs.push(glyph);
     }
+    // This is the private parsed sheet. Release its paths before allocating
+    // the TrueType tables, without touching the caller's source or glyphs.
+    face.glyphs.length = face.additions.length = 0;
+    originals.clear();
+    outlines.clear();
     return consume({
       family: face.family,
       weight: face.weight,
