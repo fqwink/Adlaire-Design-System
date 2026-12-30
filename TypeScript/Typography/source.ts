@@ -176,12 +176,42 @@ function ledgerSymbol(code: number) {
   return "|&<>\\`".includes(value) ? "&#" + code + ";" : "`" + value + "`";
 }
 
+// Most donors end in the mark itself. The diaeresis has two dots and
+// the slash of ≠ is the last subpath of the same stroke as the two bars.
+function checkMarkParts(code: number, drawing: Drawing, donor: Drawing) {
+  const label = "mark parts " + drawing.id;
+  const count = code === 0x308 ? 2 : 1;
+  check(drawing.parts.length === count && Array.isArray(donor.parts), label);
+  const expected = donor.parts.slice(-count);
+  if (code === 0x338) {
+    const path = expected[0]?.d;
+    check(
+      donor.parts.length === 1 && typeof path === "string" &&
+        path.split("M").length === 4,
+      label,
+    );
+    expected[0] = { ...expected[0], d: path.slice(path.lastIndexOf("M")) };
+  } else {
+    check(donor.parts.length > count, label);
+  }
+  check(
+    expected.every((part, i) =>
+      hasKeys(drawing.parts[i], Object.keys(part)) &&
+      Object.entries(part).every(([key, value]) =>
+        drawing.parts[i][key] === value
+      )
+    ),
+    label,
+  );
+}
+
 export function mapDrawings<T>(
   text: string,
   rows: string[],
   consume: (face: Face, index: number) => T,
 ): T[] {
   const donors = new Map<number, number>();
+  const references = inventory.typography.markDonors;
   const required = new Map<string, string>();
   const numbers = new Map<number, string>();
   const codes = new Set<number>();
@@ -206,8 +236,12 @@ export function mapDrawings<T>(
     if (isMark(code)) {
       const parts = [...usage.normalize("NFD")];
       const donor = usage.codePointAt(0)!;
+      const ref = references[unicode.slice(2)];
       check(
-        [...usage].length === 1 && codes.has(donor) && parts.length === 2 &&
+        Array.isArray(ref) && ref.length === 2 && ref[1] === usage &&
+          numbers.get(donor) === ref[0] && category === "結合記号" &&
+          marks === "―" &&
+          [...usage].length === 1 && codes.has(donor) && parts.length === 2 &&
           parts[1].codePointAt(0) === code && !donors.has(code),
         "mark donor " + number,
       );
@@ -231,7 +265,8 @@ export function mapDrawings<T>(
   );
   if (revision >= 16) {
     check(
-      marks.every((m, i) => numbers.get(m) === String(10001 + i)),
+      Object.keys(references).length === marks.length &&
+        marks.every((m, i) => numbers.get(m) === String(10001 + i)),
       "mark ledger",
     );
   }
@@ -340,7 +375,11 @@ export function mapDrawings<T>(
         const original = face.additions.find((g) =>
           g.id === "g" + i + "x" + donor
         );
-        check(original, "missing mark source");
+        check(
+          original && original.number === numbers.get(donor),
+          "missing mark source",
+        );
+        checkMarkParts(code, drawing, original);
         offset = (original.advance === 1440 && i !== 3 ? 120 : 0) -
           original.advance;
       }

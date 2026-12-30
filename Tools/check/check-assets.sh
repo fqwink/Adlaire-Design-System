@@ -230,10 +230,48 @@ abort("[Typography] unexpected ledger entries") unless codes.uniq.size == count 
 marks = [0x300,0x301,0x302,0x303,0x304,0x306,0x307,0x308,0x30a,0x30b,0x30c,
          0x323,0x326,0x327,0x328,0x331,0x338,0x3099,0x309a]
 abort("[Typography] unexpected marks") if revision >= 16 && ledger.values.drop(10000).map(&:hex) != marks
+if revision >= 16
+  donors = type.fetch("markDonors")
+  abort("[Typography] mark inventory") unless donors.keys.sort == marks.map { |code| format("%04X", code) }.sort
+  marks.each_with_index do |code, i|
+    key = format("%04X", code)
+    ref = donors.fetch(key)
+    number, donor = ref
+    parts = donor.is_a?(String) ? donor.unicode_normalize(:nfd).codepoints : []
+    abort("[Typography] mark donor #{key}") unless ref.is_a?(Array) && ref.size == 2 &&
+      parts.size == 2 && parts.last == code && donor.size == 1 && ledger.fetch(number).hex == donor.ord &&
+      rows.fetch(10000 + i) == "| #{10001 + i} | U+#{key} | &##{code}; | 結合記号 | #{donor} | ― |"
+  end
+end
+criteria = spec.lines(chomp: true).grep(/^\| TF/)
+abort("[Typography] expected TF01 through TF19 in priority order") unless
+  criteria.size == 19 && criteria.each_with_index.all? { |line, i|
+    line.start_with?(format("| TF%02d | P%d | ", i+1, i < 5 ? 0 : i < 13 ? 1 : 2)) &&
+      line.split(" | ").length == 5 && line.end_with?(" |")
+  }
 faces.each_with_index do |face, i|
   originals = face.fetch("glyphs").map { |g| g.fetch("id") }
   needed = codes.map { |code| "g#{i}x#{code}" } - originals
   additions = face.fetch("additions")
+  if revision >= 16
+    by_number = additions.map { |drawing| [drawing.fetch("number"), drawing] }.to_h
+    marks.each_with_index do |code, j|
+      number, donor = donors.fetch(format("%04X", code))
+      original = by_number.fetch(number)
+      parts = original.fetch("parts")
+      # The slash belongs to the same path as the two bars of ≠.
+      if code == 0x338
+        paths = parts.fetch(0).fetch("d").scan(/M[^M]+/)
+        abort("[Typography] expected two bars and a slash") unless parts.size == 1 && paths.size == 3
+        expected = [parts.first.merge("d" => paths.last)]
+      else
+        expected = parts.last(code == 0x308 ? 2 : 1)
+      end
+      mark = by_number.fetch((10001+j).to_s)
+      abort("[Typography] mark drawing #{mark.fetch('id')}") unless
+        original.fetch("id") == "g#{i}x#{donor.ord}" && mark.fetch("parts") == expected
+    end
+  end
   abort("[Typography] unexpected additions for #{face.fetch('family')}") unless
     additions.map { |g| g.fetch("id") } == needed && originals.size + additions.size == codes.size
   additions.each do |g|

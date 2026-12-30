@@ -1,6 +1,11 @@
 import { assert, assertEquals, withGlobals } from "./assertions.ts";
 import { contractBytes } from "../JavaScript/manifest.ts";
-import { generateTrial, proofRtf } from "../Typography/index.ts";
+import {
+  firstTextChange,
+  generateTrial,
+  proofInputs,
+  proofRtf,
+} from "../Typography/index.ts";
 import {
   characterCount,
   digest,
@@ -468,6 +473,9 @@ Deno.test("Typography: preserve every 0.005 record except 45 handakuten and veri
       const parts = atNumber(i)(number);
       parts.splice(-1, 1, previousMarks[i]["がガ".includes(c) ? 1 : 0]);
     }
+    // The historic subsets predate standalone marks. Keep the two dependent
+    // records on this copy consistent when reverting their donor drawings.
+    atNumber(i)("10018")[0] = atNumber(i)("039").at(-1);
   }
   const hashes006 = [
     "b22cbbc18a5a82e76a8c1329b86514ad1cbffba5af985313674eceea9050b482",
@@ -507,6 +515,7 @@ Deno.test("Typography: preserve every 0.005 record except 45 handakuten and veri
     );
     const mark = parts("043").at(-1);
     parts("049").splice(-1, 1, mark);
+    parts("10019")[0] = mark;
     if (stopWidths[i] !== null) {
       parts("064")[0] = {
         ...mark,
@@ -1840,11 +1849,76 @@ Deno.test("Typography: compact coordinate boundaries and malformed flags", () =>
 
 Deno.test("Typography: reject a mismatched or repeated donor in the ledger", () => {
   const { text, rows } = sourceData();
-  for (const donor of ["á", "àà", "x"]) {
+  for (const donor of ["á", "àà", "x", "è", "À"]) {
     const bad = rows.slice();
     bad[10000] = bad[10000].replace(" | à | ", " | " + donor + " | ");
     rejects(() => parseSources(text, bad), "mark donor 10001");
   }
+  const characters = ledgerCodes().map((code) => String.fromCodePoint(code));
+  for (let index = 10000; index < rows.length; index++) {
+    const bad = rows.slice();
+    const donor = bad[index].split(" | ")[4];
+    const sameMark = characters
+      .find((c) =>
+        c !== donor && c.normalize("NFD").length === 2 &&
+        c.normalize("NFD")[1] === donor.normalize("NFD")[1]
+      );
+    bad[index] = bad[index].replace(
+      " | " + donor + " | ",
+      " | " + (sameMark ?? "a") + " | ",
+    );
+    rejects(() => parseSources(text, bad), "mark donor " + (index + 1));
+    bad[index] = rows[index].replace(" | " + donor + " | ", " |  | ");
+    rejects(() => parseSources(text, bad), "ledger row " + (index + 1));
+  }
+});
+
+Deno.test("Typography: reject altered donor strokes, dots and slash", () => {
+  const { text, rows } = sourceData();
+  const source = JSON.parse(text);
+  const additions: { id: string; parts: Record<string, string>[] }[] =
+    source.faces[0].additions;
+  for (const code of [0x300, 0x308, 0x338]) {
+    const id = "g0x" + code;
+    const drawing = additions.find((g) => g.id === id)!;
+    const original = drawing.parts;
+    drawing.parts = code === 0x308
+      ? original.slice().reverse()
+      : [{ ...original[0], d: "M0 0L1 1" }];
+    rejects(
+      () => parseSources(JSON.stringify(source), rows),
+      "mark parts " + id,
+    );
+    drawing.parts = original;
+  }
+});
+
+Deno.test("Typography: refuse collapsed contours even with matching reference points", () => {
+  const face = sampleFont([65]);
+  const glyph = face.glyphs[0];
+  for (
+    const loop of [[[0, 0], [1, 1], [2, 2]], [[0, 0], [1, 1]], [
+      [0, 0],
+      [0, 1],
+      [1, 1],
+      [0, 0],
+    ], [[0, 0], [0.1, 1], [1, 1]]] as Point[][]
+  ) {
+    glyph.contours = [loop];
+    rejects(() => makeFont(face), "contour");
+  }
+  glyph.contours = [[[0, 0], [10, 11], [20, 20]]];
+  const bytes = makeFont(face);
+  const { start, rejectField } = corruptionChecks(bytes, face);
+  const offset = new DataView(bytes.buffer).getUint32(start("loca") + 4);
+  glyph.contours[0][1][1] = 10;
+  // Keep the bounds and the checksum correct, but flatten all three points.
+  rejectField(
+    "glyf",
+    offset + 19,
+    "degenerate outline",
+    (v, p) => v.setUint16(p, 0x0a0a),
+  );
 });
 
 Deno.test("Typography: enforce ordered, unique GSUB pairs even with repaired checksums", () => {
@@ -1881,4 +1955,54 @@ Deno.test("Typography: RTF proof preserves every UTF-16 unit without normalizati
   }
   rejects(() => proofRtf("a", "x}", 16), "Invalid proof");
   rejects(() => proofRtf("a", "AdlaireMono-Regular", 0), "Invalid proof");
+});
+
+Deno.test("Typography: eight proof inputs preserve the requested face, size and exact text", () => {
+  const ledger = ledgerCodes().map((code) => String.fromCodePoint(code)).join(
+    "",
+  );
+  const inputs = Object.values(proofInputs(ledger));
+  assertEquals(inputs.length, 8, "proof inputs");
+  for (
+    const name of [
+      "Sans-Regular",
+      "Round-Regular",
+      "Serif-Regular",
+      "Mono-Regular",
+      "Display-ExtraBold",
+    ]
+  ) {
+    for (const points of [12, 14, 16, 24, 48]) {
+      for (const text of inputs) {
+        const rtf = proofRtf(text, "Adlaire" + name, points);
+        const header = "{\\rtf1\\ansi\\uc0{\\fonttbl{\\f0\\fnil Adlaire" +
+          name + ";}}\\f0\\fs" + (points * 2) + " ";
+        assert(rtf.startsWith(header) && rtf.endsWith("}"), "font and size");
+        const restored = rtf.slice(header.length, -1).replace(
+          /\\u(-?\d+) /g,
+          (_, unit) => String.fromCharCode(Number(unit)),
+        );
+        assertEquals(firstTextChange(text, restored), null, "proof text");
+      }
+    }
+  }
+});
+
+Deno.test("Typography: distinguish extraction losses from canonical equivalence", () => {
+  for (
+    const [left, right] of [
+      ["　", " "],
+      [" ", ""],
+      ["\r\n", "\n"],
+      ["e\u0301", "é"],
+      ["が", "か\u3099"],
+      ["", "\t"],
+    ]
+  ) {
+    assertEquals(firstTextChange("𠮷" + left, "𠮷" + right), {
+      offset: 1,
+      expected: left.codePointAt(0) ?? null,
+      received: right.codePointAt(0) ?? null,
+    }, "first changed scalar");
+  }
 });

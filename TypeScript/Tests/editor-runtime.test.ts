@@ -17,6 +17,7 @@ import {
 } from "../Editor/index.ts";
 
 import { cloneDocument, findBlock } from "../Editor/document.ts";
+import { proofInputs } from "../Typography/index.ts";
 import { inspectStructure } from "../Editor/validation.ts";
 import { assert, assertEquals, withGlobals } from "./assertions.ts";
 
@@ -3604,10 +3605,12 @@ Deno.test("editor preserves decomposed marks through paste, history and save", a
   const pairs = chars.filter((c) => [...c.normalize("NFD")].length === 2);
   assertEquals(pairs.length, 305, "composition cases");
   const original = pairs.join(" | ");
+  assertEquals(chars.length, 10019, "complete ledger");
   for (
     const text of [
       original,
       original.normalize("NFD"),
+      ...Object.values(proofInputs(chars.join(""))),
       chars.slice(-19).join(""),
       "q\u0301あ\u3099e\u0301\u0301 　",
     ]
@@ -3628,13 +3631,28 @@ Deno.test("editor preserves decomposed marks through paste, history and save", a
       "undo",
     );
     assert(editor.redo().changed, "redo");
+    const restored = editor.getDocument();
+    assertEquals(restored.blocks, [block], "redo preserves block and ID");
+    const copied = cloneDocument(restored);
+    assertEquals(copied, restored, "detached copy");
+    copied.blocks.length = 0;
     const request = editor.save();
     assertEquals(request.document.blocks[0].data, expected, "save");
-    const copy = JSON.parse(JSON.stringify(request.document));
-    assertEquals(
-      createEditor({ document: copy }).getDocument().blocks[0].data,
-      expected,
-      "reload",
-    );
+    const file = await Deno.makeTempFile({ dir: "/tmp" });
+    try {
+      await Deno.writeTextFile(file, JSON.stringify(request.document));
+      const copy = JSON.parse(await Deno.readTextFile(file));
+      const reloaded = createEditor({ document: copy });
+      assertEquals(reloaded.getDocument(), restored, "disk reload");
+      const publish = reloaded.requestPublish();
+      assert(publish.state.publishing, "publish accepted");
+      const payload = new TextEncoder().encode(
+        JSON.stringify(publish.document),
+      );
+      const receiver = new Response(payload);
+      assertEquals(await receiver.json(), restored, "UTF-8 publish payload");
+    } finally {
+      await Deno.remove(file);
+    }
   }
 });

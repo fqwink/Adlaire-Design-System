@@ -10,7 +10,120 @@ snapshot_status=未照合
 CONTRACT_MANIFEST=Tools/check/adlaire-design-contracts.json
 RUN_RELEASE_CHECK=0
 
+# A complete evidence set can proceed to human review. This command never
+# changes a decision, promotes a prototype or overwrites the original record.
+verify_typography() {
+  ruby -rjson -rdigest - "$ROOT" "$@" <<'RUBY'
+root, dir, sha, state = ARGV
+spec = File.read(File.join(root, "Docs/Master_Spec"))
+items = spec.lines(chomp: true).grep(/^\| TF/).map { |line| line.split(" | ").values_at(0,2,3) }
+expected = (1..19).map { |i| format("| TF%02d", i) }
+abort("[TF04] invalid assessment inventory") unless items.map(&:first) == expected
+inventory = JSON.parse(File.read(File.join(root, "Tools/check/adlaire-design-contracts.json")))
+  .fetch("assetInventory").fetch("typography")
+fonts = inventory.fetch("trialFonts")
+def digest(data)
+  Digest::SHA256.hexdigest(data)
+end
+def require_line(text, prefix, value)
+  lines = text.lines(chomp: true).select { |line| line.start_with?(prefix) }
+  abort("[TF04] expected a single #{prefix}#{value}") unless lines == [prefix + value]
+end
+def unresolved(rows, items, evidence, sha)
+  return ["inventory"] unless rows.size == items.size
+  return ["sections"] unless evidence.scan(/^## (TF\d+)\s*$/).flatten == items.map { |id,*_| id[2..-1] }
+  items.each_with_index.map do |(id, name, related), i|
+    fields = rows[i].split("|", -1).map(&:strip)
+    valid = fields.size == 8 && fields[0].empty? && fields[-1].empty? &&
+      fields[1..4] == [id.delete_prefix("| "),name,related,"合格"] &&
+      fields[5] == "[実測](Acceptance.md##{fields[1].downcase})" && fields[6] == "なし"
+    next id unless valid
+    sections = evidence.split(/^## /).select { |s| s.start_with?(fields[1] + "\n") }
+    next id unless sections.size == 1
+    details = sections.first.lines(chomp: true)
+    next id unless details.grep(/\A- 対象コミット /) == ["- 対象コミット #{sha}"]
+    complete = %w[確認者 日時 環境 入力 期待値 実測値].all? do |label|
+      values = details.grep(/\A- #{label} /)
+      values.size == 1 && !values.first.delete_prefix("- #{label} ").strip.empty? &&
+        !values.first.match?(/未確認|未実施|未検証|保留|不合格|未解決|未記入|TBD/)
+    end
+    id unless complete
+  end.compact
+end
+
+if dir == "--self-test" && ARGV.size == 2
+  sha = "a" * 40
+  rows = items.map { |id,n,r| "#{id} | #{n} | #{r} | 合格 | [実測](Acceptance.md##{id[2..-1].downcase}) | なし |" }
+  proof = items.map { |id,*_| "## #{id[2..-1]}\n- 対象コミット #{sha}\n" + %w[確認者 日時 環境 入力 期待値 実測値].map { |k| "- #{k} test\n" }.join }.join
+  abort("[TF04] valid control failed") unless unresolved(rows,items,proof,sha).empty?
+  [rows.drop(1),rows.reverse,rows+[rows.first],rows.map { |s| s.sub("合格","未実施") },
+   rows.map { |s| s.sub("なし","TF02") },rows.map { |s| s.sub("#tf01","#tf02") }].each do |bad|
+    abort("[TF04] accepted invalid assessment") if unresolved(bad,items,proof,sha).empty?
+  end
+  [proof+proof,proof.sub("## TF01","## TF02"),proof.sub("実測値 test","実測値 保留"),proof.sub(sha,"b"*40)].each do |bad|
+    abort("[TF04] accepted missing evidence") if unresolved(rows,items,bad,sha).empty?
+  end
+  exit
+end
+
+abort("[TF04] wrong release directory") unless dir.match?(/\AWork\/release-#{sha}\.[a-zA-Z0-9]{8}\z/) &&
+  File.realpath(dir) == File.expand_path(dir)
+release, log, acceptance, review = %w[release.md output.md Acceptance.md Review.md].map do |file|
+  path = File.join(dir,file)
+  abort("[TF04] invalid #{file}") unless File.file?(path) && File.lstat(path).file? && File.stat(path).nlink == 1
+  File.read(path, encoding: "UTF-8")
+end
+require_line(release,"対象コミット ",sha)
+require_line(release,"| 検査入力 | ",state+" |")
+require_line(release,"| 検査の終了値 | ","0 |")
+%w[通常検査 ブラウザ検査].each { |label| require_line(release,"| #{label} | ","合格 |") }
+require_line(release,"| 実行記録 | ","[標準出力・標準エラー](output.md)（SHA-256 #{digest(log)}） |")
+abort("[TF04] missing release output") unless log.lines.last&.chomp == "    adlaire-design-release-check-ok"
+[acceptance,review].each do |text|
+  require_line(text,"対象コミット ",sha)
+  require_line(text,"未解決 ID ","なし")
+end
+require_line(review,"検収 SHA-256 ",digest(acceptance))
+require_line(acceptance,"検査記録 SHA-256 ",digest(release))
+require_line(acceptance,"原稿版 ",inventory.fetch("revision").to_s)
+require_line(acceptance,"原稿 SHA-256 ",inventory.fetch("sha256"))
+require_line(acceptance,"台帳 SHA-256 ",inventory.fetch("ledgerSha256"))
+rows = acceptance.lines(chomp: true).grep(/^\| Adlaire.*\.ttf /)
+abort("[TF04] expected five saved fonts") unless rows.size == 5 && fonts.size == 5
+abort("[TF04] mixed trial directories") unless rows.map { |row| row.split(" | ")[3] }.uniq.size == 1
+fonts.each_with_index do |font,i|
+  name, size, hash = font.values_at("filename","bytes","sha256")
+  fields = rows[i].split(" | ")
+  folder = fields[3].to_s.delete_suffix(" |")
+  abort("[TF04] wrong saved font #{name}") unless
+    folder.match?(%r{\AWork/typography-[a-zA-Z0-9]{8}/fonts\z}) &&
+    name.match?(/\AAdlaire[A-Za-z]+-\d+\.ttf\z/) &&
+    rows[i] == "| #{name} | #{size} | #{hash} | #{folder} |"
+  path = File.join(folder,name)
+  abort("[TF04] changed font #{name}") unless File.realpath(path) == File.expand_path(path) &&
+    File.lstat(path).file? && File.size(path) == size && Digest::SHA256.file(path).hexdigest == hash
+end
+pending = unresolved(review.lines(chomp: true).grep(/^\| TF/),items,acceptance,sha)
+abort("[TF04] incomplete: #{pending.join(', ')}") unless pending.empty?
+puts rows.first.split(" | ")[3].delete_suffix(" |")
+RUBY
+}
+
 case "${1:-}" in
+  "--verify-typography")
+    [ "$#" -eq 2 ] || exit 1
+    cd "$ROOT"
+    sha=$(git rev-parse HEAD)
+    [ "$(git symbolic-ref --short HEAD)" = main ] && [ "$sha" = "$(git rev-parse backup/main)" ] &&
+      [ -z "$(git status --porcelain)" ] || { echo "[TF04] expected clean synchronized main" >&2; exit 1; }
+    state=$(sh "$TOOL_DIR/generate.sh" --inspect-contract)
+    fonts=$(verify_typography "$2" "$sha" "$state")
+    sh "$TOOL_DIR/check-browser.sh" --typography "$fonts"
+    [ "$state" = "$(sh "$TOOL_DIR/generate.sh" --inspect-contract)" ] &&
+      [ "$sha" = "$(git rev-parse HEAD)" ] &&
+      [ "$fonts" = "$(verify_typography "$2" "$sha" "$state")" ] || exit 1
+    echo "TF01〜TF19 の記録形式と参照を照合。証拠の内容と正式配布の判断は別途確認してください。"
+    exit ;;
   "")
     ;;
   "--release-check")
@@ -24,7 +137,7 @@ case "${1:-}" in
     exec >"$evidence/output.md" 2>&1
     ;;
   *)
-    echo "usage: sh Tools/check/check-adlaire-design.sh [--release-check]" >&2
+    echo "usage: sh Tools/check/check-adlaire-design.sh [--release-check | --verify-typography Work/release-...]" >&2
     exit 1
     ;;
 esac
@@ -53,6 +166,7 @@ release_record() {
 | PR のマージと対象 SHA | 保留。GitHub で同一 SHA の確認が必要 |
 | GitHub の保護設定 | 保留。設定の照合記録が必要 |
 | D08 目視比較 | 保留。画像の照合値、撮影時の版、実フォント、倍率、撮影範囲、初期状態を確認 |
+| 5書体の検収 | 保留。TF01〜TF19 の判定と証拠を同じ SHA で照合するまで配布しない |
 | 既知の未解決不具合 | 未確認。件数と根拠を記録 |
 | 未解決 ID | 未確認 |
 | 外部照合の根拠 | 同一 SHA の確認者、日時、対象と結果を追記 |
@@ -3237,6 +3351,7 @@ RUBY
 fi
 
 . "$TOOL_DIR/check-assets.sh"
+verify_typography --self-test
 
 require_path "Samples/sample-current.png"
 

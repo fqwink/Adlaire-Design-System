@@ -10,6 +10,7 @@
 | 変更や検査の条件を調べる | [作業規則](../AGENTS.md) · [全体仕様](Master_Spec) · [検査契約](../Tools/check/adlaire-design-contracts.json) |
 | 部品とサンプルの対応を調べる | [部品対応表](Component_Contract_Matrix) · [サンプル](../Samples/README.md) |
 | Adlaire Group の5書体を設計・校正する | [用途と内製範囲](Master_Spec#タイポグラフィ) · [共通試験文](Master_Spec#書体の共通試験文) · [検収と復旧](Master_Spec#書体の検収と復旧) |
+| 5書体の正式配布を判定する | [19項目と優先度](Master_Spec#rev179-の受け入れ条件) · [採用元](Brand_Asset_Catalog#結合記号の採用元の照合) · [証拠の照合](../Brand/README.md#配布判定の記録) · [実機と既定画面](../Samples/README.md#書体評価と既定画面の区別) |
 | 試作 0.017 を検収する | [15項目の判定](Master_Spec#rev178-の受け入れ条件) · [原稿と保存版](Brand_Asset_Catalog#試作候補の保全) · [比較手順](../Brand/README.md#試作候補の比較手順) |
 | 分解入力での代替表示と桁ずれを調べる | [試作 0.016 の結果](Master_Spec#結合記号の試作結果) · [rev.177 の判定](Master_Spec#rev177-の受け入れ条件) · [305組と結合記号19種](Master_Spec#結合記号と分解表現) · [原稿照合](Brand_Asset_Catalog#結合記号の原稿照合) · [比較手順](../Brand/README.md#分解表現の比較手順) |
 | 5書体の原稿と旧版を確認する | [原稿の登録条件](Brand_Asset_Catalog#書体原稿の登録条件) · [共通8文字の生成試験](Master_Spec#共通8文字の生成試験) · [共通32文字の生成試験](Master_Spec#共通32文字の生成試験) · [原稿の取り扱い](../Brand/README.md#書体の試作原稿) |

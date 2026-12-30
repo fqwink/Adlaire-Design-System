@@ -94,7 +94,23 @@ function bounds(points: Iterable<Point>) {
 function writeGlyph(b: Bytes, glyph: Glyph, points: Point[], box: number[]) {
   b.i16(glyph.contours.length, ...box);
   let end = -1;
-  for (const loop of glyph.contours) b.u16(end += loop.length);
+  for (const loop of glyph.contours) {
+    let area = 0;
+    let previous = loop.at(-1)!;
+    for (const point of loop) {
+      const [x, y] = point;
+      if (
+        point.length !== 2 || !Number.isInteger(x) || !Number.isInteger(y) ||
+        (previous[0] === x && previous[1] === y)
+      ) throw Error("Invalid contour point: " + glyph.code);
+      area += previous[0] * y - previous[1] * x;
+      previous = point;
+    }
+    if (loop.length < 3 || area === 0) {
+      throw Error("Degenerate contour: " + glyph.code);
+    }
+    b.u16(end += loop.length);
+  }
   b.u16(0); // instruction length
   // A zero delta takes no bytes. For short deltas the same bit is the sign.
   let x = 0, y = 0;
@@ -253,6 +269,9 @@ const missing: Glyph = {
   ]],
 };
 export function makeFont(face: Face): Uint8Array {
+  if (!face.glyphs.length || face.glyphs.length >= 65535) {
+    throw Error("Invalid glyph count");
+  }
   const cmap = characterMap(face.glyphs);
   const glyphs = [missing, ...face.glyphs];
   // Estimate storage for short deltas. Bytes grows for larger records.
@@ -273,7 +292,8 @@ export function makeFont(face: Face): Uint8Array {
   for (const g of glyphs) {
     const pts = g.contours.flat();
     if (
-      isSpace(g.code) !== (pts.length === 0) ||
+      isSpace(g.code) !== (g.contours.length === 0) ||
+      (g.contours.length > 0 && !pts.length) ||
       (isMark(g.code) ? g.advance !== 0 : g.advance <= 0) ||
       (g.code === 0x3000 && g.advance !== 1440)
     ) {

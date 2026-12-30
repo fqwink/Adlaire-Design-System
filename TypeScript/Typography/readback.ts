@@ -7,6 +7,7 @@ import {
   type Point,
   revision,
   unicodeRanges,
+  validCode,
 } from "./source.ts";
 
 // This reader accepts the subset emitted for the static trial fonts only.
@@ -108,6 +109,13 @@ function readNames(table: DataView) {
 
 // Decode both encodings independently. No group may claim an unlisted scalar.
 export function verifyMapping(t: DataView, glyphs: Face["glyphs"]) {
+  expect(
+    glyphs.length > 0 &&
+      glyphs.every((g, i) =>
+        validCode(g.code) && (i === 0 || g.code > glyphs[i - 1].code)
+      ),
+    "invalid character sequence",
+  );
   const u16 = (i: number) => t.getUint16(i),
     u32 = (i: number) => t.getUint32(i);
   expect(
@@ -253,6 +261,17 @@ function verifyContours(t: DataView, expected: Point[][]) {
   }
   expect(t.byteLength - pos < 4, "glyph size");
   while (pos < t.byteLength) expect(t.getUint8(pos++) === 0, "glyph padding");
+  // Both coordinates now match the bytes. Reject a collapsed outline even
+  // when the caller supplied the same malformed reference drawing.
+  for (const loop of expected) {
+    let area = 0;
+    for (let i = 0; i < loop.length; i++) {
+      const [x, y] = loop[i], [u, v] = loop[(i + 1) % loop.length];
+      expect(x !== u || y !== v, "duplicate outline point");
+      area += (x - u) * (v + y);
+    }
+    expect(area !== 0, "degenerate outline");
+  }
   return size;
 }
 
@@ -275,10 +294,10 @@ function expectedPairs(face: Face) {
   const ids = new Map(face.glyphs.map((g, i) => [g.code, i + 1]));
   const pairs = new Map<number, number>();
   for (const [code, id] of ids) {
-    const parts = String.fromCodePoint(code).normalize("NFD");
-    if (parts.length !== 2 || !/\p{M}$/u.test(parts)) continue;
-    const base = ids.get(parts.charCodeAt(0)),
-      mark = ids.get(parts.charCodeAt(1));
+    const parts = [...String.fromCodePoint(code).normalize("NFD")];
+    if (parts.length !== 2 || !isMark(parts[1].codePointAt(0)!)) continue;
+    const base = ids.get(parts[0].codePointAt(0)!),
+      mark = ids.get(parts[1].codePointAt(0)!);
     if (base && mark) pairs.set(base * 65536 + mark, id);
   }
   return pairs;

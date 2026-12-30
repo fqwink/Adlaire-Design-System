@@ -20,6 +20,200 @@ profile_dir=
 trap 'rm -rf "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM
 
+# Run separately from D08. Use a fresh profile and an anonymous pipe so
+# platform font queries cannot attach to an existing browser session.
+if [ "$#" -gt 0 ]; then
+  if [ "$#" -ne 2 ] || [ "$1" != --typography ]; then
+    echo "usage: sh Tools/check/check-browser.sh [--typography Work/typography-XXXXXXXX/fonts]" >&2
+    exit 1
+  fi
+  ruby -rjson -rdigest -rtimeout -ruri - "$browser" "$tmp" "$2" <<'RUBY'
+browser, tmp, dir = ARGV
+abort("[TF15] expected a saved trial") unless dir.match?(%r{\AWork/typography-[a-zA-Z0-9]{8}/fonts\z}) &&
+  File.realpath(dir) == File.expand_path(dir)
+inventory = JSON.parse(File.read("Tools/check/adlaire-design-contracts.json")).fetch("assetInventory").fetch("typography")
+fonts = inventory.fetch("trialFonts")
+rows = File.readlines("Docs/Master_Spec", chomp: true).grep(/^\| \d+ \| U\+/)
+abort("[TF15] wrong ledger") unless Digest::SHA256.hexdigest(rows.join("\n")) == inventory.fetch("ledgerSha256")
+pairs = rows.map { |row| row.split(" | ")[1].delete_prefix("U+").hex.chr("UTF-8") }
+  .select { |char| char.unicode_normalize(:nfd).length == 2 }
+names = %w[Sans-400 Round-400 Serif-400 Mono-400 Display-800].map { |face| "Adlaire#{face}.ttf" }
+abort("[TF15] expected 305 pairs and five fonts") unless pairs.size == 305 &&
+  fonts.map { |f| f.fetch("filename") } == names && Dir.children(dir).sort == names.sort
+fonts.each do |record|
+  name, size, hash = record.values_at("filename", "bytes", "sha256")
+  path = File.join(dir, name)
+  abort("[TF15] invalid font #{name}") unless File.lstat(path).file? && File.lstat(path).nlink == 1
+  data = File.binread(path)
+  abort("[TF15] changed #{name}") unless data.bytesize == size && Digest::SHA256.hexdigest(data) == hash
+  File.binwrite(File.join(tmp, name), data)
+end
+File.write(File.join(tmp,"frame.html"), "<!doctype html><meta charset=utf-8><body></body>")
+reader, output = IO.pipe
+input, writer = IO.pipe
+pid = Process.spawn(browser, "--headless", "--disable-gpu", "--disable-background-networking",
+  "--no-first-run", "--disable-sync", "--remote-debugging-pipe", "--user-data-dir=#{tmp}/trial",
+  "about:blank", 3 => input, 4 => output, pgroup: true)
+input.close
+output.close
+serial = 0
+session = nil
+differences = 0
+call = lambda do |method, params = {}|
+  message = {id: serial += 1, method: method, params: params}
+  message[:sessionId] = session if session
+  writer.write(JSON.generate(message) + "\0")
+  loop do
+    event = JSON.parse(reader.readline("\0").chop)
+    next unless event["id"] == serial
+    abort("[TF15] #{method}: #{event['error']}") if event["error"]
+    break event.fetch("result")
+  end
+end
+begin
+  Timeout.timeout(90) do
+    puts "trial-browser #{call.call('Browser.getVersion')['product']}"
+    target = call.call("Target.createTarget", url: "about:blank")
+    session = call.call("Target.attachToTarget", target.merge(flatten: true)).fetch("sessionId")
+    call.call("Page.enable")
+    call.call("DOM.enable")
+    call.call("CSS.enable")
+    evaluate = lambda do |script|
+      r = call.call("Runtime.evaluate", expression: script, awaitPromise: true, returnByValue: true)
+      abort("[TF15] #{r['exceptionDetails']}") if r["exceptionDetails"]
+      r.fetch("result").fetch("value")
+    end
+    navigate = lambda do |file|
+      url = "file://" + URI::DEFAULT_PARSER.escape(File.expand_path(file))
+      response = call.call("Page.navigate", url: url)
+      abort("[TF15] navigation failed") if response["errorText"]
+      sleep 0.05 until evaluate.call("location.href === #{url.to_json} && document.readyState === 'complete'")
+    end
+    call.call("Emulation.setDeviceMetricsOverride", width: 1440, height: 1440, deviceScaleFactor: 1, mobile: false)
+    navigate.call("Samples/design/index.html")
+    evaluate.call('document.fonts.ready.then(()=>true)')
+    root = call.call("DOM.getDocument").fetch("root").fetch("nodeId")
+    heading = call.call("DOM.querySelector", nodeId: root, selector: ".sample-hero h1").fetch("nodeId")
+    used = call.call("CSS.getPlatformFontsForNode", nodeId: heading).fetch("fonts")
+    abort("[D08] missing current heading fonts") if used.empty?
+    puts "current-heading #{used.to_json} comparison=manual"
+    navigate.call(File.join(tmp,"frame.html"))
+    fonts.each do |font|
+      name = font.fetch("filename")
+      ps = name.sub("-400.ttf", "-Regular").sub("-800.ttf", "-ExtraBold")
+      result = evaluate.call(<<~JS)
+        (async () => {
+          const font = new FontFace("#{ps}",'url("./#{name}")');
+          document.fonts.add(await font.load());
+          const pairs = #{JSON.generate(pairs)};
+          const canvas = document.createElement("canvas");
+          canvas.width = 600; canvas.height = 96;
+          const ctx = canvas.getContext("2d",{willReadFrequently:true});
+          document.body.replaceChildren();
+          const differences = [];
+          for (const px of [12,14,16,24,48]) {
+            ctx.font = px+'px #{ps}';
+            const span = document.createElement("div");
+            span.style.font = ctx.font;
+            span.textContent = pairs.join("") + pairs.join("").normalize("NFD") + "議機響鬱AVToWa|。未末口日田目";
+            document.body.append(span);
+            const measure = text => ctx.measureText(text).width;
+            for (const c of pairs) {
+              if (measure(c) !== measure(c.normalize("NFD"))) throw Error("advance "+c+" "+px);
+            }
+            for (const text of ["議機響鬱","AV To Wa","未末口日田目","がパé≠","|éééé|","|がパ|"]) {
+              const pixels = value => {
+                ctx.clearRect(0,0,600,96);
+                ctx.fillText(value,12,64);
+                return ctx.getImageData(0,0,600,96).data;
+              };
+              const a = pixels(text), b = pixels(text.normalize("NFD"));
+              if (!a.some(Boolean) || a.some((v,i)=>v!==b[i])) throw Error("pixels "+text+" "+px);
+            }
+            // Retain the default wrapping result even if a scoped rule fixes it.
+            for (const width of [120,320]) for (const mode of ["normal","anywhere","system","group"]) {
+              const positions = text => {
+                const box = document.createElement("div");
+                box.style.width = width+"px";
+                if (mode === "group") box.style.overflowWrap = "anywhere";
+                box.style.font = mode === "system" ? px+"px sans-serif" : ctx.font;
+                if (mode === "anywhere") box.style.lineBreak = mode;
+                const chunks = mode === "group" ? text.split(/([|][^|]+(?=[|]))/) : [text];
+                const nodes = chunks.map(part => document.createTextNode(part));
+                nodes.forEach((node,i) => {
+                  if (i % 2) {
+                    const word = document.createElement("span");
+                    word.style.cssText = "display:inline-block;max-width:100%;line-break:anywhere";
+                    word.append(node); box.append(word);
+                  } else box.append(node);
+                });
+                if (box.textContent !== text) throw Error("modified input");
+                document.body.append(box);
+                const range = new Range(), result = [];
+                for (const node of nodes) {
+                  for (const {index,segment} of new Intl.Segmenter("ja").segment(node.data)) {
+                    range.setStart(node,index); range.setEnd(node,index+segment.length);
+                    const rect = range.getBoundingClientRect();
+                    result.push([rect.x,rect.y,rect.width]);
+                  }
+                }
+                if (mode === "group" && box.scrollWidth > width) throw Error("group overflow");
+                box.remove();
+                return result;
+              };
+              const line = "AV To Wa |éééé|がパ|議機響鬱≠がパé。".repeat(2);
+              const a = positions(line), b = positions(line.normalize("NFD"));
+              if (a.length !== line.length || b.length !== a.length) throw Error("grapheme count");
+              const at = a.findIndex((p,i) => p.some((v,j)=>v!==b[i][j]));
+              if (at >= 0) differences.push([px,width,mode,at,line[at],a[at],b[at],
+                a.findIndex((p,i) => p[1]!==b[i][1])]);
+            }
+          }
+          const control = document.createElement("div");
+          control.style.font = ctx.font; control.textContent = "한"; document.body.append(control);
+          return differences;
+        })()
+      JS
+      root = call.call("DOM.getDocument").fetch("root").fetch("nodeId")
+      ids = call.call("DOM.querySelectorAll", nodeId: root, selector: "body > div").fetch("nodeIds")
+      differences += result.count { |r| r[2] != "system" }
+      puts "measurements #{ps} #{result.group_by { |r| r[2] }.transform_values(&:size)}"
+      puts "layout-differences #{ps} #{result.to_json}"
+      abort("[TF15] missing specimen") unless ids.size == 6
+      ids.each_with_index do |id,i|
+        used = call.call("CSS.getPlatformFontsForNode", nodeId: id).fetch("fonts")
+        abort("[TF15] missing platform data") if used.empty?
+        if i == 5
+          abort("[TF15] missed fallback") unless used.all? { |f| !f["isCustomFont"] && f["glyphCount"] > 0 }
+          puts "fallback #{used.to_json}"
+        else
+          abort("[TF15] #{name}: #{used.inspect}") unless used.size == 1 && used.first["isCustomFont"] &&
+            used.first["postScriptName"] == ps && used.first["glyphCount"] > 0
+        end
+      end
+      puts "trial-font #{ps} #{font['sha256']} sizes=5 pairs=1525 pixels=30 wraps=30 control=10"
+    end
+    session = nil
+    call.call("Browser.close")
+    Timeout.timeout(5) { reader.read }
+  end
+ensure
+  writer.close
+  reader.close
+  begin
+    Timeout.timeout(5) { Process.wait(pid) }
+  rescue Timeout::Error
+    Process.kill("KILL", -pid) rescue nil
+    Process.wait(pid)
+  end
+end
+abort("[TF06 TF09] layout differs in #{differences} conditions; distribution blocked") unless differences.zero?
+RUBY
+  [ "$initial_state" = "$(sh Tools/check/generate.sh --inspect-contract)" ] || exit 1
+  echo "trial-browser-ok"
+  exit 0
+fi
+
 # Derive the expected reports from the contract, independently of the loop input.
 viewport_plan() {
   ruby -rjson - "$@" <<'RUBY'
@@ -125,6 +319,25 @@ frames = (paths.map { |path| [path] } + [ordered]).each_with_index.map do |files
     const valid = names.join() === (editor ? "AdlaireEditor" : "") &&
       (!editor || window.AdlaireEditor.createEditor().getDocument().blocks.length === 0) &&
       (files.every(f => f === "EditorUI/editor.js") || (listeners.has("click") && listeners.has("keydown")));
+    if (editor) {
+      const api = window.AdlaireEditor, instance = api.createEditor();
+      const text = "𠮷😀 　か"+String.fromCharCode(0x3099,101,769,769,13,10,9)+"≠";
+      const block = api.createBlock("paragraph",{text:[{type:"text",text}]},"proof");
+      instance.dispatch({type:"insert-block",payload:{block}});
+      const channel = new MessageChannel();
+      let received = false;
+      channel.port2.onmessage = ({data}) => {
+        if (data.blocks.length !== 1 || data.blocks[0].id !== "proof" ||
+            data.blocks[0].data.text[0].text !== text) errors.push("TF05 receive");
+        received = true;
+        channel.port1.close(); channel.port2.close();
+        parent.postMessage({id:#{i},valid,errors,names},"*");
+      };
+      if (!instance.undo().changed || !instance.redo().changed ||
+          instance.save().document.blocks[0].data.text[0].text !== text) errors.push("TF05 history");
+      channel.port1.postMessage(instance.requestPublish().document);
+      setTimeout(() => { if (!received) throw Error("TF05 delivery"); },1000);
+    }
     const exercise = (file, markup, result, before, after) => {
       if (!files.includes(file)) return;
       const root = document.createElement("div");
@@ -149,7 +362,7 @@ frames = (paths.map { |path| [path] } + [ordered]).each_with_index.map do |files
       root => root.querySelector("tbody").textContent, "21", "12");
     exercise("EditorUI/wysiwyg.js", '<div class="adlaire-wysiwyg" data-adlaire-wysiwyg-mode="edit"><button data-adlaire-wysiwyg-mode="review"><span>mode</span></button></div>',
       root => root.firstElementChild.dataset.adlaireWysiwygMode, "edit", "review");
-    parent.postMessage({id:#{i},valid,errors,names},"*");
+    if (!editor) parent.postMessage({id:#{i},valid,errors,names},"*");
     </script>
   HTML
   %Q{<iframe src="single#{i}.html"></iframe>}
