@@ -249,6 +249,26 @@ abort("[Typography] expected TF01 through TF19 in priority order") unless
     line.start_with?(format("| TF%02d | P%d | ", i+1, i < 5 ? 0 : i < 13 ? 1 : 2)) &&
       line.split(" | ").length == 5 && line.end_with?(" |")
   }
+assessment = type.fetch("assessment")
+sizes, widths, zooms = assessment.values_at("sizes","widths","zoomPercent")
+abort("[Typography] incorrect layout coverage") unless sizes == [12,14,16,24,48] &&
+  widths == [96,119,120,121,144,160,180,200,240,280,319,320,321,375,480] &&
+  zooms == [100,125,150,200,400]
+samples = faces.size * sizes.size
+layouts = samples * widths.size * zooms.size * 7
+minimum = assessment.fetch("minimumCases")
+abort("[Typography] invalid TF minimums") unless
+  minimum.keys == criteria.map { |line| line.split(" | ").first.delete_prefix("| ") } &&
+  minimum.values.all? { |n| n.is_a?(Integer) && n > 0 } &&
+  minimum.values == [marks.size*faces.size,16*samples,8*samples,19,count*faces.size,
+    layouts,305*samples,(count-2)*samples*16,layouts,count*faces.size,19,3*faces.size,
+    1,2,2,faces.size,5,320,4]
+tasks = spec.scan(/^\| `([A-E]\d\d)` \| (TF\d\d(?:・TF\d\d)*) \| .+ \|$/)
+expected = [15,15,10,10,10].each_with_index.flat_map { |n,i|
+  (1..n).map { |j| format("%s%02d","ABCDE"[i],j) }
+}
+abort("[Typography] incomplete rev.181 criteria") unless tasks.map(&:first) == expected &&
+  tasks.flat_map { |_, ids| ids.split("・") }.uniq.sort == minimum.keys
 faces.each_with_index do |face, i|
   originals = face.fetch("glyphs").map { |g| g.fetch("id") }
   needed = codes.map { |code| "g#{i}x#{code}" } - originals

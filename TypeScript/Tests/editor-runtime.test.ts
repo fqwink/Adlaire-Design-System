@@ -3612,6 +3612,11 @@ Deno.test("editor preserves decomposed marks through paste, history and save", a
       original.normalize("NFD"),
       ...Object.values(proofInputs(chars.join(""))),
       chars.slice(-19).join(""),
+      ...chars.slice(-19).flatMap((
+        mark,
+      ) => [mark, mark + mark, "q" + mark + mark]),
+      "AV To Wa |éééé|がパ|「議機響鬱」、≠がパé。".normalize("NFD"),
+      "001\t1,024\t-0.25\r\n１２３\tが\tか\u3099",
       "q\u0301あ\u3099e\u0301\u0301 　",
     ]
   ) {

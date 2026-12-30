@@ -13,7 +13,7 @@ RUN_RELEASE_CHECK=0
 # A complete evidence set can proceed to human review. This command never
 # changes a decision, promotes a prototype or overwrites the original record.
 verify_typography() {
-  ruby -rjson -rdigest - "$ROOT" "$@" <<'RUBY'
+  ruby -rjson -rdigest -rdate - "$ROOT" "$@" <<'RUBY'
 root, dir, sha, state = ARGV
 spec = File.read(File.join(root, "Docs/Master_Spec"))
 items = spec.lines(chomp: true).grep(/^\| TF/).map { |line| line.split(" | ").values_at(0,2,3) }
@@ -25,54 +25,177 @@ fonts = inventory.fetch("trialFonts")
 def digest(data)
   Digest::SHA256.hexdigest(data)
 end
+minimum = inventory.fetch("assessment").fetch("minimumCases")
+abort("[TF04] missing assessment plan") unless minimum.keys == expected.map { |id| id[2..-1] } &&
+  minimum.values.all? { |v| v.is_a?(Integer) && v > 0 }
+
+# Only visible top-level Markdown is evidence. Never normalize the bytes used
+# for hashes. Ignore the entire line when an HTML comment divides a field.
+def visible(text)
+  fence = nil
+  comment = false
+  text.gsub("\r\n","\n").lines.reject do |line|
+    if fence
+      fence = nil if line.match?(/\A {0,3}#{Regexp.escape(fence[0])}{#{fence.length},}[ \t]*\n?\z/)
+      next true
+    end
+    if !comment && (opening = line[/\A {0,3}(\x60{3,}|~{3,})/,1])
+      fence = opening
+      next true
+    end
+    hidden = comment
+    line.scan(/<!--|-->/).each do |token|
+      hidden = true
+      comment = token == "<!--"
+    end
+    hidden || line.match?(/\A(?: {4}| *\t)/)
+  end.join
+end
+
 def require_line(text, prefix, value)
-  lines = text.lines(chomp: true).select { |line| line.start_with?(prefix) }
+  lines = text.lines(chomp: true).select { |line| line.lstrip.start_with?(prefix.rstrip) }
   abort("[TF04] expected a single #{prefix}#{value}") unless lines == [prefix + value]
 end
-def unresolved(rows, items, evidence, sha)
-  return ["inventory"] unless rows.size == items.size
-  return ["sections"] unless evidence.scan(/^## (TF\d+)\s*$/).flatten == items.map { |id,*_| id[2..-1] }
-  items.each_with_index.map do |(id, name, related), i|
-    fields = rows[i].split("|", -1).map(&:strip)
-    valid = fields.size == 8 && fields[0].empty? && fields[-1].empty? &&
-      fields[1..4] == [id.delete_prefix("| "),name,related,"合格"] &&
-      fields[5] == "[実測](Acceptance.md##{fields[1].downcase})" && fields[6] == "なし"
-    next id unless valid
-    sections = evidence.split(/^## /).select { |s| s.start_with?(fields[1] + "\n") }
-    next id unless sections.size == 1
-    details = sections.first.lines(chomp: true)
-    next id unless details.grep(/\A- 対象コミット /) == ["- 対象コミット #{sha}"]
-    complete = %w[確認者 日時 環境 入力 期待値 実測値].all? do |label|
-      values = details.grep(/\A- #{label} /)
-      values.size == 1 && !values.first.delete_prefix("- #{label} ").strip.empty? &&
-        !values.first.match?(/未確認|未実施|未検証|保留|不合格|未解決|未記入|TBD/)
+
+# Sorted, unique measurement IDs permit a streaming recount even for the
+# four million glyph renders. Bind the exact bytes that were counted.
+def measurements(io, id, sha, count, expected_hash)
+  hash = Digest::SHA256.new
+  previous = nil
+  n = 0
+  io.each_line.with_index do |line, i|
+    hash.update(line)
+    row = line.force_encoding("UTF-8").chomp
+    return false unless row.valid_encoding?
+    if i < 5
+      return false unless row == ["# #{id}", "対象コミット #{sha}", "", "| 測定 ID | 判定 |", "| --- | --- |"][i]
+      next
     end
-    id unless complete
+    key = row[/\A\| ([A-Za-z0-9][A-Za-z0-9._-]{0,127}) \| 一致 \|\z/,1]
+    return false unless key && (!previous || previous < key)
+    previous = key
+    n += 1
+    return false if n > count
+  end
+  n == count && hash.hexdigest == expected_hash
+end
+
+def evidence_snapshot(records)
+  digest(records.map { |text| digest(text) }.join)
+end
+
+def valid_details?(details, sha, id, minimum)
+  labels = %w[対象コミット 確認者 日時 環境 入力 期待値 実測値 明細]
+  fields = {}
+  details.each do |line|
+    next if line.strip.empty?
+    label, value = line.delete_prefix("- ").split(/ /,2)
+    return false unless line.start_with?("- ") && labels.include?(label) && !fields.key?(label) &&
+      value && value.strip == value && value.match?(/[[:alnum:]]/)
+    fields[label] = value
+  end
+  return false unless fields.size == labels.size && fields["対象コミット"] == sha
+  return false if %w[確認者 環境].any? { |label|
+    fields[label].match?(/未確認|未実施|未検証|未判定|保留|不合格|未解決|未記入|不明|未定|なし|未入力|未設定|TBD|unknown|n\/a/i)
+  }
+  return false unless fields["環境"].match?(/[[:alpha:]]/) && fields["環境"].match?(/[0-9]/)
+  date = fields["日時"]
+  return false unless date.match?(/\A[1-9]\d{3}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:Z|[+-](?:0\d|1[0-3]):[0-5]\d|[+-]14:00)\z/) &&
+    Date.valid_date?(*date[0,10].split("-").map(&:to_i))
+  count = fields["期待値"][/\A([1-9][0-9]{0,11})件\z/,1]
+  hash = fields["明細"][/\A\[#{id}\]\(#{id}\.md\) SHA-256 ([0-9a-f]{64})\z/,1]
+  return false unless count && count.to_i >= minimum && hash &&
+    fields["実測値"] == "一致 #{count}件 不一致 0件 未判定 0件"
+  yield(id, count.to_i, hash)
+end
+
+def unresolved(rows, items, evidence, sha, minimum, &verify)
+  return ["inventory"] unless rows.size == items.size
+  doc = visible(evidence)
+  return ["sections"] unless doc.lines(chomp:true).grep(/\A[[:blank:]]*##[[:blank:]]+TF/i) ==
+    items.map { |id,*_| "## #{id[2..-1]}" }
+  sections = doc.split(/^## /).drop(1).map { |s| s.lines(chomp: true) }
+  return ["sections"] unless sections.map(&:first) == items.map { |id,*_| id[2..-1] }
+  items.each_with_index.map do |(key, name, related), i|
+    id = key[2..-1]
+    row = "#{key} | #{name} | #{related} | 合格 | [実測](Acceptance.md##{id.downcase}) | なし |"
+    key unless rows[i] == row && valid_details?(sections[i].drop(1),sha,id,minimum.fetch(id),&verify)
   end.compact
 end
 
 if dir == "--self-test" && ARGV.size == 2
+  require "stringio"
   sha = "a" * 40
   rows = items.map { |id,n,r| "#{id} | #{n} | #{r} | 合格 | [実測](Acceptance.md##{id[2..-1].downcase}) | なし |" }
-  proof = items.map { |id,*_| "## #{id[2..-1]}\n- 対象コミット #{sha}\n" + %w[確認者 日時 環境 入力 期待値 実測値].map { |k| "- #{k} test\n" }.join }.join
-  abort("[TF04] valid control failed") unless unresolved(rows,items,proof,sha).empty?
+  samples = {}
+  # Exercise the real floor values without creating millions of fictitious rows.
+  proof = minimum.map do |id,count|
+    samples[id] = "# #{id}\n対象コミット #{sha}\n\n| 測定 ID | 判定 |\n| --- | --- |\n| a | 一致 |\n| b | 一致 |\n"
+    "## #{id}\n- 対象コミット #{sha}\n- 確認者 校正者\n- 日時 2026-12-30T10:00:00+09:00\n" +
+      "- 環境 macOS 27\n- 入力 画面の「未確認」ラベル\n- 期待値 #{count}件\n" +
+      "- 実測値 一致 #{count}件 不一致 0件 未判定 0件\n- 明細 [#{id}](#{id}.md) SHA-256 #{digest(samples[id])}\n"
+  end.join
+  assess = lambda do |doc,table=rows|
+    unresolved(table,items,doc,sha,minimum) do |id,count,hash|
+      count == minimum.fetch(id) && hash == digest(samples.fetch(id))
+    end
+  end
+  [proof,proof.gsub("\n","\r\n"),"<!--\n#{proof}-->\n"+proof,"~~~\n#{proof}~~~\n"+proof].each do |doc|
+    abort("[TF04] valid control failed") unless assess.call(doc).empty?
+  end
   [rows.drop(1),rows.reverse,rows+[rows.first],rows.map { |s| s.sub("合格","未実施") },
    rows.map { |s| s.sub("なし","TF02") },rows.map { |s| s.sub("#tf01","#tf02") }].each do |bad|
-    abort("[TF04] accepted invalid assessment") if unresolved(bad,items,proof,sha).empty?
+    abort("[TF04] accepted invalid assessment") if assess.call(proof,bad).empty?
   end
-  [proof+proof,proof.sub("## TF01","## TF02"),proof.sub("実測値 test","実測値 保留"),proof.sub(sha,"b"*40)].each do |bad|
-    abort("[TF04] accepted missing evidence") if unresolved(rows,items,bad,sha).empty?
+  [proof+proof,proof.sub("## TF01","## TF02"),proof.sub(sha,"b"*40),
+   proof.sub("確認者 校正者","確認者 -"),proof.sub("環境 macOS 27","環境 未確認"),
+   proof.sub("環境 macOS 27","環境 macOS"),proof.sub("校正者","なし"),
+   proof.sub("校正者","校正者\n- 確 認 者 別人"),proof.sub("校正者","校正者\n- 確認者：他"),
+   proof.sub("2026-12-30","2026-02-30"),proof.sub("10:00:00","25:00:00"),
+   proof.sub("## TF04","- 明細 100件中75件不一致\n## TF04"),proof.gsub(/\d+件/,"1件"),
+   proof.sub("TF01.md","TF02.md"),proof.sub(/^- 明細 .+\n/,""),
+   "<!--\n#{proof}-->", "~~~markdown\n#{proof}~~~", "\x60\x60\x60\n#{proof}",
+   proof.gsub(/^/,"    "), proof.sub("## TF04","## その他\n- 実測値 失敗\n## TF04")].each do |bad|
+    abort("[TF04] accepted missing evidence") if assess.call(bad).empty?
+  end
+  total = minimum.fetch("TF01")
+  measured = "一致 #{total}件 不一致 0件 未判定 0件"
+  reduced = proof.gsub("#{total}件","1件")
+  abort("[TF04] count floor") if unresolved(rows,items,reduced,sha,minimum) { true }.empty?
+  ["一致 99件 不一致 0件 未判定 1件","一致 25件 不一致 75件 未判定 0件",
+   "一致 99件 不一致 0件 未判定 0件","失敗 26件","差異あり","75件不一致","-","保留","未実施","",
+   measured+"\n- 実測値 "+measured,measured+" 失敗"].each do |value|
+    abort("[TF04] failed to isolate invalid counts") unless assess.call(proof.sub(measured,value)) == ["| TF01"]
+  end
+  sample = samples.fetch("TF01")
+  [sample,sample.gsub("\n","\r\n")].each do |s|
+    abort("[TF04] rejected valid detail") unless measurements(StringIO.new(s),"TF01",sha,2,digest(s))
+  end
+  [sample.sub(" b "," a "),sample.sub(" b "," A "),sample.sub("一致","不一致"),
+   sample.sub(sha,"b"*40),sample.sub("一致","未判定"),sample.sub("TF01","TF02"),sample.lines[0...-1].join].each do |s|
+    abort("[TF04] accepted invalid detail") if measurements(StringIO.new(s),"TF01",sha,2,digest(s))
+  end
+  abort("[TF04] accepted changed detail") if measurements(StringIO.new(sample),"TF01",sha,2,"a"*64)
+  records = ["release","output",proof,rows.join("\n")]
+  records.each_index do |i|
+    changed = records.dup
+    changed[i] += "\n"
+    abort("[TF04] missed record change") if evidence_snapshot(records) == evidence_snapshot(changed)
   end
   exit
 end
 
 abort("[TF04] wrong release directory") unless dir.match?(/\AWork\/release-#{sha}\.[a-zA-Z0-9]{8}\z/) &&
   File.realpath(dir) == File.expand_path(dir)
-release, log, acceptance, review = %w[release.md output.md Acceptance.md Review.md].map do |file|
+records = %w[release.md output.md Acceptance.md Review.md].map do |file|
   path = File.join(dir,file)
   abort("[TF04] invalid #{file}") unless File.file?(path) && File.lstat(path).file? && File.stat(path).nlink == 1
-  File.read(path, encoding: "UTF-8")
+  text = File.binread(path).force_encoding("UTF-8")
+  abort("[TF04] invalid UTF-8 in #{file}") unless text.valid_encoding?
+  text
 end
+release, log, acceptance, review = records
+release, acceptance, review = [release, acceptance, review].map { |doc| visible(doc) }
 require_line(release,"対象コミット ",sha)
 require_line(release,"| 検査入力 | ",state+" |")
 require_line(release,"| 検査の終了値 | ","0 |")
@@ -83,8 +206,8 @@ abort("[TF04] missing release output") unless log.lines.last&.chomp == "    adla
   require_line(text,"対象コミット ",sha)
   require_line(text,"未解決 ID ","なし")
 end
-require_line(review,"検収 SHA-256 ",digest(acceptance))
-require_line(acceptance,"検査記録 SHA-256 ",digest(release))
+require_line(review,"検収 SHA-256 ",digest(records[2]))
+require_line(acceptance,"検査記録 SHA-256 ",digest(records[0]))
 require_line(acceptance,"原稿版 ",inventory.fetch("revision").to_s)
 require_line(acceptance,"原稿 SHA-256 ",inventory.fetch("sha256"))
 require_line(acceptance,"台帳 SHA-256 ",inventory.fetch("ledgerSha256"))
@@ -101,27 +224,44 @@ fonts.each_with_index do |font,i|
     rows[i] == "| #{name} | #{size} | #{hash} | #{folder} |"
   path = File.join(folder,name)
   abort("[TF04] changed font #{name}") unless File.realpath(path) == File.expand_path(path) &&
-    File.lstat(path).file? && File.size(path) == size && Digest::SHA256.file(path).hexdigest == hash
+    File.lstat(path).file? && File.stat(path).nlink == 1 && File.size(path) == size &&
+    Digest::SHA256.file(path).hexdigest == hash
 end
-pending = unresolved(review.lines(chomp: true).grep(/^\| TF/),items,acceptance,sha)
+pending = unresolved(review.lines(chomp: true).grep(/\A[[:blank:]]*\|[[:blank:]]*TF/),items,records[2],sha,minimum) do |id,count,hash|
+  path = File.join(dir, id + ".md")
+  next false unless File.file?(path) && File.lstat(path).file? && File.stat(path).nlink == 1
+  File.open(path, "rb") { |io| measurements(io,id,sha,count,hash) }
+end
 abort("[TF04] incomplete: #{pending.join(', ')}") unless pending.empty?
-puts rows.first.split(" | ")[3].delete_suffix(" |")
+folder = rows.first.split(" | ")[3].delete_suffix(" |")
+abort("[TF04] unexpected trial files") unless Dir.children(folder).sort == fonts.map { |f| f.fetch("filename") }.sort
+puts "#{folder} #{evidence_snapshot(records)}"
 RUBY
+}
+
+check_typography_head() {
+  [ "$(git symbolic-ref --short HEAD)" = main ] && [ "$1" = "$(git rev-parse HEAD)" ] &&
+    [ "$1" = "$(git rev-parse backup/main)" ] && tree=$(git status --porcelain) &&
+    [ -z "$tree" ] || { echo "[TF04] expected clean synchronized main" >&2; exit 1; }
 }
 
 case "${1:-}" in
   "--verify-typography")
     [ "$#" -eq 2 ] || exit 1
     cd "$ROOT"
+    git fetch backup --prune
     sha=$(git rev-parse HEAD)
-    [ "$(git symbolic-ref --short HEAD)" = main ] && [ "$sha" = "$(git rev-parse backup/main)" ] &&
-      [ -z "$(git status --porcelain)" ] || { echo "[TF04] expected clean synchronized main" >&2; exit 1; }
+    check_typography_head "$sha"
     state=$(sh "$TOOL_DIR/generate.sh" --inspect-contract)
-    fonts=$(verify_typography "$2" "$sha" "$state")
-    sh "$TOOL_DIR/check-browser.sh" --typography "$fonts"
-    [ "$state" = "$(sh "$TOOL_DIR/generate.sh" --inspect-contract)" ] &&
-      [ "$sha" = "$(git rev-parse HEAD)" ] &&
-      [ "$fonts" = "$(verify_typography "$2" "$sha" "$state")" ] || exit 1
+    before=$(verify_typography "$2" "$sha" "$state")
+    browser_result=0
+    sh "$TOOL_DIR/check-browser.sh" --typography "${before%% *}" || browser_result=$?
+    git fetch backup --prune
+    after=$(verify_typography "$2" "$sha" "$state")
+    [ "$before" = "$after" ] || { echo "[TF04] evidence changed during browser check" >&2; exit 1; }
+    check_typography_head "$sha"
+    [ "$state" = "$(sh "$TOOL_DIR/generate.sh" --inspect-contract)" ] || exit 1
+    [ "$browser_result" -eq 0 ] || exit "$browser_result"
     echo "TF01〜TF19 の記録形式と参照を照合。証拠の内容と正式配布の判断は別途確認してください。"
     exit ;;
   "")

@@ -3956,12 +3956,13 @@
         configurable: true,
       });
       const plainCopy = document.createElement("button");
-      plainCopy.setAttribute("data-adlaire-copy", "example");
+      const sourceText = "  が\tか\u3099\u3099　e\u0301\r\n𠮷 ";
+      plainCopy.setAttribute("data-adlaire-copy", sourceText);
       document.body.append(plainCopy);
       plainCopy.click();
       await Promise.resolve();
       check(
-        copied === "example" && !plainCopy.hasAttribute("data-adlaire-copied"),
+        copied === sourceText && !plainCopy.hasAttribute("data-adlaire-copied"),
         "plain clipboard rejection",
         "data-adlaire-copy",
       );
