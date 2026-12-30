@@ -95,10 +95,11 @@ if [ "$mode" = typography ]; then
     echo "[Typography] inputs changed; results remain pending in $trial" >&2
     exit 1
   }
+  # Repeat the input check after the host readback, before accepting the rename.
   # Keep the writer's record outside the writable volume. Check the host's
   # actual files on both sides of the rename, including directory membership.
-  ruby -rdigest -rjson - "$trial" "$summary" "$digest" <<'RUBY'
-trial, summary, digest = ARGV
+  ruby -rdigest -rjson - "$trial" "$summary" "$digest" "$state" <<'RUBY'
+trial, summary, digest, state = ARGV
 pending = File.join(trial, "pending")
 fonts = File.join(trial, "fonts")
 raw = File.binread("Tools/check/adlaire-design-contracts.json")
@@ -132,6 +133,9 @@ verify_files(pending, records)
 abort("[Typography] output already exists in #{trial}") if File.exist?(fonts) || File.symlink?(fonts)
 File.rename(pending, fonts)
 begin
+  verify_files(fonts, records)
+  latest = IO.popen(["sh", "Tools/check/generate.sh", "--inspect-contract"], &:read)
+  abort("[Typography] inputs changed during verification") unless $?.success? && latest.chomp == state
   verify_files(fonts, records)
   verified = true
 ensure
