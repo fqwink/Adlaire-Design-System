@@ -302,6 +302,145 @@ function editorTest(
   }
 }
 
+editorTest(
+  "rev.182 protect grapheme boundaries across formatting and history",
+  (api) => {
+    const pairs = Array.from(
+      Deno.readTextFileSync("Docs/Master_Spec").matchAll(
+        /^\| \d+ \| U\+([0-9A-F]+) \|/gm,
+      ),
+      (m) => String.fromCodePoint(parseInt(m[1], 16)).normalize("NFD"),
+    ).filter((s) => [...s].length === 2);
+    assertEquals(pairs.length, 305, "ledger");
+    assertEquals(new Set(pairs).size, 305, "unique inputs");
+    for (
+      const cluster of [
+        ...pairs,
+        "👨‍👩‍👧",
+        "\r\n",
+        "e\u0301\u0323",
+        "🇯🇵",
+        "👍🏽",
+        "𠮷",
+      ]
+    ) {
+      const content = "A" + cluster + "B";
+      const cut = 1 + [...cluster][0].length;
+      for (const variant of ["code", "plain", "marked"]) {
+        if (variant === "marked" && cut === content.length - 1) continue;
+        const code = variant === "code";
+        const marked = variant === "marked";
+        const data = code ? { code: content } : {
+          text: marked
+            ? [
+              {
+                type: "text",
+                text: content.slice(0, cut),
+                marks: [{ type: "bold" }],
+              },
+              { type: "text", text: content.slice(cut) },
+            ]
+            : [{ type: "text", text: content }],
+        };
+        const ed = api.createEditor({
+          document: {
+            id: "boundary",
+            schemaVersion: "1",
+            blocks: [api.createBlock(code ? "code" : "paragraph", data, "p")],
+          },
+        });
+        const before = ed.getDocument();
+        const point = (offset: number, index = 0) => ({
+          blockId: "p",
+          path: code ? ["code"] : ["text", index, "text"],
+          offset,
+        });
+        const split = (position: ReturnType<typeof point>) => ({
+          type: "split-block",
+          payload: { blockId: "p", position },
+        });
+        const start = point(1);
+        const end = marked
+          ? point(content.length - 1 - cut, 1)
+          : point(content.length - 1);
+        const saved = { mode: "range" as const, anchor: start, focus: end };
+        ed.setSelection(saved);
+        assertEquals(ed.getSelection(), saved, "valid range");
+        let notifications = 0;
+        ed.subscribe((event) => {
+          if (event.type === "document:changed") notifications++;
+        });
+        const blocked = marked
+          ? [point(cut), point(0, 1)]
+          : Array.from({ length: cluster.length - 1 }, (_, i) => point(i + 2));
+        for (const pos of blocked) {
+          const cmd = split(pos);
+          assert(
+            !ed.canDispatch(cmd) && !ed.dispatch(cmd).changed,
+            "split inside " + cluster,
+          );
+          const absolute = { blockId: "p", offset: marked ? cut : pos.offset };
+          for (
+            const selection of [
+              { mode: "caret", anchor: pos, focus: pos },
+              { mode: "caret", anchor: absolute, focus: absolute },
+              { mode: "range", anchor: start, focus: pos },
+              { mode: "range", anchor: pos, focus: end },
+            ]
+          ) {
+            const set = { type: "set-selection", payload: { selection } };
+            assert(
+              !ed.canDispatch(set) && !ed.dispatch(set).changed,
+              "invalid selection",
+            );
+          }
+          assert(
+            !ed.dispatchBatch([{
+              type: "set-document-meta",
+              payload: { meta: { probe: true } },
+            }, cmd]).changed,
+            "rollback",
+          );
+        }
+        assertEquals(ed.getDocument(), before, "preserve data");
+        assertEquals(ed.getSelection(), saved, "preserve selection");
+        assert(
+          !ed.getSaveState().dirty && !ed.undo().changed && notifications === 0,
+          "preserve history",
+        );
+        for (const pos of [start, end]) {
+          assert(
+            ed.canDispatch(split(pos)) && ed.dispatch(split(pos)).changed,
+            "valid boundary",
+          );
+          const divided = ed.getDocument();
+          assertEquals(divided.blocks.length, 2, "split");
+          assert(
+            ed.dispatch({
+              type: "merge-block",
+              payload: {
+                sourceBlockId: divided.blocks[1].id,
+                targetBlockId: "p",
+              },
+            }).changed,
+            "merge",
+          );
+          assertEquals(ed.getDocument(), before, "rejoin exactly");
+          assertEquals(ed.undo().document, divided, "undo merge");
+          assertEquals(ed.undo().document, before, "undo split");
+          assertEquals(ed.getSelection(), saved, "restore selection");
+          assert(
+            !ed.dispatch(split(blocked[0])).changed,
+            "reject with pending redo",
+          );
+          assertEquals(ed.redo().document, divided, "redo preserved");
+          ed.undo();
+        }
+      }
+    }
+  },
+);
+
 function manuscript(
   code: string,
   ...blocks: EditorDocument["blocks"]

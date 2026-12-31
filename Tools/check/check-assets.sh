@@ -269,6 +269,29 @@ expected = [15,15,10,10,10].each_with_index.flat_map { |n,i|
 }
 abort("[Typography] incomplete rev.181 criteria") unless tasks.map(&:first) == expected &&
   tasks.flat_map { |_, ids| ids.split("・") }.uniq.sort == minimum.keys
+pins = assessment.fetch("criteriaSha256")
+abort("[Typography] missing criterion") unless pins.keys == minimum.keys
+criteria.each do |row|
+  id = row[2,4]
+  abort("[Typography] Docs/Master_Spec:#{spec.lines.index(row+"\n")+1} #{id} criterion or reference changed") unless
+    Digest::SHA256.hexdigest(row) == pins[id]
+end
+review = spec.lines(chomp: true).grep(/^\| \x60[A-E]\d\d\x60 \| TF/)
+abort("[Typography] rev.181 condition or reference changed") unless
+  Digest::SHA256.hexdigest(review.join("\n")) == assessment.fetch("reviewSha256")
+section = spec.split("### rev.182 の受け入れ条件\n").fetch(1).split("### rev.181 の受け入れ条件").first
+entries = section.scan(/^\| (\d\d) \| ([A-E\d・〜]+) \| .+ \|$/)
+references = entries.flat_map do |_, refs|
+  refs.split("・").flat_map do |span|
+    first, last = span.split("〜")
+    abort("[Typography] invalid reference #{span}") unless expected.include?(first) &&
+      (!last || expected.include?(last) && first[0]==last[0] && first < last)
+    (first..(last || first)).to_a
+  end
+end
+abort("[Typography] rev.182 coverage or criteria changed") unless references.uniq.sort == expected &&
+  entries.map(&:first) == (1..60).map { |n| "%02d" % n } &&
+  Digest::SHA256.hexdigest(section) == assessment.fetch("revision182Sha256")
 faces.each_with_index do |face, i|
   originals = face.fetch("glyphs").map { |g| g.fetch("id") }
   needed = codes.map { |code| "g#{i}x#{code}" } - originals

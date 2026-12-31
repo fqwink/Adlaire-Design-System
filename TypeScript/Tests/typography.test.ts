@@ -5,6 +5,7 @@ import {
   compareProofText,
   firstTextChange,
   generateTrial,
+  proofDifferences,
   proofInputs,
   proofReport,
   proofRtf,
@@ -12,6 +13,7 @@ import {
 import {
   affectedCodes,
   characterCount,
+  compareGlyphChanges,
   digest,
   type Face,
   isMark,
@@ -25,6 +27,7 @@ import {
 } from "../Typography/source.ts";
 import { makeFont } from "../Typography/truetype.ts";
 import {
+  outlineContacts,
   outlineIssues,
   verifyFont,
   verifyMapping,
@@ -80,6 +83,16 @@ Deno.test("Typography: five faces cover the ledger, specimen and supplement", as
       sorted,
       "coverage",
     );
+    // Use detached copies for the two edits. A donor can affect U+0323,
+    // but must never change the advance of an unrelated Latin A.
+    const glyphs = face.glyphs.slice();
+    const mark = sorted.indexOf(0x323), other = sorted.indexOf(0x41);
+    glyphs[mark] = structuredClone(glyphs[mark]);
+    glyphs[mark].contours[0][0][0]++;
+    glyphs[other] = { ...glyphs[other], advance: glyphs[other].advance + 1 };
+    const delta = compareGlyphChanges(face, { ...face, glyphs }, [0x1e04]);
+    assertEquals(delta.changed, [0x41, 0x323], "full inventory changes");
+    assertEquals(delta.unexpected, [0x41], "unrelated advance");
     assert(
       face.glyphs.every((g) =>
         (isMark(g.code) ? g.advance === 0 : g.advance > 0) &&
@@ -2101,6 +2114,52 @@ Deno.test("Typography: file comparison preserves BOM and rejects damaged or iden
   } finally {
     Deno.removeSync(dir, { recursive: true });
   }
+});
+
+Deno.test("rev.182 separate endpoint, partial and exact overlaps", () => {
+  const box: Point[] = [[0, 0], [10, 0], [10, 10], [0, 10]];
+  assertEquals(outlineContacts([box]), [], "adjacent");
+  const hit = outlineContacts([box, [[5, 0], [15, 0], [15, -5]]]);
+  assertEquals(hit.filter((h) => h.kind === "partial").length, 1, "collinear");
+  assert(hit.some((h) => h.kind === "touch"), "T intersection");
+  assert(
+    !outlineContacts([box, [[10, 0], [0, 0], [5, 5]]]).some((h) =>
+      h.kind === "partial"
+    ),
+    "exact reverse",
+  );
+  assert(
+    !outlineContacts([[[0, 0], [10, 10], [0, 10], [10, 0]]]).length,
+    "proper crossing",
+  );
+});
+
+Deno.test("rev.182 compare planned changes with actual outlines and advances", () => {
+  const before = sampleFont([65, 66, 67]);
+  const after = structuredClone(before);
+  // The fixture reuses its contour array across all three glyphs.
+  after.glyphs[2] = structuredClone(after.glyphs[2]);
+  after.glyphs[0].advance++;
+  after.glyphs[2].contours[0][1][0]++;
+  assertEquals(compareGlyphChanges(before, after, [65]), {
+    affected: [65],
+    changed: [65, 67],
+    unexpected: [67],
+  }, "unplanned");
+  after.glyphs.reverse();
+  rejects(() => compareGlyphChanges(before, after, [65]), "glyph order");
+});
+
+Deno.test("rev.182 preserve original and received scalar offsets for mixed changes", () => {
+  const changes = proofDifferences("𠮷　A  B\r\ne\u0301", "𠮷 A B\né");
+  assertEquals(changes.map((c) => [c.from, c.to, c.kind]), [
+    [1, 1, "whitespace"],
+    [4, 4, "whitespace"],
+    [6, 5, "line-endings"],
+    [8, 6, "canonical"],
+  ], "mixed");
+  assertEquals(proofDifferences("é", "é"), [], "exact");
+  assertEquals(proofDifferences("A", "A B").length, 2, "tail");
 });
 
 Deno.test("Typography: distinguish repeated segments and crossings from touching edges", () => {

@@ -5,10 +5,33 @@ import type {
   EditorSelection,
 } from "./types.ts";
 
+const graphemes = new Intl.Segmenter("ja", { granularity: "grapheme" });
+
 function textBoundary(text: string, offset: number): boolean {
-  return text.isWellFormed() && offset <= text.length &&
-    !(offset > 0 && /[\uD800-\uDBFF]/.test(text.charAt(offset - 1)) &&
-      /[\uDC00-\uDFFF]/.test(text.charAt(offset)));
+  if (!text.isWellFormed() || offset > text.length) return false;
+  if (offset === 0 || offset === text.length) return true;
+  return graphemes.segment(text).containing(offset)?.index === offset;
+}
+
+// Formatting is not a text boundary. Resolve both representations of a
+// position in the same UTF-16 string, including breaks and list items.
+function inlineBoundary(
+  items: unknown[],
+  offset: number,
+  index?: number,
+): boolean {
+  let start = 0;
+  const content = items.map((entry, i) => {
+    const item = entry as { type?: string; text?: string } | null;
+    const part = item?.type === "hard-break"
+      ? "\n"
+      : typeof item?.text === "string"
+      ? item.text
+      : "";
+    if (index !== undefined && i < index) start += part.length;
+    return part;
+  }).join("");
+  return textBoundary(content, start + offset);
 }
 
 export function isValidPosition(
@@ -20,7 +43,9 @@ export function isValidPosition(
     !block || (position.path !== undefined && !Array.isArray(position.path))
   ) return false;
   let value: unknown = block.data;
-  for (const part of position.path ?? []) {
+  let inline: unknown[] | undefined;
+  const path = position.path ?? [];
+  for (const [i, part] of path.entries()) {
     if (
       Array.isArray(value)
         ? typeof part !== "number" || !Number.isSafeInteger(part) || part < 0
@@ -29,26 +54,29 @@ export function isValidPosition(
     if (
       typeof value !== "object" || value === null || !Object.hasOwn(value, part)
     ) return false;
+    if (
+      Array.isArray(value) && i === path.length - 2 && path[i + 1] === "text" &&
+      value[part as number]?.type === "text"
+    ) inline = value;
     value = (value as Record<string | number, unknown>)[part];
   }
   const offset = position.offset;
   if (offset === undefined) return value !== undefined;
   if (!Number.isSafeInteger(offset) || offset < 0) return false;
-  if (typeof value === "string") return textBoundary(value, offset);
+  if (typeof value === "string") {
+    if (inline) {
+      return offset <= value.length && value.isWellFormed() &&
+        inlineBoundary(inline, offset, path[path.length - 2] as number);
+    }
+    return textBoundary(value, offset);
+  }
   if (position.path?.length) return false;
   const text = block.data.text;
-  const content = Array.isArray(text)
-    ? text.map((item) =>
-      item?.type === "hard-break"
-        ? "\n"
-        : typeof item?.text === "string"
-        ? item.text
-        : ""
-    ).join("")
-    : typeof block.data.code === "string"
-    ? block.data.code
-    : "";
-  return textBoundary(content, offset);
+  if (Array.isArray(text)) return inlineBoundary(text, offset);
+  return textBoundary(
+    typeof block.data.code === "string" ? block.data.code : "",
+    offset,
+  );
 }
 
 export function isValidSelection(
