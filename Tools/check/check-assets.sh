@@ -199,7 +199,7 @@ faces = source.fetch("faces")
 count = type.fetch("characterCount")
 revision = type.fetch("revision")
 abort("[Typography] expected five current prototypes") unless
-  revision.is_a?(Integer) && (7..17).include?(revision) &&
+  revision.is_a?(Integer) && (7..18).include?(revision) &&
   count == (revision >= 16 ? 10019 : revision >= 12 ? 10000 : [1250,2000,4000,6000,8000].fetch(revision - 7)) &&
   source.fetch("version") == revision && source.fetch("status") == "prototype" && faces.size == 5
 # Compare the specimen and the supplement with the first 64 ledger entries.
@@ -262,7 +262,17 @@ abort("[Typography] invalid TF minimums") unless
   minimum.values.all? { |n| n.is_a?(Integer) && n > 0 } &&
   minimum.values == [marks.size*faces.size,16*samples,8*samples,19,count*faces.size,
     layouts,305*samples,(count-2)*samples*16,layouts,count*faces.size,19,3*faces.size,
-    1,2,2,faces.size,5,320,4]
+    1,2,2,faces.size,5,count*faces.size,4]
+stages = assessment.fetch("reviewStageEnds")
+catalog = File.read(File.join(root,"Docs/Brand_Asset_Catalog"),encoding:"UTF-8")
+groups = catalog.split("### 校正範囲と描画条件\n").fetch(1).split("\n## ").first
+  .scan(/^\| .+? \| (\d+)〜(\d+) \| ([\d,]+) \|$/)
+abort("[Typography] TF18 review stages or totals changed") unless
+  stages == [64,513,737,1000,1250,2000,4000,6000,8000,10000,count] &&
+  groups == ([0]+stages).each_cons(2).map { |first,last|
+    total = ((last-first)*faces.size).to_s.reverse.scan(/.{1,3}/).join(",").reverse
+    [format("%03d",first+1),format("%03d",last),total]
+  }
 tasks = spec.scan(/^\| `([A-E]\d\d)` \| (TF\d\d(?:・TF\d\d)*) \| .+ \|$/)
 expected = [15,15,10,10,10].each_with_index.flat_map { |n,i|
   (1..n).map { |j| format("%s%02d","ABCDE"[i],j) }
@@ -292,6 +302,12 @@ end
 abort("[Typography] rev.182 coverage or criteria changed") unless references.uniq.sort == expected &&
   entries.map(&:first) == (1..60).map { |n| "%02d" % n } &&
   Digest::SHA256.hexdigest(section) == assessment.fetch("revision182Sha256")
+section = spec.split("### rev.183 の受け入れ条件\n").fetch(1).split("### rev.182 の受け入れ条件").first
+entries = section.scan(/^\| (\d\d) \| (TF\d\d(?:・TF\d\d)*) \| .+ \|$/)
+abort("[Typography] rev.183 coverage or criteria changed") unless
+  entries.map(&:first) == (1..42).map { |n| "%02d" % n } &&
+  entries.flat_map { |_,refs| refs.split("・") }.uniq.sort == minimum.keys &&
+  Digest::SHA256.hexdigest(section) == assessment.fetch("revision183Sha256")
 faces.each_with_index do |face, i|
   originals = face.fetch("glyphs").map { |g| g.fetch("id") }
   needed = codes.map { |code| "g#{i}x#{code}" } - originals

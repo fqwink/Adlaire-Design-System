@@ -55,6 +55,41 @@ function sourceData() {
   };
 }
 
+// Undo only the eleven approved edits, keeping all other source bytes intact
+// for the historical snapshots, including the original JSON field order.
+function restore017(text: string) {
+  const radii = ["5.5", "5.68", "4.82", "5.42", "7.05"];
+  const current = ["11.75", "11.5", "11", null, "11.75"];
+  const changed: string[] = [];
+  const restored = text.replace(
+    /"id": "(g[0-4]x(?:803|7684)|g2x30446)",[^]*?\n {10}\]/g,
+    (record, id: string) => {
+      changed.push(id);
+      if (id === "g2x30446") {
+        const line = record.split("\n").at(-2)!;
+        assert(line.includes('"stroke-width": "10.8"'), "inner strokes");
+        return record.replace(
+          '95.26"},\n' + line.split("M13.59")[0],
+          "95.26",
+        );
+      }
+      const i = Number(id[1]);
+      if (i === 3) {
+        return record.replace(
+          '"kind": "rect", "x": "22.5", "y": "108.5", "width": "27", "height": "25", "rx": "9"',
+          '"kind": "circle", "cx": "36", "cy": "111", "r": "5.42"',
+        );
+      }
+      return record.replace(
+        '"cy": "121", "r": "' + current[i] + '"',
+        '"cy": "111", "r": "' + radii[i] + '"',
+      );
+    },
+  );
+  assertEquals(changed.length, 11, "0.018 edits");
+  return restored;
+}
+
 function ledgerCodes() {
   return ledgerRows().map((row) => Number.parseInt(row.split("U+")[1], 16));
 }
@@ -396,7 +431,7 @@ Deno.test("Typography: preserve every 0.005 record except 45 handakuten and veri
     "M39.63 86C39.63 93.73 33.55 100 26.05 100C18.55 100 12.47 93.73 12.47 86C12.47 78.27 18.55 72 26.05 72C33.55 72 39.63 78.27 39.63 86Z";
   const stopWidths = ["7", "7", "4.8", null, "11"];
   const { text, rows } = sourceData();
-  const copy = JSON.parse(text);
+  const copy = JSON.parse(restore017(text));
   const codes = ledgerCodes();
   const base006 = new Set(codes.slice(0, 1000));
   const before = new Set(codes.slice(0, 737));
@@ -1126,6 +1161,30 @@ Deno.test("Typography: protect 0.013 mark sizes and distinguish lookalikes", asy
       bounds("｜").height > bounds("丨").height + 180,
       face.family + " vertical bar",
     );
+    const dot = glyphs.get("\u0323")!;
+    const donor = glyphs.get("Ḅ")!;
+    assertEquals(dot.advance, 0, "dot below has no advance");
+    assertEquals(
+      dot.contours[0].map(([x, y]) => [x + donor.advance, y]),
+      donor.contours.at(-1),
+      "same dot on donor",
+    );
+    assert(
+      bounds("\u0323").height >= 216 &&
+        dot.contours[0].every(([, y]) => y >= -340 && y < -80),
+      face.family + " visible dot below",
+    );
+    if (face.family === "Adlaire Serif") {
+      for (const y of [346, 654]) {
+        for (const dy of [-50, 50]) {
+          assert(
+            ink(glyphs.get("目")!.contours, 720, y + dy) &&
+              !ink(glyphs.get("口")!.contours, 720, y + dy),
+            "distinct inner strokes",
+          );
+        }
+      }
+    }
     for (const [u, v] of ["へヘ", "べベ", "ぺペ", "一ー"]) {
       assert(
         JSON.stringify(glyphs.get(u)!.contours) !==
@@ -1393,10 +1452,16 @@ Deno.test("Typography: exact 250 additions and fixed address, contact and symbol
 });
 
 Deno.test("Typography: 10,019 scalars and preserved ledger and drawings for each expansion", async () => {
-  const { text, rows } = sourceData();
+  const { text: current, rows } = sourceData();
+  const text = restore017(current).replace('"version": 18', '"version": 17');
+  assertEquals(
+    await digest(new TextEncoder().encode(text)),
+    "05fefaef05764c828ccc2cf31bc287a5451606c60133b9bb630980d341608d0b",
+    "all 0.017 records before the eleven edits",
+  );
   const codes = ledgerCodes();
   assertEquals([revision, characterCount, rows.length, codes.length], [
-    17,
+    18,
     10019,
     10019,
     10019,
@@ -2160,6 +2225,29 @@ Deno.test("rev.182 preserve original and received scalar offsets for mixed chang
   ], "mixed");
   assertEquals(proofDifferences("é", "é"), [], "exact");
   assertEquals(proofDifferences("A", "A B").length, 2, "tail");
+});
+
+Deno.test("rev.183 consecutive edits retain shared graphemes and offsets", () => {
+  for (const middle of ["東京", "👨‍👩‍👧が", "東".repeat(500)]) {
+    const start = "𠮷e\u0301\r\nA";
+    const end = "B𠮷";
+    const short = start + end;
+    const long = start + middle + end;
+    const offset = [...start].length;
+    for (const [a, b] of [[long, short], [short, long]]) {
+      const changes = proofDifferences(a, b);
+      assertEquals(
+        changes.map((c) => c.expected + c.received).join(""),
+        middle,
+        "only the changed run",
+      );
+      assertEquals(changes[0].from, offset, "source scalar");
+      assertEquals(changes[0].to, offset, "target scalar");
+    }
+  }
+  const changes = proofDifferences("A東京B大阪C", "ABC");
+  assertEquals(changes.map((c) => c.expected).join(""), "東京大阪", "runs");
+  assertEquals(changes.map((c) => c.to), [1, 1, 2, 2], "shared anchor");
 });
 
 Deno.test("Typography: distinguish repeated segments and crossings from touching edges", () => {

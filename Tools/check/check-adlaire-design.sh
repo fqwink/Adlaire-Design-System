@@ -13,7 +13,7 @@ RUN_RELEASE_CHECK=0
 # A complete evidence set can proceed to human review. This command never
 # changes a decision, promotes a prototype or overwrites the original record.
 verify_typography() {
-  ruby -rjson -rdigest -rdate - "$ROOT" "$@" <<'RUBY'
+  ruby -rjson -rdigest -rdate -rtempfile - "$ROOT" "$@" <<'RUBY'
 root, dir, sha, state = ARGV
 spec = File.read(File.join(root, "Docs/Master_Spec"))
 items = spec.lines(chomp: true).grep(/^\| TF/).map { |line| line.split(" | ").values_at(0,2,3) }
@@ -36,11 +36,24 @@ faces = fonts.map { |f| f.fetch("filename").delete_suffix(".ttf") }.sort
 sizes, widths, zooms = %w[sizes widths zoomPercent].map do |field|
   assessment.fetch(field).map { |n| "%03d" % n }.sort
 end
-ledger = spec.scan(/^\| \d+ \| U\+([0-9A-F]+) \|/).flatten
+rows = spec.lines(chomp:true).grep(/^\| \d+ \| U\+/)
+abort("[TF04] wrong ledger") unless digest(rows.join("\n")) == inventory.fetch("ledgerSha256")
+ledger = rows.map { |line| line.split(" | ")[1].delete_prefix("U+") }
 codes = ledger.map { |v| "U%06X" % v.hex }.sort
 pairs = codes.select { |key| key[1..-1].hex.chr("UTF-8").unicode_normalize(:nfd).length == 2 }
 inputs = %w[crlf decomposed ledger lf marks spaces supplementary tabs]
 wraps = [faces,sizes,widths,zooms,%w[accent1 accent2 accent4 eeee original slashes spaces]]
+# Preserve the original review IDs. The appended IDs identify the new
+# stage, ledger number and scalar, including the supplementary planes.
+stages = assessment.fetch("reviewStageEnds")
+abort("[TF18] invalid stages") unless stages.first == 64 && stages.last == ledger.size &&
+  stages == stages.uniq.sort
+review = ledger.take(64).sort
+stages.each_cons(2) do |start,finish|
+  (start+1..finish).each do |n|
+    review << "S%05d.%05d.U%06X" % [finish,n,ledger.fetch(n-1).hex]
+  end
+end
 plans = {
   "TF01"=>[faces,inventory.fetch("markDonors").keys.sort],
   "TF02"=>[faces,sizes,%w[proof standard],inputs],
@@ -52,7 +65,7 @@ plans = {
   "TF12"=>[faces,%w[first restored second]], "TF13"=>[%w[D08]],
   "TF14"=>[%w[browser document]], "TF15"=>[%w[browser document]], "TF16"=>[faces],
   "TF17"=>[%w[focus selection speech touch zoom]],
-  "TF18"=>[faces,ledger.take(64).sort],
+  "TF18"=>[faces,review],
   "TF19"=>[%w[commercial embed redistribute use]]
 }
 extra = assessment.fetch("extraCases")
@@ -131,35 +144,96 @@ def require_line(text, prefix, value)
   abort("[TF04] expected a single #{prefix}#{value}") unless lines == [prefix + value]
 end
 
-# Sorted, unique measurement IDs permit a streaming recount even for the
-# four million glyph renders. Bind the exact bytes that were counted.
-def measurements(io, id, sha, count, expected_hash, plan)
+# The normal path makes one streaming pass. On a bad ID, sort a diagnostic
+# copy with source line numbers. A transposition must never look like loss.
+def diagnose_ids(io, id, plan, report)
+  io.rewind
+  plan.rewind
+  Tempfile.create("adlaire-ids") do |file|
+    previous = nil
+    io.each_line.with_index(1) do |line, n|
+      next if n <= 5
+      key = line.b[/\A\| ([A-Za-z0-9][A-Za-z0-9._-]{0,127}) \| /,1]
+      unless key
+        report.call("#{id}.md:#{n} invalid row")
+        next
+      end
+      report.call("#{id}.md:#{n} out of order #{key} after #{previous}") if previous && key < previous
+      previous = key
+      file.puts("%s %016d" % [key,n])
+    end
+    file.flush
+    # The two fields are restricted to ASCII. Space sorts before every ID character.
+    IO.popen([{"LC_ALL"=>"C"},"sort",file.path],"r") do |sorted|
+      previous = nil
+      expected = next_id(plan)
+      position = 6
+      sorted.each_line do |line|
+        key, number = line.split
+        if previous == key
+          report.call("#{id}.md:#{number.to_i} duplicate #{key}")
+          next
+        end
+        previous = key
+        while expected && expected < key
+          report.call("#{id}.md:#{position} missing #{expected}")
+          position += 1
+          expected = next_id(plan)
+        end
+        if expected == key
+          position += 1
+          expected = next_id(plan)
+        else
+          report.call("#{id}.md:#{number.to_i} unexpected #{key}")
+        end
+      end
+      while expected
+        report.call("#{id}.md:#{position} missing #{expected}")
+        position += 1
+        expected = next_id(plan)
+      end
+    end
+    abort("[TF04] measurement diagnostics failed") unless $?.success?
+  end
+end
+
+def measurements(io, id, sha, count, expected_hash, plan, &report)
+  report ||= ->(message) { warn "[TF04] #{message}" if io.is_a?(File) }
   hash = Digest::SHA256.new
   previous = nil
   n = 0
+  valid = true
+  ids_match = true
+  header = ["# #{id}", "対象コミット #{sha}", "", "| 測定 ID | 判定 |", "| --- | --- |"]
   io.each_line.with_index do |line, i|
     hash.update(line)
     row = line.force_encoding("UTF-8").chomp
-    return false unless row.valid_encoding?
+    unless row.valid_encoding?
+      report.call("#{id}.md:#{i+1} invalid UTF-8")
+      return false
+    end
     if i < 5
-      return false unless row == ["# #{id}", "対象コミット #{sha}", "", "| 測定 ID | 判定 |", "| --- | --- |"][i]
+      unless row == header[i]
+        report.call("#{id}.md:#{i+1} expected #{header[i]}, got #{row[0,160]}")
+        valid = false
+      end
       next
     end
-    key = row[/\A\| ([A-Za-z0-9][A-Za-z0-9._-]{0,127}) \| 一致 \|\z/,1]
+    key = row[/\A\| ([A-Za-z0-9][A-Za-z0-9._-]{0,127}) \| /,1]
     expected = next_id(plan)
-    unless key && key == expected && (!previous || previous < key)
-      warn "[TF04] #{id}.md:#{i+1} expected #{expected || 'EOF'}, got #{row[0,160]}" if io.is_a?(File)
-      return false
+    ids_match = false unless key && key == expected && (!previous || previous < key)
+    unless key && row == "| #{key} | 一致 |"
+      report.call("#{id}.md:#{i+1} expected 一致, got #{row[0,160]}")
+      valid = false
     end
     previous = key
     n += 1
-    return false if n > count
   end
-  missing = next_id(plan)
-  if io.is_a?(File) && (missing || n != count)
-    warn "[TF04] #{id}.md:#{n+6} expected #{missing || count}, got EOF after #{n}"
-  end
-  n == count && hash.hexdigest == expected_hash && missing.nil?
+  ids_match = false if next_id(plan)
+  diagnose_ids(io,id,plan,report) unless ids_match
+  report.call("#{id}.md expected #{count} rows, got #{n}") unless n == count
+  report.call("#{id}.md SHA-256 mismatch") unless hash.hexdigest == expected_hash
+  valid && ids_match && n == count && hash.hexdigest == expected_hash
 end
 
 def next_id(plan)
@@ -170,6 +244,12 @@ end
 
 def evidence_snapshot(records)
   digest(records.map { |text| digest(text) }.join)
+end
+
+# A repeat read of a single result is not an independent acceptance run.
+def independent_runs?(runs)
+  runs.size == 3 && runs.all? { |r| r.size == 4 && r.none?(&:empty?) } &&
+    runs.transpose.all? { |column| column.uniq.size == runs.size }
 end
 
 def valid_details?(details, sha, id, minimum)
@@ -183,13 +263,21 @@ def valid_details?(details, sha, id, minimum)
     fields[label] = value
   end
   return false unless fields.keys == labels && fields["対象コミット"] == sha
-  missing = /\A(?:確認待ち|未確認|未実施|未検証|未判定|保留|不合格|未解決|未記入|不明|未定|なし|未入力|未設定|TBD|unknown|n\/a)\z/i
+  missing = /\A(?:確認待ち|未確認|未実施|未検証|未判定|保留|不合格|未解決|未記入|不明|未定|なし|未入力|未設定|TBD|unknown)\z/i
   reviewer = fields["確認者"]
+  simplify = ->(s) { s.unicode_normalize(:nfkc).gsub(/[^[:alnum:]]/,"") }
   return false if reviewer.match?(/[&<>\x60\p{Cf}]/) || !reviewer.match?(/[[:alpha:]]/) ||
-    reviewer.gsub(/[[:space:]]/,"").match?(missing) || reviewer.split(/[[:space:]、,]+/).any? { |v| v.match?(missing) }
+    simplify.call(reviewer).match?(missing) || reviewer.unicode_normalize(:nfkc).match?(/\bN\s*\/\s*A\b/i) ||
+    reviewer.scan(/[[:alnum:]]+/).any? { |v| simplify.call(v).match?(missing) }
+  # Strip references only for the presence test. Preserve the submitted bytes.
+  return false unless fields["入力"].gsub(/&(?:#(?:\d+|[xX]\h+)|[a-zA-Z]\w*);/,"").match?(/[[:alnum:]]/)
   return false unless fields["環境"].split(" / ",-1).all? do |part|
     version = /\A([[:alpha:]][[:alnum:] ._+-]*?) +v?\d+(?:\.\d+)*(?: +(?:arm64|x86_64|aarch64|x64))?\z/i.match(part)
-    version && version[1].split.none? { |word| word.match?(missing) }
+    next false unless version
+    name = version[1]
+    next false if name.split.any? { |word| simplify.call(word).match?(missing) || word.match?(/\Av?\d+(?:\.\d+)*\z/i) }
+    # A platform name cannot consume a second product's version.
+    !name.match?(/\A(?:macOS|Windows|iOS|iPadOS|Android|Linux|Edge|Chrome|Safari|Firefox)\s/i)
   end
   date = fields["日時"]
   return false unless date.match?(/\A[1-9]\d{3}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:Z|[+-](?:0\d|1[0-3]):[0-5]\d|[+-]14:00)\z/) &&
@@ -206,7 +294,10 @@ def unresolved(rows, items, evidence, sha, minimum, &verify)
   doc = visible(evidence)
   return ["sections"] unless doc.lines(chomp:true).grep(/\A[[:blank:]]*#+[[:blank:]]*TF/i) ==
     items.map { |id,*_| "## #{id[2..-1]}" }
-  return ["preamble"] if doc.partition(/^## /).first.match?(/^\s*[-+*] *(対象コミット|確認者|日時|環境|入力|期待値|実測値|明細)/)
+  preamble = doc.partition(/^## /).first
+  return ["preamble"] if preamble.match?(/^[[:blank:]]*(?:\#{2,}|(?:[-+*>|]|\d+[.)])?[[:blank:]]*(?:確認者|日時|環境|入力|期待値|実測値|明細|判定|合否))/) ||
+    preamble.match?(/^[[:blank:]]*[-+*][[:blank:]]*対象コミット/) ||
+    preamble.lines.count { |line| line.start_with?("# ") } > 1
   sections = doc.split(/^## /).drop(1).map { |s| s.lines(chomp: true) }
   return ["sections"] unless sections.map(&:first) == items.map { |id,*_| id[2..-1] }
   items.each_with_index.map do |(key, name, related), i|
@@ -235,7 +326,8 @@ if dir == "--self-test" && ARGV.size == 2
     end
   end
   [proof,proof.gsub("\n","\r\n"),"<!--\n#{proof}-->\n"+proof,"~~~\n#{proof}~~~\n"+proof,
-   proof.sub("校正者","やまなし太郎"),proof.sub("macOS 27","macOS 27.2 arm64 / Edge 159.0"),
+   proof.sub("校正者","やまなし太郎"),proof.sub("校正者","Na Lee"),proof.sub("macOS 27","macOS 27.2 arm64 / Edge 159.0"),
+   proof.sub("画面の","文字参照 &#32; と画面の"),proof.sub("macOS 27","Windows 11 x64 / Microsoft Edge 159.0"),
    proof.sub("画面の","入力に \x60<!-- 見出し -->\x60 を含む"),proof.sub("画面の","\x60<!--\x60 ")].each do |doc|
     abort("[TF04] valid control failed") unless assess.call(doc).empty?
   end
@@ -247,6 +339,10 @@ if dir == "--self-test" && ARGV.size == 2
    "### TF01\n"+proof,"- 実測値 不一致 1件\n"+proof,"<pre>\n"+proof+"    </pre>\n",
    "<div hidden>\n"+proof+"</div>\n", "<code>\n"+proof+"</code>\n",
    proof.sub("校正者","確認待ち"),proof.sub("校正者","&#32;"),proof.sub("校正者","&nbsp;"),
+   proof.sub("校正者","確認待ち。"),proof.sub("校正者","（未確認）"),proof.sub("校正者","T.B.D."),proof.sub("校正者","Ｎ／Ａ"),
+   proof.sub("画面の「未確認」ラベル","&#32;"),proof.sub("画面の「未確認」ラベル","&nbsp; &#x20;"),
+   proof.sub("macOS 27","macOS Edge 159"),proof.sub("macOS 27","macOS 27 Edge 159"),
+   "実測値 不一致 1件\n"+proof,"### 補足\n"+proof,
    proof.sub("macOS 27","macOS arm64"),proof.sub("macOS 27","macOS 27 / Edge"),
    proof.sub(/(- 実測値 .+\n)(- 明細 .+\n)/,'\2\1'),
    proof.sub("確認者 校正者","確認者 -"),proof.sub("環境 macOS 27","環境 未確認"),
@@ -278,12 +374,32 @@ if dir == "--self-test" && ARGV.size == 2
   end
   abort("[TF04] accepted changed detail") if measurements(StringIO.new(sample),"TF01",sha,2,"a"*64,%w[a b].each)
   abort("[TF04] missed omitted condition") if measurements(StringIO.new(sample),"TF01",sha,2,digest(sample),%w[a b c].each)
+  [[%w[a c c x e],["8 duplicate c","7 missing b","9 missing d","9 unexpected x","10 out of order e after x"]],
+   [%w[a c b d e],["8 out of order b after c"]]].each do |keys, errors|
+    data = sample.lines.take(5).join + keys.map { |v| "| #{v} | 一致 |\n" }.join
+    found = []
+    ok = measurements(StringIO.new(data),"TF01",sha,5,digest(data),%w[a b c d e].each) { |v| found << v }
+    abort("[TF04] wrong diagnostics #{found}") unless !ok && found.sort == errors.map { |v| "TF01.md:"+v }.sort
+  end
   records = ["release","output",proof,rows.join("\n")]
+  attempts = (1..3).map { |n| ["fonts#{n}","snapshot#{n}","run#{n}","sources#{n}"] }
+  abort("[TF04] rejected separate trials") unless independent_runs?(attempts)
+  attempts.first.each_index do |i|
+    repeated = attempts.map(&:dup)
+    repeated.last[i] = repeated.first[i]
+    abort("[TF04] counted duplicate run") if independent_runs?(repeated)
+  end
   records.each_index do |i|
     changed = records.dup
     changed[i] += "\n"
     abort("[TF04] missed record change") if evidence_snapshot(records) == evidence_snapshot(changed)
   end
+  exit
+end
+
+if dir == "--runs"
+  abort("[TF04] repeated trial, record, execution or measurement source") unless
+    independent_runs?(ARGV.drop(2).map(&:split))
   exit
 end
 
@@ -352,16 +468,54 @@ abort("[TF04] changed generation record") unless digest(record) == generation
 require_line(record,"対象コミット ",sha)
 require_line(record,"検査入力 ",state)
 require_line(acceptance,"生成記録 SHA-256 ",generation)
-puts "#{folder} #{evidence_snapshot(records)}"
+# Record the native measurement sources independently of the derived TF tables.
+source_index = File.join(dir,"Sources.md")
+abort("[TF04] missing Sources.md") unless File.file?(source_index) &&
+  File.lstat(source_index).file? && File.stat(source_index).nlink == 1
+index_bytes = File.binread(source_index).force_encoding("UTF-8")
+abort("[TF04] invalid Sources.md") unless index_bytes.valid_encoding?
+require_line(acceptance,"測定元 SHA-256 ",digest(index_bytes))
+lines = index_bytes.lines(chomp:true)
+abort("[TF04] wrong source index") unless lines.shift(5) ==
+  ["# 測定元","対象コミット #{sha}","","| 項目 | 記録 | SHA-256 |","| --- | --- | --- |"] &&
+  lines.size == minimum.size
+source_hashes = minimum.keys.each_with_index.map do |id,i|
+  label = "sources/#{id}.md"
+  path = File.join(dir,label)
+  abort("[TF04] missing source #{label}") unless File.file?(path) && File.lstat(path).file? &&
+    File.realpath(path) == File.expand_path(path) && File.stat(path).nlink == 1
+  value = Digest::SHA256.file(path).hexdigest
+  abort("[TF04] Sources.md:#{i+6} wrong record for #{id}") unless
+    lines[i] == "| #{id} | [#{id}](#{label}) | #{value} |"
+  content = Digest::SHA256.new
+  File.open(path,"rb") do |io|
+    header = ["# #{id} 実測","対象コミット #{sha}","生成記録 SHA-256 #{generation}"]
+    header.each do |item|
+      abort("[TF04] wrong source identity #{id}") unless io.gets&.chomp == item.b
+    end
+    present = false
+    io.each_line do |line|
+      line.force_encoding("UTF-8")
+      abort("[TF04] invalid UTF-8 in #{label}") unless line.valid_encoding?
+      present = true if line.match?(/[[:alnum:]]/)
+      content.update(line.chomp).update("\n")
+    end
+    abort("[TF04] empty #{label}") unless present
+  end
+  abort("[TF04] changed #{label}") unless value == Digest::SHA256.file(path).hexdigest
+  content.hexdigest
+end
+puts "#{folder} #{evidence_snapshot(records)} #{digest(log)} #{digest(source_hashes.join)}"
 RUBY
 }
 
 typography_evidence=
 case "${1:-}" in
   "--verify-typography")
-    [ "$#" -eq 2 ] && [ -n "$2" ] || exit 1
+    { [ "$#" -eq 2 ] || [ "$#" -eq 4 ]; } && [ -n "$2" ] || exit 1
     cd "$ROOT"
-    typography_evidence=$2
+    shift
+    typography_evidence=$1
     RELEASE_SHA=$(git -C "$SOURCE_ROOT" rev-parse HEAD)
     ;;
   "--typography-plan")
@@ -381,7 +535,7 @@ case "${1:-}" in
     exec >"$evidence/output.md" 2>&1
     ;;
   *)
-    echo "usage: sh Tools/check/check-adlaire-design.sh [--release-check | --typography-plan TFxx | --verify-typography Work/release-...]" >&2
+    echo "usage: sh Tools/check/check-adlaire-design.sh [--release-check | --typography-plan TFxx | --verify-typography RUN1 [RUN2 RUN3]]" >&2
     exit 1
     ;;
 esac
@@ -4110,12 +4264,22 @@ check_release_repository() {
 if [ -n "$typography_evidence" ]; then
   check_release_repository
   check_generation_state
-  before=$(verify_typography "$typography_evidence" "$RELEASE_SHA" "$initial_state")
+  for run in "$@"; do
+    verify_typography "$run" "$RELEASE_SHA" "$initial_state" >> "$TMP_DIR/runs-before"
+  done
+  if [ "$#" -eq 3 ]; then
+    verify_typography --runs "$(sed -n '1p' "$TMP_DIR/runs-before")" \
+      "$(sed -n '2p' "$TMP_DIR/runs-before")" "$(sed -n '3p' "$TMP_DIR/runs-before")"
+  fi
   browser_result=0
-  sh "$TOOL_DIR/check-browser.sh" --typography "${before%% *}" || browser_result=$?
+  while read -r folder rest; do
+    sh "$TOOL_DIR/check-browser.sh" --typography "$folder" </dev/null || browser_result=$?
+  done < "$TMP_DIR/runs-before"
   check_release_repository
-  after=$(verify_typography "$typography_evidence" "$RELEASE_SHA" "$initial_state")
-  [ "$before" = "$after" ] || fail "TF04" "evidence changed during browser check"
+  for run in "$@"; do
+    verify_typography "$run" "$RELEASE_SHA" "$initial_state" >> "$TMP_DIR/runs-after"
+  done
+  cmp -s "$TMP_DIR/runs-before" "$TMP_DIR/runs-after" || fail "TF04" "evidence changed during browser check"
   check_generation_state
   [ "$browser_result" -eq 0 ] || exit "$browser_result"
   echo "TF01〜TF19 の記録形式と参照を照合。証拠の内容と正式配布の判断は別途確認してください。"

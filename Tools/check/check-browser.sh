@@ -88,6 +88,14 @@ write.call("比較元 #{dir}")
 fonts.each { |f| write.call("- #{f['filename']} SHA-256 #{f['sha256']}") }
 write.call("\n矩形差は最初の書記素番号、文字、両矩形、最初の行差の番号。行差なしは -1。各表現の順は横超過 px、行頭句読点、行頭閉じ括弧、行末開き括弧。")
 write.call("\n| 測定 ID | 矩形差 | 合成形 | 分解形 | 判定 |\n| --- | --- | --- | --- | --- |")
+controls = %w[collapse ungrouped unadjusted unpadded]
+control_widths = [96,119,120,121,144]
+control_sizes = [14,48]
+comparisons = ["# 組版の比較実験", "", "検査入力 #{ARGV.fetch(3)}", "",
+  "比較元 [通常表示と試作の記録](Layout.md)。各行は compact から指定した調整だけを外した結果。選択差は両表現での不一致数。", "",
+  "| 測定 ID | 矩形差 | 合成形 | 分解形 | 選択差 |", "| --- | --- | --- | --- | --- |"]
+groups = Hash.new { |h,k| h[k]=Array.new(5,0) }
+planned = Hash.new(0)
 measured = 0
 zooms.each do |percent|
   totals = Hash.new { |h,k| h[k] = Array.new(7,0) }
@@ -164,7 +172,7 @@ zooms.each do |percent|
             document.body.replaceChildren();
             const segmenter = new Intl.Segmenter("ja",{granularity:"grapheme"});
             const lines = Object.entries(#{lines.to_json});
-            const observations = [], issues = [];
+            const observations = [], issues = [], probes = [];
             let blank = 0, pixelsChanged = 0, mono = 0, markBlank = 0;
             for (const px of #{sizes.to_json}) {
               ctx.font = px+'px #{ps}';
@@ -219,21 +227,26 @@ zooms.each do |percent|
                 if(starts.some(row=>row.some((x,i)=>x!==starts[0][i]))) { mono++; issues.push([px,starts,"mono"]); }
                 table.remove();
               }
-              for (const width of #{widths.to_json}) for (const mode of #{modes.to_json}) {
+              const controls = #{controls.to_json};
+              for (const width of #{widths.to_json}) for (const mode of [...#{modes.to_json}, ...controls]) {
+                const probe = controls.includes(mode);
+                if (probe && (!#{control_sizes.to_json}.includes(px) || !#{control_widths.to_json}.includes(width))) continue;
+                const compact = mode === "compact" || probe;
+                let lost=0;
                 const positions = text => {
                   const box = document.createElement("div");
                   box.style.width = width+"px";
-                  if (mode === "compact") box.style.whiteSpace = "break-spaces";
+                  if (compact && mode !== "collapse") box.style.whiteSpace = "break-spaces";
                   // Reserve two 1/64 px layout units for fractional advances.
                   // Keep all available space when only 2 or 3 em fit.
-                  if (mode === "compact" && width > 3*px) {
+                  if (compact && mode !== "unpadded" && width > 3*px) {
                     box.style.boxSizing = "border-box";
                     box.style.paddingRight = ".03125px";
                   }
-                  if (["group","short","compact"].includes(mode)) box.style.overflowWrap = "anywhere";
+                  if (compact || ["group","short"].includes(mode)) box.style.overflowWrap = "anywhere";
                   box.style.font = mode === "system" ? px+"px sans-serif" : ctx.font;
                   if (mode === "anywhere") box.style.lineBreak = mode;
-                  const chunks = mode === "short" || mode === "compact" ? text.split(/([|/][^ |/。、「」]+(?=[|/]))/) :
+                  const chunks = mode === "short" || (compact && mode !== "ungrouped") ? text.split(/([|/][^ |/。、「」]+(?=[|/]))/) :
                     mode === "group" ? text.split(/([|/][^|/]+(?=[|/]))/) : [text];
                   const nodes = [];
                   const add = (parent,part) => {
@@ -245,7 +258,7 @@ zooms.each do |percent|
                       const word = document.createElement("span");
                       word.style.cssText = "display:inline-block;max-width:100%;line-break:anywhere";
                       add(word,part); box.append(word);
-                    } else if (mode==="compact" && width<3*px) {
+                    } else if (compact && mode !== "unadjusted" && width<3*px) {
                       const units = Array.from(segmenter.segment(part),s=>s.segment);
                       let start=0;
                       for (let j=1;j+1<units.length;j++) {
@@ -277,11 +290,14 @@ zooms.each do |percent|
                   range.selectNodeContents(box);
                   if (box.textContent !== text || range.toString()!==text) throw Error("modified selection");
                   // A DOM Range retains spaces that a visible selection can collapse.
-                  if (mode === "compact") {
+                  if (compact) {
                     const selection = window.getSelection();
                     selection.removeAllRanges();
                     selection.addRange(range);
-                    if (selection.toString() !== text) throw Error("collapsed selection "+px+" "+width);
+                    if (selection.toString() !== text) {
+                      if (!probe) throw Error("collapsed selection "+px+" "+width);
+                      lost++;
+                    }
                     selection.removeAllRanges();
                   }
                   const bounds = box.getBoundingClientRect();
@@ -297,6 +313,7 @@ zooms.each do |percent|
                   return [result,errors];
                 };
                 for (const [key,line] of lines) {
+                  lost=0;
                   const [a,ea] = positions(line), [b,eb] = positions(line.normalize("NFD"));
                   if (!a.length || a.length !== b.length ||
                       a.some((p,i) => p.segment.normalize("NFD") !== b[i].segment)) {
@@ -305,21 +322,35 @@ zooms.each do |percent|
                   const at = a.findIndex((p,i) => p.rect.some((v,j)=>v!==b[i].rect[j]));
                   const detail = at<0 ? null : [at,a[at].segment,a[at].rect,b[at].rect,
                     a.findIndex((p,i) => p.rect[1]!==b[i].rect[1])];
-                  observations.push([key,px,width,mode,detail,ea,eb]);
+                  if (probe) probes.push([key,px,width,mode,detail,ea,eb,lost]);
+                  else observations.push([key,px,width,mode,detail,ea,eb]);
                 }
               }
             }
-            return [observations,issues,blank,pixelsChanged,markBlank,mono];
+            return [observations,issues,blank,pixelsChanged,markBlank,mono,probes];
           })()
       JS
         root = call.call("DOM.getDocument").fetch("root").fetch("nodeId")
         ids = call.call("DOM.querySelectorAll", nodeId: root, selector: "body > div").fetch("nodeIds")
-        result, issues, blank, changed, mark_blank, mono = result
+        result, issues, blank, changed, mark_blank, mono, probes = result
         pixel_failures += issues.size
         puts "pixel-issues #{ps} #{issues.to_json}" unless issues.empty?
         plan = sizes.product(widths,modes,lines.keys)
         abort("[TF06] missing or duplicate measurements for #{ps}") unless
           result.map { |key,px,width,mode,*_| [px,width,mode,key] } == plan
+        abort("[TF06] incomplete comparison") unless
+          probes.map { |key,px,width,mode,*_| [px,width,mode,key] } ==
+          control_sizes.product(control_widths,controls,lines.keys)
+        probes.each do |key,px,width,mode,detail,a,b,lost|
+          id = "%s.%03d.%03d.%03d.%s.%s" % [name.delete_suffix(".ttf"),px,width,percent,key,mode]
+          comparisons << "| #{id} | #{detail.to_json.gsub('|','&#124;')} | #{a.to_json} | #{b.to_json} | #{lost} |"
+          counts = groups[mode]
+          counts[0] += 1
+          counts[1] += 1 if detail
+          counts[2] += 1 if a[0] > 0 || b[0] > 0
+          counts[3] += 1 if a.drop(1).any? || b.drop(1).any?
+          counts[4] += lost
+        end
         by_input = Hash.new { |h,k| h[k] = [0,0] }
         result.each do |key,px,width,mode,detail,a,b|
           problem = [!detail.nil?] + a.zip(b).map { |x,y| [x,y].any? { |v| v && v != 0 } }
@@ -329,6 +360,18 @@ zooms.each do |percent|
           write.call("| #{measurement} | #{detail.to_json.gsub('|','&#124;')} | #{a.to_json} | #{b.to_json} | #{problem.any? ? '差あり' : '一致'} |")
           measured += 1
           if mode == "normal" && group == "base"
+            planned[:total] += 1
+            planned[:issues] += 1 if problem.any?
+            planned[:overflow] += 1 if problem[1]
+            if detail && detail[4] >= 0
+              planned[:line] += 1
+              planned[:both] += 1 if problem[1]
+              if detail[1] == " " && detail[2][2] > 0 && detail[3][2].zero? && detail[4] == detail[0]+1
+                planned[:space] += 1
+              elsif detail[1] == "é" && width == 96 && px == 48
+                planned[:accent] += 1
+              end
+            end
             counts = by_input[key]
             counts[0] += 1 if detail
             counts[1] += 1 if detail && [120,320].include?(width)
@@ -389,6 +432,20 @@ details.close
 abort("[TF06] invalid saved layout") unless measured == zooms.size * sizes.size * widths.size * lines.size * (fonts.size*5+1) &&
   Digest::SHA256.file(details_path).hexdigest == hash.hexdigest
 puts "layout-saved #{measured} #{hash.hexdigest} compact=#{compact_failures} pixel-issues=#{pixel_failures}"
+abort("[TF06] wrong acceptance coverage") unless %w[TF06 TF09].all? { |id|
+  planned[:total] == inventory.fetch("assessment").fetch("minimumCases").fetch(id)
+}
+comparisons += ["", "## 再集計", "",
+  "基本文の通常表示 #{planned[:total]}組中、差あり#{planned[:issues]}組。行ずれ#{planned[:line]}組、横超過#{planned[:overflow]}組、両方#{planned[:both]}組。",
+  "行ずれのうち分解形の半角空白の幅が0で次の文字から行が異なるもの#{planned[:space]}組、48 px・幅96 px で é から位置が異なるもの#{planned[:accent]}組。", "",
+  "| 条件 | 組数 | 矩形差 | 横超過 | 禁則違反 | 選択差 |","| --- | ---: | ---: | ---: | ---: | ---: |"]
+groups.each { |mode,row| comparisons << "| #{mode} | #{row.join(' | ')} |" }
+comparisons << "\nLayout.md SHA-256 #{hash.hexdigest}"
+path = File.join(report_dir,"Controls.md")
+bytes = comparisons.join("\n")+"\n"
+File.open(path,"wx") { |io| io.write(bytes); io.fsync }
+abort("[TF06] comparison changed") unless File.binread(path) == bytes.b
+puts "layout-controls #{groups.to_json} #{Digest::SHA256.hexdigest(bytes)}"
 fonts.each do |record|
   path = File.join(dir,record.fetch("filename"))
   abort("[TF15] saved font changed") unless File.realpath(path) == File.expand_path(path) &&

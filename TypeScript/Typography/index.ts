@@ -64,6 +64,25 @@ export function proofDifferences(original: string, actual: string) {
   const units = (s: string) =>
     Array.from(segmenter.segment(s), (p) => p.segment);
   const left = units(original), right = units(actual);
+  // Keep an exact suffix out of the edit window, even after a long deletion.
+  // Prefer a shared prefix when identical graphemes occur on both sides.
+  let prefix = 0;
+  while (prefix < left.length && left[prefix] === right[prefix]) prefix++;
+  while (
+    left.length > prefix && right.length > prefix &&
+    left.at(-1) === right.at(-1)
+  ) {
+    left.pop();
+    right.pop();
+  }
+  // Find a nearby unchanged anchor between several edits without a quadratic
+  // alignment matrix for a full ledger. Preserve both strings verbatim.
+  const nextMatch = (tokens: string[], start: number, target: string) => {
+    for (let n = 1; n <= 64 && start + n < tokens.length; n++) {
+      if (tokens[start + n] === target) return n;
+    }
+    return Infinity;
+  };
   const space = (s: string) => /^[ \t\u3000]+$/.test(s);
   const newline = (s: string) => /^[\r\n]+$/.test(s);
   const differences = [];
@@ -75,11 +94,16 @@ export function proofDifferences(original: string, actual: string) {
         a && b && a.normalize("NFD") !== b.normalize("NFD") &&
         !(space(a) && space(b)) && !(newline(a) && newline(b))
       ) {
-        if (
-          left[i + 1] === b ||
-          ((space(a) || newline(a)) && !space(b) && !newline(b))
-        ) b = "";
-        else if (right[j + 1] === a || space(b) || newline(b)) a = "";
+        const drop = nextMatch(left, i, b);
+        const add = nextMatch(right, j, a);
+        if (drop === 1 || add === 1) {
+          if (drop === 1) b = "";
+          else a = "";
+        } else if ((space(a) || newline(a)) && !space(b) && !newline(b)) {
+          b = "";
+        } else if (space(b) || newline(b)) a = "";
+        else if (drop < add) b = "";
+        else if (add < drop) a = "";
       }
       const kind = (!a || newline(a)) && (!b || newline(b))
         ? "line-endings"
