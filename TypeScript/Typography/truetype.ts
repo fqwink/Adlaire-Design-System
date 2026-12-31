@@ -284,13 +284,19 @@ export function makeFont(face: Face): Uint8Array {
     for (const loop of contours) size += 3 * loop.length;
     capacity += Math.ceil(size / 4) * 4;
   }
-  const glyf = new Bytes(capacity), loca = new Bytes(), hmtx = new Bytes();
+  const count = glyphs.length;
+  const glyf = new Bytes(capacity),
+    loca = new Bytes(4 * (count + 1)),
+    hmtx = new Bytes(4 * count);
   let minY = Infinity, maxY = -Infinity;
   let minLeft = Infinity, minRight = Infinity, maxExtent = -Infinity;
   let maxAdvance = 0, maxPoints = 0, maxContours = 0;
-  const count = glyphs.length;
+  // Reuse scratch storage across glyphs instead of flattening every contour
+  // into a freshly allocated array on both reproducibility passes.
+  const pts: Point[] = [];
   for (const g of glyphs) {
-    const pts = g.contours.flat();
+    pts.length = 0;
+    for (const loop of g.contours) for (const point of loop) pts.push(point);
     if (
       isSpace(g.code) !== (g.contours.length === 0) ||
       (g.contours.length > 0 && !pts.length) ||

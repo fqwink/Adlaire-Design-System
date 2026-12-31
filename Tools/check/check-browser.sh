@@ -28,7 +28,7 @@ if [ "$#" -gt 0 ]; then
     exit 1
   fi
   result=0
-  ruby -rjson -rdigest -rtimeout -ruri - "$browser" "$tmp" "$2" <<'RUBY' || result=$?
+  ruby -rjson -rdigest -rtimeout -ruri -rtmpdir - "$browser" "$tmp" "$2" "$initial_state" <<'RUBY' || result=$?
 browser, tmp, dir = ARGV
 $stdout.sync = true
 abort("[TF15] expected a saved trial") unless dir.match?(%r{\AWork/typography-[a-zA-Z0-9]{8}/fonts\z}) &&
@@ -53,7 +53,9 @@ end
 File.write(File.join(tmp,"frame.html"), "<!doctype html><meta charset=utf-8><body></body>")
 sample = "AV To Wa |éééé|がパ|議機響鬱≠がパé。"
 lines = {"original" => sample}
-%w[eeee éeee eéee eeeé].each { |word| lines[word] = sample.sub("éééé",word) }
+{"eeee"=>"eeee","accent1"=>"éeee","accent2"=>"eéee","accent4"=>"eeeé"}.each do |key,word|
+  lines[key] = sample.sub("éééé",word)
+end
 lines["spaces"] = sample.tr("|"," ")
 lines["slashes"] = sample.tr("|","/")
 lines.transform_values! { |line| line * 2 }
@@ -67,6 +69,26 @@ abort("[TF06] incomplete trial plan") unless lines.values.uniq.size == 14 && mar
   sizes == [12,14,16,24,48] && widths.uniq.size == 15 && ([120,320]-widths).empty? &&
   zooms == [100,125,150,200,400]
 failed = 0
+pixel_failures = 0
+compact_failures = 0
+abort("[TF06] invalid Work directory") if File.symlink?("Work")
+report_dir = Dir.mktmpdir("layout-", "Work")
+puts "layout-report #{report_dir}"
+details_path = File.join(report_dir, "Layout.md")
+details = File.open(details_path, "wx")
+hash = Digest::SHA256.new
+write = lambda do |line|
+  bytes = line + "\n"
+  hash.update(bytes)
+  details.write(bytes)
+end
+write.call("# Adlaire-Design-System 組版検査\n")
+write.call("検査入力 #{ARGV.fetch(3)}")
+write.call("比較元 #{dir}")
+fonts.each { |f| write.call("- #{f['filename']} SHA-256 #{f['sha256']}") }
+write.call("\n矩形差は最初の書記素番号、文字、両矩形、最初の行差の番号。行差なしは -1。各表現の順は横超過 px、行頭句読点、行頭閉じ括弧、行末開き括弧。")
+write.call("\n| 測定 ID | 矩形差 | 合成形 | 分解形 | 判定 |\n| --- | --- | --- | --- | --- |")
+measured = 0
 zooms.each do |percent|
   totals = Hash.new { |h,k| h[k] = Array.new(7,0) }
   profile = File.join(tmp,"trial-#{percent}")
@@ -129,7 +151,7 @@ zooms.each do |percent|
       fonts.each_with_index do |font,index|
         name = font.fetch("filename")
         ps = name.sub("-400.ttf", "-Regular").sub("-800.ttf", "-ExtraBold")
-        modes = %w[normal anywhere group short]
+        modes = %w[normal anywhere group short compact]
         modes << "system" if index.zero?
         result = evaluate.call(<<~JS)
           (async () => {
@@ -152,6 +174,8 @@ zooms.each do |percent|
                 "議機響鬱AVToWa|/e。未末口日田目「」、q１２３1,024.50" + #{marks.to_json}.join("") +
                 lines.map(([,line])=>line+line.normalize("NFD")).join("");
               document.body.append(span);
+              const control = document.createElement("div");
+              control.style.font = ctx.font; control.textContent = "한"; document.body.append(control);
               const measure = text => ctx.measureText(text).width;
               const pixels = value => {
                 ctx.clearRect(0,0,600,96);
@@ -169,8 +193,11 @@ zooms.each do |percent|
               }
               for (const text of ["議機響鬱","AV To Wa","未末口日田目","がパé≠","|éééé|","|がパ|"]) checkPixels(text);
               for (const mark of #{marks.to_json}) {
-                for (const text of [mark,mark+mark,"q"+mark+mark]) {
-                  if (!pixels(text).some(Boolean)) { markBlank++; issues.push([px,text,"mark"]); }
+                const base = pixels("q");
+                for (const text of [mark,mark+mark,"q"+mark,"q"+mark+mark]) {
+                  const ink = pixels(text);
+                  if (!ink.some(Boolean)) { markBlank++; issues.push([px,text,"mark"]); }
+                  else if (text.startsWith("q") && ink.every((v,i)=>v===base[i])) issues.push([px,text,"missing mark"]);
                 }
               }
               if ("#{ps}"==="AdlaireMono-Regular") {
@@ -178,33 +205,64 @@ zooms.each do |percent|
                 table.style.cssText="white-space:pre;tab-size:8";
                 table.style.font=ctx.font;
                 document.body.append(table);
-                const starts = ["001","１２３","é00","é00","が0","が0"].map(label=>{
+                const values = ["1,024.5","-8","+17","-0.5","123","0.025"];
+                const starts = ["001","１２３","é00","é00","が0","が0"].map((label,i)=>{
                   const row=document.createElement("div");
                   row.textContent=label+String.fromCharCode(9);
                   const value=document.createElement("span");
-                  value.textContent="1,024.50";
-                  row.append(value); table.append(row);
-                  return value.getBoundingClientRect().x;
+                  value.textContent=values[i];
+                  const next=document.createElement("span");
+                  next.textContent=i===0?"1,024.50":values[values.length-1-i];
+                  row.append(value,String.fromCharCode(9),next); table.append(row);
+                  return [value,next].map(cell=>cell.getBoundingClientRect().x);
                 });
-                if(new Set(starts).size!==1) { mono++; issues.push([px,starts,"mono"]); }
+                if(starts.some(row=>row.some((x,i)=>x!==starts[0][i]))) { mono++; issues.push([px,starts,"mono"]); }
                 table.remove();
               }
               for (const width of #{widths.to_json}) for (const mode of #{modes.to_json}) {
                 const positions = text => {
                   const box = document.createElement("div");
                   box.style.width = width+"px";
-                  if (mode === "group" || mode === "short") box.style.overflowWrap = "anywhere";
+                  if (mode === "compact") box.style.whiteSpace = "break-spaces";
+                  // Reserve two 1/64 px layout units for fractional advances.
+                  // Keep all available space when only 2 or 3 em fit.
+                  if (mode === "compact" && width > 3*px) {
+                    box.style.boxSizing = "border-box";
+                    box.style.paddingRight = ".03125px";
+                  }
+                  if (["group","short","compact"].includes(mode)) box.style.overflowWrap = "anywhere";
                   box.style.font = mode === "system" ? px+"px sans-serif" : ctx.font;
                   if (mode === "anywhere") box.style.lineBreak = mode;
-                  const chunks = mode === "short" ? text.split(/([|/][^ |/。、「」]+(?=[|/]))/) :
+                  const chunks = mode === "short" || mode === "compact" ? text.split(/([|/][^ |/。、「」]+(?=[|/]))/) :
                     mode === "group" ? text.split(/([|/][^|/]+(?=[|/]))/) : [text];
-                  const nodes = chunks.map(part => document.createTextNode(part));
-                  nodes.forEach((node,i) => {
+                  const nodes = [];
+                  const add = (parent,part) => {
+                    const node=document.createTextNode(part);
+                    nodes.push(node); parent.append(node);
+                  };
+                  chunks.forEach((part,i) => {
                     if (i % 2) {
                       const word = document.createElement("span");
                       word.style.cssText = "display:inline-block;max-width:100%;line-break:anywhere";
-                      word.append(node); box.append(word);
-                    } else box.append(node);
+                      add(word,part); box.append(word);
+                    } else if (mode==="compact" && width<3*px) {
+                      const units = Array.from(segmenter.segment(part),s=>s.segment);
+                      let start=0;
+                      for (let j=1;j+1<units.length;j++) {
+                        if (!"」』）】".includes(units[j]) || !"、。".includes(units[j+1])) continue;
+                        add(box,units.slice(start,j-1).join(""));
+                        const group=document.createElement("span");
+                        group.style.whiteSpace="nowrap";
+                        add(group,units[j-1]);
+                        for(const style of ["margin-left:-.125em;letter-spacing:-.375em","letter-spacing:-.5em"]) {
+                          const punct=document.createElement("span");
+                          punct.style.cssText=style;
+                          add(punct,units[j++]); group.append(punct);
+                        }
+                        box.append(group); start=j;
+                      }
+                      add(box,units.slice(start).join(""));
+                    } else add(box,part);
                   });
                   if (box.textContent !== text) throw Error("modified input");
                   document.body.append(box);
@@ -218,10 +276,19 @@ zooms.each do |percent|
                   }
                   range.selectNodeContents(box);
                   if (box.textContent !== text || range.toString()!==text) throw Error("modified selection");
-                  const left = box.getBoundingClientRect().x;
-                  const starts = (p,i) => i>0 && p.rect[1]>result[i-1].rect[1] && p.rect[0]===left;
+                  // A DOM Range retains spaces that a visible selection can collapse.
+                  if (mode === "compact") {
+                    const selection = window.getSelection();
+                    selection.removeAllRanges();
+                    selection.addRange(range);
+                    if (selection.toString() !== text) throw Error("collapsed selection "+px+" "+width);
+                    selection.removeAllRanges();
+                  }
+                  const bounds = box.getBoundingClientRect();
+                  const starts = (p,i) => i>0 && p.rect[1]>result[i-1].rect[1];
+                  const over = result.reduce((v,{rect:[x,,w]})=>Math.max(v,bounds.left-x,x+w-bounds.right),0);
                   const errors = [
-                    Math.max(0,box.scrollWidth-width),
+                    Math.max(over,box.scrollWidth-width),
                     result.some((p,i)=>"。、".includes(p.segment) && starts(p,i)),
                     result.some((p,i)=>"」』）】".includes(p.segment) && starts(p,i)),
                     result.some((p,i)=>"「『（【".includes(p.segment) && i+1<result.length && result[i+1].rect[1]>p.rect[1])
@@ -242,15 +309,13 @@ zooms.each do |percent|
                 }
               }
             }
-            const control = document.createElement("div");
-            control.style.font = ctx.font; control.textContent = "한"; document.body.append(control);
             return [observations,issues,blank,pixelsChanged,markBlank,mono];
           })()
       JS
         root = call.call("DOM.getDocument").fetch("root").fetch("nodeId")
         ids = call.call("DOM.querySelectorAll", nodeId: root, selector: "body > div").fetch("nodeIds")
         result, issues, blank, changed, mark_blank, mono = result
-        failed += issues.size
+        pixel_failures += issues.size
         puts "pixel-issues #{ps} #{issues.to_json}" unless issues.empty?
         plan = sizes.product(widths,modes,lines.keys)
         abort("[TF06] missing or duplicate measurements for #{ps}") unless
@@ -259,6 +324,10 @@ zooms.each do |percent|
         result.each do |key,px,width,mode,detail,a,b|
           problem = [!detail.nil?] + a.zip(b).map { |x,y| [x,y].any? { |v| v && v != 0 } }
           group = key.start_with?("brackets-") ? "brackets" : "base"
+          measurement = "%s.%03d.%03d.%03d.%s" % [name.delete_suffix(".ttf"),px,width,percent,key]
+          measurement += "." + mode unless mode == "normal"
+          write.call("| #{measurement} | #{detail.to_json.gsub('|','&#124;')} | #{a.to_json} | #{b.to_json} | #{problem.any? ? '差あり' : '一致'} |")
+          measured += 1
           if mode == "normal" && group == "base"
             counts = by_input[key]
             counts[0] += 1 if detail
@@ -271,27 +340,28 @@ zooms.each do |percent|
             row[6] += 1 if problem.any?
           end
           next unless problem.any?
-          failed += 1 unless mode == "system"
+          compact_failures += 1 if mode == "compact"
+          failed += 1 unless %w[system compact].include?(mode)
           # Preserve the two reference widths in full precision for regression analysis.
           if [120,320].include?(width) && mode == "normal" && group == "base"
             puts "layout-detail #{percent} #{ps} #{[key,px,width,detail,a,b].to_json}"
           end
         end
         puts "layout-counts #{percent} #{ps} #{by_input.to_json}"
-        abort("[TF15] missing specimen") unless ids.size == 6
+        abort("[TF15] missing specimen") unless ids.size == 2 * sizes.size
         ids.each_with_index do |id,i|
           used = call.call("CSS.getPlatformFontsForNode", nodeId: id).fetch("fonts")
           abort("[TF15] missing platform data") if used.empty?
-          if i == 5
+          if i.odd?
             abort("[TF15] missed fallback") unless used.all? { |f| !f["isCustomFont"] && f["glyphCount"] > 0 }
-            puts "fallback #{used.to_json}"
+            puts "fallback #{sizes[i/2]} #{used.to_json}"
           else
             abort("[TF15] #{name}: #{used.inspect}") unless used.size == 1 && used.first["isCustomFont"] &&
               used.first["postScriptName"] == ps && used.first["glyphCount"] > 0
           end
         end
         control = result.count { |row| row[3] == "system" }
-        puts "trial-font #{ps} #{font['sha256']} sizes=5 pairs=1525 pixels=1555 blank=#{blank} changed=#{changed} markBlank=#{mark_blank} mono=#{mono} wraps=#{result.size-control} control=#{control}"
+        puts "trial-font #{ps} #{font['sha256']} sizes=#{sizes.size} pairs=#{pairs.size*sizes.size} pixels=#{(pairs.size+6)*sizes.size} blank=#{blank} changed=#{changed} markBlank=#{mark_blank} mono=#{mono} wraps=#{result.size-control} control=#{control}"
       end
       session = nil
       call.call("Browser.close")
@@ -312,8 +382,13 @@ zooms.each do |percent|
     abort("[TF06] incomplete #{group} #{mode}") unless values[0] == expected
     puts "measurements #{percent} #{group} #{mode} #{range} #{values.join(' ')}"
   end
-  abort("[TF06] incomplete matrix") unless totals.size == 20
+  abort("[TF06] incomplete matrix") unless totals.size == 24
 end
+details.fsync
+details.close
+abort("[TF06] invalid saved layout") unless measured == zooms.size * sizes.size * widths.size * lines.size * (fonts.size*5+1) &&
+  Digest::SHA256.file(details_path).hexdigest == hash.hexdigest
+puts "layout-saved #{measured} #{hash.hexdigest} compact=#{compact_failures} pixel-issues=#{pixel_failures}"
 fonts.each do |record|
   path = File.join(dir,record.fetch("filename"))
   abort("[TF15] saved font changed") unless File.realpath(path) == File.expand_path(path) &&
@@ -321,7 +396,8 @@ fonts.each do |record|
     Digest::SHA256.file(path).hexdigest == record.fetch("sha256")
 end
 abort("[TF15] inventory changed") unless Dir.children(dir).sort == names.sort
-abort("[TF06 TF09] #{failed} failed conditions; distribution blocked") unless failed.zero?
+abort("[TF06 TF09] #{failed} failed conditions; compact=#{compact_failures} pixel-issues=#{pixel_failures}; distribution blocked") unless
+  failed.zero? && compact_failures.zero? && pixel_failures.zero?
 RUBY
   [ "$initial_state" = "$(sh Tools/check/generate.sh --inspect-contract)" ] || exit 1
   [ "$result" -eq 0 ] || exit "$result"

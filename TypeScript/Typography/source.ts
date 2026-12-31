@@ -141,6 +141,34 @@ export function affectedCodes(changed: Iterable<number>, codes: number[]) {
   });
 }
 
+// Compare every glyph, including unchanged dependants. Never derive the
+// allowed change set from the observed differences.
+export function compareGlyphChanges(
+  before: Face,
+  after: Face,
+  planned: Iterable<number>,
+) {
+  check(
+    before.family === after.family && before.weight === after.weight &&
+      before.glyphs.length === after.glyphs.length,
+    "changed face or inventory",
+  );
+  const codes = before.glyphs.map((g) => g.code);
+  check(new Set(codes).size === codes.length, "duplicate glyph code");
+  const affected = affectedCodes(planned, codes);
+  const allowed = new Set(affected);
+  const changed: number[] = [], unexpected: number[] = [];
+  for (const [index, a] of before.glyphs.entries()) {
+    const b = after.glyphs[index];
+    check(a.code === b.code, "glyph order " + index);
+    if (a.advance !== b.advance || !sameOutline(a.contours, b.contours)) {
+      changed.push(a.code);
+      if (!allowed.has(a.code)) unexpected.push(a.code);
+    }
+  }
+  return { affected, changed, unexpected };
+}
+
 // Consume one face at a time so verification need not retain every contour.
 export async function mapSources<T>(consume: (face: Face, index: number) => T) {
   const { data, rows } = await verifiedInputs();

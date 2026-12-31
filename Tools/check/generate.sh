@@ -69,8 +69,9 @@ case "${1:-}" in
   --inspect-contract) inspect_contract "$1"; exit ;;
   --recover) mode=recover ;;
   --typography) mode=typography ;;
+  --check-trial) mode=verify ;;
   "") mode=generate-all ;;
-  *) echo "usage: sh Tools/check/generate.sh [--recover|--typography]" >&2; exit 1 ;;
+  *) echo "usage: sh Tools/check/generate.sh [--recover|--typography|--check-trial Work/typography-XXXXXXXX]" >&2; exit 1 ;;
 esac
 preflight=$(inspect_contract "${1:-}")
 image=${preflight% *}
@@ -80,31 +81,39 @@ if [ -z "${DOCKER_BIN:-}" ]; then
 fi
 DOCKER_BIN=$(command -v "$DOCKER_BIN") || { echo "Docker executable unavailable" >&2; exit 1; }
 PATH="$(dirname "$DOCKER_BIN"):$PATH"
-if [ "$mode" = typography ]; then
-  # Keep the reports separate from the five-file font inventory.
-  [ "$#" -eq 1 ] && [ ! -L Work ] || { echo "[Typography] invalid arguments or Work directory" >&2; exit 1; }
+if [ "$mode" = typography ] || [ "$mode" = verify ]; then
   state=$(inspect_contract --inspect-contract)
-  ROOT="$PWD" CONTRACT_MANIFEST=Tools/check/adlaire-design-contracts.json sh Tools/check/check-assets.sh
-  mkdir -p Work
-  trial=$(mktemp -d Work/typography-XXXXXXXX)
-  mkdir "$trial/pending" "$trial/audit"
-  trap 'echo "[Typography] incomplete trial retained in $trial" >&2' EXIT
-  summary=$("$DOCKER_BIN" run --rm --network none -v "$PWD:/workspace:ro" -v "$PWD/$trial/pending:/out" \
-    -v "$PWD/$trial/audit:/audit" -w /workspace "$image" run --no-npm --quiet --check \
-    --v8-flags=--max-old-space-size=384 --allow-read --allow-write=/out,/audit \
-    TypeScript/Typography/index.ts "$digest" 2>"$trial/diagnostics.md") || {
-      cat "$trial/diagnostics.md" >&2
+  if [ "$mode" = verify ]; then
+    [ "$#" -eq 2 ] && [ ! -L Work ] || exit 1
+    trial=$2
+    summary=
+  else
+    # Keep the reports separate from the five-file font inventory.
+    [ "$#" -eq 1 ] && [ ! -L Work ] || { echo "[Typography] invalid arguments or Work directory" >&2; exit 1; }
+    ROOT="$PWD" CONTRACT_MANIFEST=Tools/check/adlaire-design-contracts.json sh Tools/check/check-assets.sh
+    mkdir -p Work
+    trial=$(mktemp -d Work/typography-XXXXXXXX)
+    mkdir "$trial/pending" "$trial/audit"
+    trap 'echo "[Typography] incomplete trial retained in $trial" >&2' EXIT
+    summary=$("$DOCKER_BIN" run --rm --network none -v "$PWD:/workspace:ro" -v "$PWD/$trial/pending:/out" \
+      -v "$PWD/$trial/audit:/audit" -w /workspace "$image" run --no-npm --quiet --check \
+      --v8-flags=--max-old-space-size=384 --allow-read --allow-write=/out,/audit \
+      TypeScript/Typography/index.ts "$digest" 2>"$trial/diagnostics.md") || {
+        cat "$trial/diagnostics.md" >&2
+        exit 1
+      }
+    [ "$state" = "$(inspect_contract --inspect-contract)" ] || {
+      echo "[Typography] inputs changed; results remain pending in $trial" >&2
       exit 1
     }
-  [ "$state" = "$(inspect_contract --inspect-contract)" ] || {
-    echo "[Typography] inputs changed; results remain pending in $trial" >&2
-    exit 1
-  }
+  fi
   # Repeat the input check after the host readback, before accepting the rename.
   # Keep the writer's record outside the writable volume. Check the host's
   # actual files on both sides of the rename, including directory membership.
-  ruby -rdigest -rjson - "$trial" "$summary" "$digest" "$state" <<'RUBY'
-trial, summary, digest, state = ARGV
+  ruby -rdigest -rjson - "$trial" "$summary" "$digest" "$state" "$mode" <<'RUBY'
+trial, summary, digest, state, mode = ARGV
+abort("[Typography] invalid trial directory") unless trial.match?(%r{\AWork/typography-[a-zA-Z0-9]{8}\z}) &&
+  File.realpath(trial) == File.expand_path(trial) && File.lstat(trial).directory?
 pending = File.join(trial, "pending")
 fonts = File.join(trial, "fonts")
 raw = File.binread("Tools/check/adlaire-design-contracts.json")
@@ -118,52 +127,75 @@ expected = names.zip(records).map do |name, record|
     size.is_a?(Integer) && size > 0 && sha.is_a?(String) && sha.match?(/\A[0-9a-f]{64}\z/)
   "#{name} #{size} #{sha}"
 end
-abort("[Typography] output record differs from contract") unless summary == expected.join("\n")
+abort("[Typography] output record differs from contract") unless mode == "verify" || summary == expected.join("\n")
 reports = File.join(trial,"audit")
+report_names = names.flat_map { |n| [n+".md",n+".contacts.md"] }.sort
 abort("[Typography] incomplete audit") unless File.lstat(reports).directory? &&
-  Dir.children(reports).sort == names.map { |n| n+".md" }.sort
+  Dir.children(reports).sort == report_names
 diagnostics = File.join(trial,"diagnostics.md")
-timings = File.readlines(diagnostics,chomp: true).grep(/^    Adlaire/)
+def regular(path)
+  info = File.lstat(path)
+  abort("[Typography] invalid file: #{path}") unless info.file? && info.nlink == 1
+  File.read(path,encoding:"UTF-8")
+end
+diagnostic_text = regular(diagnostics)
+timings = diagnostic_text.lines(chomp: true).grep(/^    Adlaire/)
 abort("[Typography] incomplete timings") unless timings.size == names.size
+commit = IO.popen(["git","rev-parse","--verify","HEAD"],err:File::NULL, &:read).strip
+commit = "未確認" unless $?.success?
+clean = commit != "未確認" && IO.popen(["git","status","--porcelain","--untracked-files=all"], &:read).empty? && $?.success?
+revision = clean ? commit : "#{commit}（作業版）"
 report = ["# Adlaire-Design-System 書体生成記録", "", "検査入力 #{state}", "検査契約 SHA-256 #{digest}",
+  "対象コミット #{revision}", "診断 SHA-256 #{Digest::SHA256.hexdigest(diagnostic_text)}",
   "", "輪郭検査の件数は校正候補の字形数。配布可否は別途判定する。", "",
-  "| 書体 | バイト | SHA-256 | 生成 ms | 読込 ms | 校正候補 | 明細 SHA-256 |",
-  "| --- | ---: | --- | ---: | ---: | ---: | --- |"]
+  "| 書体 | バイト | SHA-256 | 生成 ms | 読込 ms | 校正候補 | 明細 SHA-256 | 接触候補 | 接触 SHA-256 |",
+  "| --- | ---: | --- | ---: | ---: | ---: | --- | ---: | --- |"]
 audits = {}
-records.each_with_index do |font,i|
-  name = font.fetch("filename")
-  path = File.join(reports,name+".md")
-  abort("[Typography] invalid report") unless File.lstat(path).file? && File.stat(path).nlink == 1
-  data = File.binread(path).force_encoding("UTF-8")
-  family = name.delete_prefix("Adlaire").split("-").first
-  abort("[Typography] invalid heading") unless data.valid_encoding? &&
-    data.start_with?("# Adlaire #{family} の輪郭検査\n\n| 符号位置 | 自己交差 | 重複線分 | 輪郭と線分（0始まり） |\n| --- | ---: | ---: | --- |\n")
+def audit_rows(path, heading, labels, kinds)
+  data = regular(path)
+  abort("[Typography] invalid heading in #{path}") unless data.valid_encoding? &&
+    data.start_with?("# #{heading}\n\n| 符号位置 | #{labels} | 輪郭と線分（0始まり） |\n| --- | ---: | ---: | --- |\n")
   keys = data.lines.drop(4).map do |line|
     cells = line.chomp.split(" | ")
     abort("[Typography] invalid columns") unless cells.size == 4 && line.end_with?(" |\n")
-    code, crosses, repeats, details = cells
-    entries = details.to_s.delete_suffix(" |").split("、")
+    code, first, second, details = cells
+    entries = details.to_s.delete_suffix(" |").split("、",-1)
     abort("[Typography] invalid outline details") unless entries.size > 0 &&
-      entries.all? { |v| v.match?(/\A(?:交差|重複) \d+\.\d+ \/ \d+\.\d+\z/) } &&
-      entries.grep(/^交差/).size.to_s == crosses && entries.grep(/^重複/).size.to_s == repeats
+      entries.all? { |v| v.match?(/\A(?:#{kinds.join('|')}) \d+\.\d+ \/ \d+\.\d+\z/) } &&
+      entries.count { |v| v.start_with?(kinds.first) }.to_s == first &&
+      entries.count { |v| v.start_with?(kinds.last) }.to_s == second
     code[/\A\| U\+([0-9A-F]{4,6})\z/,1]
   end
+  abort("[Typography] invalid code order #{path}") unless keys.none?(&:nil?) &&
+    keys.map(&:hex) == keys.map(&:hex).uniq.sort
+  [keys.size.to_s,Digest::SHA256.hexdigest(data)]
+end
+records.each_with_index do |font,i|
+  name = font.fetch("filename")
+  path = File.join(reports,name+".md")
+  contact = File.join(reports,name+".contacts.md")
+  family = name.delete_prefix("Adlaire").split("-").first
+  count, audits[path] = audit_rows(path,"Adlaire #{family} の輪郭検査","自己交差 | 重複線分",%w[交差 重複])
+  extra, audits[contact] = audit_rows(contact,"Adlaire #{family} の接触検査","部分重複 | 端点接触",%w[部分 接触])
   timing = timings[i].split
-  abort("[Typography] invalid audit for #{name}") unless keys.none?(&:nil?) &&
-    keys.map(&:hex) == keys.map(&:hex).uniq.sort && timing.size == 5 && timing[0] == name &&
-    timing[1,2].all? { |v| v.match?(/\A\d+\.\d{3}\z/) } && timing[3] == keys.size.to_s
-  audits[path] = Digest::SHA256.hexdigest(data)
-  abort("[Typography] changed audit") unless timing[4] == audits[path]
-  report << "| [#{name}](audit/#{name}.md) | #{font.fetch('bytes')} | #{font.fetch('sha256')} | #{timing[1,3].join(' | ')} | #{audits[path]} |"
+  abort("[Typography] invalid audit for #{name}") unless timing.size == 7 && timing[0] == name &&
+    timing[1,2].all? { |v| v.match?(/\A\d+\.\d{3}\z/) } &&
+    timing.drop(3) == [count,audits[path],extra,audits[contact]]
+  report << "| [#{name}](audit/#{name}.md) | #{font.fetch('bytes')} | #{font.fetch('sha256')} | #{timing[1,4].join(' | ')} | [#{extra}](audit/#{name}.contacts.md) | #{audits[contact]} |"
 end
 path = File.join(trial,"Generation.md")
 text = report.join("\n")+"\n"
-File.open(path, "wx") { |io| io.write(text); io.fsync }
-def verify_audits(path,text,audits)
-  abort("[Typography] audit changed") unless File.lstat(path).file? && File.read(path) == text &&
-    audits.all? { |file,hash| File.lstat(file).file? && Digest::SHA256.file(file).hexdigest == hash }
+complete = File.join(trial,"Complete.md")
+marker = "# 生成完了\n\nGeneration.md SHA-256 #{Digest::SHA256.hexdigest(text)}\n"
+verify_audits = lambda do |stage|
+  expected = %w[Generation.md audit diagnostics.md] + (stage == :pending ? ["pending"] : ["fonts"])
+  expected << "Complete.md" if stage == :complete
+  abort("[Typography] trial changed") unless File.realpath(trial) == File.expand_path(trial) &&
+    Dir.children(trial).sort == expected.sort && File.lstat(reports).directory? &&
+    Dir.children(reports).sort == report_names && regular(path) == text && regular(diagnostics) == diagnostic_text &&
+    audits.all? { |file,hash| Digest::SHA256.hexdigest(regular(file)) == hash } &&
+    (stage != :complete || regular(complete) == marker)
 end
-verify_audits(path,text,audits)
 
 def verify_files(dir, records)
   abort("[Typography] invalid output directory: #{dir}") unless File.lstat(dir).directory?
@@ -178,7 +210,18 @@ def verify_files(dir, records)
   end
 end
 
-abort("[Typography] invalid trial directory") unless File.lstat("Work").directory? && File.lstat(trial).directory?
+if mode == "verify"
+  verify_audits.call(:complete)
+  verify_files(fonts, records)
+  latest = IO.popen(["sh", "Tools/check/generate.sh", "--inspect-contract"], &:read)
+  abort("[Typography] inputs changed during verification") unless $?.success? && latest.chomp == state
+  verify_audits.call(:complete)
+  verify_files(fonts, records)
+  puts Digest::SHA256.hexdigest(text)
+  exit
+end
+File.open(path, "wx") { |io| io.write(text); io.fsync }
+verify_audits.call(:pending)
 verify_files(pending, records)
 abort("[Typography] output already exists in #{trial}") if File.exist?(fonts) || File.symlink?(fonts)
 File.rename(pending, fonts)
@@ -187,12 +230,16 @@ begin
   latest = IO.popen(["sh", "Tools/check/generate.sh", "--inspect-contract"], &:read)
   abort("[Typography] inputs changed during verification") unless $?.success? && latest.chomp == state
   verify_files(fonts, records)
-  verify_audits(path,text,audits)
+  verify_audits.call(:promoted)
+  File.open(complete, "wx") { |io| io.write(marker); io.fsync }
+  verify_audits.call(:complete)
+  verify_files(fonts, records)
   verified = true
 ensure
   File.rename(fonts, pending) unless verified || File.exist?(pending) || File.symlink?(pending)
 end
 RUBY
+  if [ "$mode" = verify ]; then exit 0; fi
   trap - EXIT
   printf '%s\n' "$summary"
   echo "typography-ok $trial/fonts"

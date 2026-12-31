@@ -601,7 +601,7 @@ function runSplitBlock(
       document,
       editorError(
         "block.split.unsupported",
-        "Position must belong to the target block.",
+        "Split position must be a text boundary in the target block.",
         payload.blockId,
       ),
     );

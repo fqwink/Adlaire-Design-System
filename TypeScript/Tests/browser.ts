@@ -3637,6 +3637,34 @@
         "broken image",
       );
       check("AdlaireEditor" in window, "missing runtime");
+      const api = (window as unknown as {
+        AdlaireEditor: typeof import("../Editor/index.ts").AdlaireEditor;
+      }).AdlaireEditor;
+      const editorProbe = api.createEditor({
+        document: {
+          ...api.createEmptyDocument(),
+          blocks: [api.createBlock("paragraph", {
+            text: [
+              { type: "text", text: "か", marks: [{ type: "bold" }] },
+              { type: "text", text: "\u3099A" },
+            ],
+          }, "probe")],
+        },
+      });
+      const splitProbe = (offset: number) => ({
+        type: "split-block",
+        payload: {
+          blockId: "probe",
+          position: { blockId: "probe", path: ["text", 1, "text"], offset },
+        },
+      });
+      check(
+        !editorProbe.canDispatch(splitProbe(0)) &&
+          !editorProbe.dispatch(splitProbe(0)).changed &&
+          editorProbe.dispatch(splitProbe(1)).changed &&
+          editorProbe.undo().changed && !editorProbe.getSaveState().dirty,
+        "editor grapheme boundaries across marks",
+      );
       await document.fonts.ready;
       capture = measureInitialDisplay();
       check(

@@ -414,6 +414,59 @@ export function outlineIssues(contours: Point[][]) {
   return issues;
 }
 
+// Keep secondary contacts separate from the historical self-intersection
+// and duplicate counts. A sweep skips segments with disjoint x intervals.
+export function outlineContacts(contours: Point[][]) {
+  const segments = contours.flatMap((path, loop) =>
+    path.map((a, edge) => {
+      const b = path[(edge + 1) % path.length];
+      return {
+        a,
+        b,
+        loop,
+        edge,
+        x: Math.min(a[0], b[0]),
+        end: Math.max(a[0], b[0]),
+        y: Math.min(a[1], b[1]),
+        top: Math.max(a[1], b[1]),
+      };
+    })
+  ).sort((p, q) => p.x - q.x);
+  const side = (a: Point, b: Point, c: Point) =>
+    (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  const contacts = [];
+  for (let i = 0; i < segments.length; i++) {
+    const p = segments[i];
+    for (let j = i + 1; j < segments.length && segments[j].x <= p.end; j++) {
+      const q = segments[j];
+      if (q.top < p.y || p.top < q.y) continue;
+      const u = side(p.a, p.b, q.a), v = side(p.a, p.b, q.b);
+      const s = side(q.a, q.b, p.a), t = side(q.a, q.b, p.b);
+      if (u * v > 0 || s * t > 0 || (u * v < 0 && s * t < 0)) continue;
+      const collinear = u === 0 && v === 0;
+      if (
+        collinear && p.x === q.x && p.y === q.y && p.end === q.end &&
+        p.top === q.top
+      ) continue;
+      const overlap = collinear && (Math.min(p.end, q.end) > q.x ||
+        Math.min(p.top, q.top) > Math.max(p.y, q.y));
+      const distance = Math.abs(p.edge - q.edge);
+      if (
+        !overlap && p.loop === q.loop &&
+        (distance === 1 || distance === contours[p.loop].length - 1)
+      ) continue;
+      contacts.push({
+        kind: overlap ? "partial" : "touch",
+        loop: p.loop,
+        edge: p.edge,
+        otherLoop: q.loop,
+        otherEdge: q.edge,
+      });
+    }
+  }
+  return contacts;
+}
+
 export function verifyFont(bytes: Uint8Array, face: Face) {
   const pairs = expectedPairs(face);
   const context = pairs.size ? 2 : 1;

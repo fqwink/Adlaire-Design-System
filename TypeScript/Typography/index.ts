@@ -1,7 +1,7 @@
 import { assertReadable, contractBytes } from "../JavaScript/manifest.ts";
 import { digest, type Face, mapSources, verifiedInputs } from "./source.ts";
 import { makeFont } from "./truetype.ts";
-import { outlineIssues, verifyFont } from "./readback.ts";
+import { outlineContacts, outlineIssues, verifyFont } from "./readback.ts";
 
 // The original ledger is never normalized in place. Use the same corpus in
 // the editor, the RTF proof and the host application readback tests.
@@ -55,6 +55,51 @@ export function compareProofText(original: string, actual: string) {
   else if (compact(original) === compact(actual)) kind = "whitespace";
   else if (compact(left) === compact(right)) kind = "canonical-and-whitespace";
   return { first, lengths, kind };
+}
+
+// Offsets in the report count Unicode scalars. Align graphemes locally so a
+// dropped space does not turn the rest of the document into substitutions.
+export function proofDifferences(original: string, actual: string) {
+  const segmenter = new Intl.Segmenter("ja", { granularity: "grapheme" });
+  const units = (s: string) =>
+    Array.from(segmenter.segment(s), (p) => p.segment);
+  const left = units(original), right = units(actual);
+  const space = (s: string) => /^[ \t\u3000]+$/.test(s);
+  const newline = (s: string) => /^[\r\n]+$/.test(s);
+  const differences = [];
+  let i = 0, j = 0, from = 0, to = 0;
+  while (i < left.length || j < right.length) {
+    let a = left[i] ?? "", b = right[j] ?? "";
+    if (a !== b) {
+      if (
+        a && b && a.normalize("NFD") !== b.normalize("NFD") &&
+        !(space(a) && space(b)) && !(newline(a) && newline(b))
+      ) {
+        if (
+          left[i + 1] === b ||
+          ((space(a) || newline(a)) && !space(b) && !newline(b))
+        ) b = "";
+        else if (right[j + 1] === a || space(b) || newline(b)) a = "";
+      }
+      const kind = (!a || newline(a)) && (!b || newline(b))
+        ? "line-endings"
+        : (!a || space(a)) && (!b || space(b))
+        ? "whitespace"
+        : a.normalize("NFD") === b.normalize("NFD")
+        ? "canonical"
+        : "other";
+      differences.push({ from, to, expected: a, received: b, kind });
+    }
+    if (a) {
+      i++;
+      from += [...a].length;
+    }
+    if (b) {
+      j++;
+      to += [...b].length;
+    }
+  }
+  return differences;
 }
 
 // Compare the same bytes we hash. A second read detects changes even when
@@ -129,6 +174,7 @@ export async function proofReport(
     "- 原文 SHA-256 " + await digest(left),
     "- 読込 SHA-256 " + await digest(right),
     ...(source ? ["- 文書 SHA-256 " + await digest(source)] : []),
+    "- バイト数 原文 " + left.length + "、読込 " + right.length,
     "- 符号位置の個数 原文 " + lengths.expected + "、読込 " + lengths.received,
     "- 比較結果 " + kind,
   ];
@@ -137,6 +183,30 @@ export async function proofReport(
       "- 最初の差 " + first.offset + "（" + scalar(first.expected) +
         " → " + scalar(first.received) + "）",
     );
+    const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+    const changes = proofDifferences(
+      decoder.decode(left),
+      decoder.decode(right),
+    );
+    const points = (s: string) =>
+      [...s].map((c) => scalar(c.codePointAt(0)!)).join(" ") || "なし";
+    lines.push(
+      "",
+      "| 原文位置 | 読込位置 | 分類 | 原文 | 読込 |",
+      "| ---: | ---: | --- | --- | --- |",
+    );
+    for (const change of changes) {
+      lines.push(
+        "| " +
+          [
+            change.from,
+            change.to,
+            change.kind,
+            points(change.expected),
+            points(change.received),
+          ].join(" | ") + " |",
+      );
+    }
   }
   const text = lines.join("\n") + "\n";
   const sha256 = await digest(new TextEncoder().encode(text));
@@ -206,6 +276,12 @@ export async function generateTrial(out: string, audit = false) {
     const read = performance.now();
     let auditRecord: Promise<string> | undefined;
     if (audit) {
+      const contacts = [
+        "# " + face.family + " の接触検査",
+        "",
+        "| 符号位置 | 部分重複 | 端点接触 | 輪郭と線分（0始まり） |",
+        "| --- | ---: | ---: | --- |",
+      ];
       const rows = [
         "# " + face.family + " の輪郭検査",
         "",
@@ -213,6 +289,23 @@ export async function generateTrial(out: string, audit = false) {
         "| --- | ---: | ---: | --- |",
       ];
       for (const glyph of face.glyphs) {
+        const extra = outlineContacts(glyph.contours);
+        if (extra.length) {
+          const partial = extra.filter((v) => v.kind === "partial").length;
+          const details = extra.map((v) =>
+            (v.kind === "partial" ? "部分 " : "接触 ") + v.loop + "." + v.edge +
+            " / " + v.otherLoop + "." + v.otherEdge
+          );
+          contacts.push(
+            "| " +
+              [
+                scalar(glyph.code),
+                partial,
+                extra.length - partial,
+                details.join("、"),
+              ].join(" | ") + " |",
+          );
+        }
         const issues = outlineIssues(glyph.contours);
         if (!issues.length) continue;
         const crossings = issues.filter((v) => v.kind === "crossing").length;
@@ -231,15 +324,26 @@ export async function generateTrial(out: string, audit = false) {
       if (Deno.readTextFileSync(name) !== report) {
         throw Error("Audit readback failed");
       }
+      const contactReport = contacts.join("\n") + "\n";
+      const contactPath = "/audit/" + filename + ".contacts.md";
+      Deno.writeTextFileSync(contactPath, contactReport, { createNew: true });
+      if (Deno.readTextFileSync(contactPath) !== contactReport) {
+        throw Error("Contact readback failed");
+      }
       const stats = [
         filename,
         (generated - start).toFixed(3),
         (read - written).toFixed(3),
         rows.length - 4,
       ];
-      auditRecord = digest(new TextEncoder().encode(report)).then((hash) =>
-        [...stats, hash].join(" ")
-      );
+      auditRecord = Promise.all(
+        [report, contactReport].map((text) =>
+          digest(new TextEncoder().encode(text))
+        ),
+      )
+        .then(([hash, contactHash]) =>
+          [...stats, hash, contacts.length - 4, contactHash].join(" ")
+        );
     }
     // Do not keep previously generated font buffers alive while building later faces.
     return { filename, bytes: bytes.length, hash: digest(bytes), auditRecord };
