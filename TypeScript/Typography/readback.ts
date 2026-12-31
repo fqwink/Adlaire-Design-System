@@ -614,6 +614,16 @@ export function verifyFont(bytes: Uint8Array, face: Face) {
       end - offset,
     );
     const points = verifyContours(record, i === 0 ? notdef : glyph.contours);
+    // The calibrated combining dot must survive the conversion below the
+    // baseline. Check the decoded bounds independently of the donor drawing.
+    if (glyph?.code === 0x323 && revision === 18 && count === 10020) {
+      const bottom = record.getInt16(4), top = record.getInt16(8);
+      expect(
+        bottom >= descent && top < -80 && top - bottom >= 216 &&
+          record.getInt16(6) - record.getInt16(2) >= 216,
+        "dot below bounds",
+      );
+    }
     maxPoints = Math.max(maxPoints, points);
     maxContours = Math.max(maxContours, record.getInt16(0));
     xmin = Math.min(xmin, record.getInt16(2));

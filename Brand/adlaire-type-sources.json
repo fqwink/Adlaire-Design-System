@@ -1,5 +1,5 @@
 {
-  "version": 17,
+  "version": 18,
   "status": "prototype",
   "faces": [
     {
@@ -2731,7 +2731,7 @@
           "number": "10012",
           "advance": 0,
           "parts": [
-            {"kind": "circle", "cx": "48", "cy": "111", "r": "5.5", "fill": "currentColor"}
+            {"kind": "circle", "cx": "48", "cy": "121", "r": "11.75", "fill": "currentColor"}
           ]
         },
         {
@@ -2798,7 +2798,7 @@
           "advance": 960,
           "parts": [
             {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "13", "d": "M20.24 101L20.24 0M20.24 7L48.9 7C84.71 6 84.71 47 48.9 47L20.24 47M48.9 47C89.19 46 90.98 94 49.79 94L20.24 94"},
-            {"kind": "circle", "cx": "48", "cy": "111", "r": "5.5", "fill": "currentColor"}
+            {"kind": "circle", "cx": "48", "cy": "121", "r": "11.75", "fill": "currentColor"}
           ]
         },
         {
@@ -83685,7 +83685,7 @@
           "number": "10012",
           "advance": 0,
           "parts": [
-            {"kind": "circle", "cx": "49", "cy": "111", "r": "5.68", "fill": "currentColor"}
+            {"kind": "circle", "cx": "49", "cy": "121", "r": "11.5", "fill": "currentColor"}
           ]
         },
         {
@@ -83752,7 +83752,7 @@
           "advance": 980,
           "parts": [
             {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "round", "stroke-linejoin": "round", "stroke-width": "12.8", "d": "M20.45 101L20.45 3M20.45 10L49.92 10C86.76 9 86.76 47 49.92 47L20.45 47M49.92 47C91.36 46 93.2 92 50.84 92L20.45 92"},
-            {"kind": "circle", "cx": "49", "cy": "111", "r": "5.68", "fill": "currentColor"}
+            {"kind": "circle", "cx": "49", "cy": "121", "r": "11.5", "fill": "currentColor"}
           ]
         },
         {
@@ -164769,7 +164769,7 @@
           "number": "10012",
           "advance": 0,
           "parts": [
-            {"kind": "circle", "cx": "50", "cy": "111", "r": "4.82", "fill": "currentColor"}
+            {"kind": "circle", "cx": "50", "cy": "121", "r": "11", "fill": "currentColor"}
           ]
         },
         {
@@ -164842,7 +164842,7 @@
             {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "5", "d": "M6.8 101L34.8 101M6.8 0L34.8 0"},
             {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "16.12", "d": "M20.8 101L20.8 0"},
             {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "11.44", "d": "M20.8 7L50.94 7C88.62 6 88.62 47 50.94 47L20.8 47M50.94 47C93.33 46 95.21 94 51.88 94L20.8 94"},
-            {"kind": "circle", "cx": "50", "cy": "111", "r": "4.82", "fill": "currentColor"}
+            {"kind": "circle", "cx": "50", "cy": "121", "r": "11", "fill": "currentColor"}
           ]
         },
         {
@@ -228619,7 +228619,8 @@
             {"kind": "path", "fill": "currentColor", "fill-rule": "evenodd", "d": "M92.78 34.56L100.97 26.19L108.1 34.56Z"},
             {"kind": "path", "fill": "currentColor", "fill-rule": "evenodd", "d": "M92.78 65.44L100.97 57.07L108.1 65.44Z"},
             {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "7.04", "d": "M13.59 102.72L13.59 4.74L107.5 4.74L107.5 102.72"},
-            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "4.32", "d": "M13.59 95.26L107.5 95.26M13.59 34.56L107.5 34.56M13.59 65.44L107.5 65.44"}
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "4.32", "d": "M13.59 95.26L107.5 95.26"},
+            {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "10.8", "d": "M13.59 34.56L107.5 34.56M13.59 65.44L107.5 65.44"}
           ]
         },
         {
@@ -287488,7 +287489,7 @@
           "number": "10012",
           "advance": 0,
           "parts": [
-            {"kind": "circle", "cx": "36", "cy": "111", "r": "5.42", "fill": "currentColor"}
+            {"kind": "rect", "x": "22.5", "y": "108.5", "width": "27", "height": "25", "rx": "9", "fill": "currentColor"}
           ]
         },
         {
@@ -287555,7 +287556,7 @@
           "advance": 720,
           "parts": [
             {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "10.2", "d": "M15.89 101L15.89 0M15.89 7L36.65 7C62.6 6 62.6 47 36.65 47L15.89 47M36.65 47C65.85 46 67.14 94 37.3 94L15.89 94"},
-            {"kind": "circle", "cx": "36", "cy": "111", "r": "5.42", "fill": "currentColor"}
+            {"kind": "rect", "x": "22.5", "y": "108.5", "width": "27", "height": "25", "rx": "9", "fill": "currentColor"}
           ]
         },
         {
@@ -368507,7 +368508,7 @@
           "number": "10012",
           "advance": 0,
           "parts": [
-            {"kind": "circle", "cx": "56", "cy": "111", "r": "7.05", "fill": "currentColor"}
+            {"kind": "circle", "cx": "56", "cy": "121", "r": "11.75", "fill": "currentColor"}
           ]
         },
         {
@@ -368574,7 +368575,7 @@
           "advance": 1120,
           "parts": [
             {"kind": "path", "fill": "none", "stroke": "currentColor", "stroke-linecap": "butt", "stroke-linejoin": "round", "stroke-width": "22", "d": "M25.72 101L25.72 0M25.72 7L56.98 7C96.05 6 96.05 47 56.98 47L25.72 47M56.98 47C100.93 46 102.88 94 57.95 94L25.72 94"},
-            {"kind": "circle", "cx": "56", "cy": "111", "r": "7.05", "fill": "currentColor"}
+            {"kind": "circle", "cx": "56", "cy": "121", "r": "11.75", "fill": "currentColor"}
           ]
         },
         {
