@@ -12,7 +12,7 @@
 | Adlaire Group の5書体を設計・校正する | [用途と内製範囲](Master_Spec#タイポグラフィ) · [共通試験文](Master_Spec#書体の共通試験文) · [検収と復旧](Master_Spec#書体の検収と復旧) |
 | 5書体の正式配布を判定する | [19項目と優先度](Master_Spec#rev179-の受け入れ条件) · [採用元](Brand_Asset_Catalog#結合記号の採用元の照合) · [証拠の照合](../Brand/README.md#配布判定の記録) · [実機と既定画面](../Samples/README.md#書体評価と既定画面の区別) |
 | 5書体の検収漏れと再現した差を調べる | [rev.183 の42項目](Master_Spec#rev183-の受け入れ条件) · [検収記録の対照試験](../Brand/README.md#誤判定の対照試験) · [行ずれの再集計](../Samples/README.md#行ずれの再現と再集計) · [校正範囲](Brand_Asset_Catalog#校正範囲と描画条件) · [全工程3回の照合](../Brand/README.md#全工程の照合) |
-| 試作 0.018 の校正を確認する | [下の点と横線](Master_Spec#下の点と横線の校正) · [第18版の変更範囲](Brand_Asset_Catalog#第18版の変更範囲) · [測定元の記録](../Brand/README.md#測定元の記録) |
+| 試作 0.018 の校正と配布判断を確認する | [下の点と横線](Master_Spec#下の点と横線の校正) · [第18版の変更範囲](Brand_Asset_Catalog#第18版の変更範囲) · [第18版の配布前評価](Brand_Asset_Catalog#第18版の配布前評価) · [測定元の記録](../Brand/README.md#測定元の記録) |
 | 試作 0.017 の再試験で見つかった差を追跡する | [rev.182 の施策01〜60](Master_Spec#rev182-の受け入れ条件) · [試験データの保全](../Brand/README.md#試験データの保全) · [文字の途中での編集](Editor_Master_Spec#文書を失わないための受け入れ条件) · [狭い幅での判定](../Samples/README.md#狭い幅での判定) · [字形ごとの再校正](Brand_Asset_Catalog#字形ごとの再校正) |
 | 5書体の改善と再試験を計画する | [rev.181 の60項目](Master_Spec#rev181-の受け入れ条件) · [検収記録の再試験](../Brand/README.md#検収記録の再試験) · [組版の追加測定](../Samples/README.md#組版の追加測定) · [字形と復元結果の独立照合](Brand_Asset_Catalog#字形と復元結果の独立照合) |
 | 原文・組版と検収結果の不一致を調べる | [rev.180 の判定条件](Master_Spec#rev180-の受け入れ条件) · [RTF と PDF の比較](../Brand/README.md#原文の読み戻し) · [折り返しの切り分け](../Samples/README.md#折り返しの切り分け) · [検収件数の照合](../Brand/README.md#検収件数の照合) |
