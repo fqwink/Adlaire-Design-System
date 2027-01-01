@@ -86,14 +86,17 @@ write.call("# Adlaire-Design-System 組版検査\n")
 write.call("検査入力 #{ARGV.fetch(3)}")
 write.call("比較元 #{dir}")
 fonts.each { |f| write.call("- #{f['filename']} SHA-256 #{f['sha256']}") }
-write.call("\n矩形差は最初の書記素番号、文字、両矩形、最初の行差の番号。行差なしは -1。各表現の順は横超過 px、行頭句読点、行頭閉じ括弧、行末開き括弧。")
-write.call("\n| 測定 ID | 矩形差 | 合成形 | 分解形 | 判定 |\n| --- | --- | --- | --- | --- |")
+write.call("\n矩形差は先頭の番号、文字、両矩形、最初の行差の番号、以降の全差。行差なしは -1。各表現は横超過 px、行頭句読点、行頭閉じ括弧、行末開き括弧。左右端は合成形・分解形の順。選択結果は原文と異なる場合だけ保存する。")
+write.call("\n| 測定 ID | 矩形差 | 合成形 | 分解形 | 組版 | 左右超過 px | 選択差 | 判定 |\n| --- | --- | --- | --- | --- | --- | --- | --- |")
+selections = Hash.new(0)
+mark_rows = ["# 連続する結合記号", "", "検査入力 #{ARGV.fetch(3)}", "",
+  "| 書体 | 倍率 | px | 記号 | 単独と連続が同形 | q 付きで同形 |","| --- | --- | --- | --- | --- | --- |"]
 controls = %w[collapse ungrouped unadjusted unpadded]
 control_widths = [96,119,120,121,144]
 control_sizes = [14,48]
 comparisons = ["# 組版の比較実験", "", "検査入力 #{ARGV.fetch(3)}", "",
   "比較元 [通常表示と試作の記録](Layout.md)。各行は compact から指定した調整だけを外した結果。選択差は両表現での不一致数。", "",
-  "| 測定 ID | 矩形差 | 合成形 | 分解形 | 選択差 |", "| --- | --- | --- | --- | --- |"]
+  "| 測定 ID | 矩形差 | 合成形 | 分解形 | 選択差 | 左右超過 px | 選択差の文字列 |", "| --- | --- | --- | --- | --- | --- | --- |"]
 groups = Hash.new { |h,k| h[k]=Array.new(5,0) }
 planned = Hash.new(0)
 measured = 0
@@ -172,7 +175,7 @@ zooms.each do |percent|
             document.body.replaceChildren();
             const segmenter = new Intl.Segmenter("ja",{granularity:"grapheme"});
             const lines = Object.entries(#{lines.to_json});
-            const observations = [], issues = [], probes = [];
+            const observations = [], issues = [], probes = [], repeated = [];
             let blank = 0, pixelsChanged = 0, mono = 0, markBlank = 0;
             for (const px of #{sizes.to_json}) {
               ctx.font = px+'px #{ps}';
@@ -202,11 +205,15 @@ zooms.each do |percent|
               for (const text of ["議機響鬱","AV To Wa","未末口日田目","がパé≠","|éééé|","|がパ|"]) checkPixels(text);
               for (const mark of #{marks.to_json}) {
                 const base = pixels("q");
-                for (const text of [mark,mark+mark,"q"+mark,"q"+mark+mark]) {
-                  const ink = pixels(text);
+                const samples = [mark,mark+mark,"q"+mark,"q"+mark+mark];
+                const images = samples.map(pixels);
+                for (const [i,text] of samples.entries()) {
+                  const ink = images[i];
                   if (!ink.some(Boolean)) { markBlank++; issues.push([px,text,"mark"]); }
                   else if (text.startsWith("q") && ink.every((v,i)=>v===base[i])) issues.push([px,text,"missing mark"]);
                 }
+                const same = i => images[i].every((v,j)=>v===images[i+1][j]);
+                repeated.push([px,mark.codePointAt(0),same(0),same(2)]);
               }
               if ("#{ps}"==="AdlaireMono-Regular") {
                 const table = document.createElement("div");
@@ -232,7 +239,6 @@ zooms.each do |percent|
                 const probe = controls.includes(mode);
                 if (probe && (!#{control_sizes.to_json}.includes(px) || !#{control_widths.to_json}.includes(width))) continue;
                 const compact = mode === "compact" || probe;
-                let lost=0;
                 const positions = text => {
                   const box = document.createElement("div");
                   box.style.width = width+"px";
@@ -290,49 +296,55 @@ zooms.each do |percent|
                   range.selectNodeContents(box);
                   if (box.textContent !== text || range.toString()!==text) throw Error("modified selection");
                   // A DOM Range retains spaces that a visible selection can collapse.
-                  if (compact) {
-                    const selection = window.getSelection();
-                    selection.removeAllRanges();
-                    selection.addRange(range);
-                    if (selection.toString() !== text) {
-                      if (!probe) throw Error("collapsed selection "+px+" "+width);
-                      lost++;
-                    }
-                    selection.removeAllRanges();
-                  }
+                  const selection = window.getSelection();
+                  selection.removeAllRanges();
+                  selection.addRange(range);
+                  const selected = selection.toString();
+                  selection.removeAllRanges();
                   const bounds = box.getBoundingClientRect();
                   const starts = (p,i) => i>0 && p.rect[1]>result[i-1].rect[1];
-                  const over = result.reduce((v,{rect:[x,,w]})=>Math.max(v,bounds.left-x,x+w-bounds.right),0);
+                  const edges = [0,0];
+                  for (const {rect:[x,,w]} of result) {
+                    edges[0]=Math.max(edges[0],bounds.left-x);
+                    edges[1]=Math.max(edges[1],x+w-bounds.right);
+                  }
                   const errors = [
-                    Math.max(over,box.scrollWidth-width),
+                    Math.max(...edges,box.scrollWidth-width),
                     result.some((p,i)=>"。、".includes(p.segment) && starts(p,i)),
                     result.some((p,i)=>"」』）】".includes(p.segment) && starts(p,i)),
                     result.some((p,i)=>"「『（【".includes(p.segment) && i+1<result.length && result[i+1].rect[1]>p.rect[1])
                   ];
                   box.remove();
-                  return [result,errors];
+                  return [result,errors,edges,selected===text ? null : selected];
                 };
                 for (const [key,line] of lines) {
-                  lost=0;
-                  const [a,ea] = positions(line), [b,eb] = positions(line.normalize("NFD"));
+                  const [a,ea,xa,sa] = positions(line), [b,eb,xb,sb] = positions(line.normalize("NFD"));
                   if (!a.length || a.length !== b.length ||
                       a.some((p,i) => p.segment.normalize("NFD") !== b[i].segment)) {
                     throw Error("grapheme mismatch "+key);
                   }
-                  const at = a.findIndex((p,i) => p.rect.some((v,j)=>v!==b[i].rect[j]));
-                  const detail = at<0 ? null : [at,a[at].segment,a[at].rect,b[at].rect,
-                    a.findIndex((p,i) => p.rect[1]!==b[i].rect[1])];
-                  if (probe) probes.push([key,px,width,mode,detail,ea,eb,lost]);
-                  else observations.push([key,px,width,mode,detail,ea,eb]);
+                  const diff = [];
+                  a.forEach((p,i) => {
+                    if (p.rect.some((v,j)=>v!==b[i].rect[j])) diff.push([i,p.segment,p.rect,b[i].rect]);
+                  });
+                  const detail = diff.length ? [...diff[0],
+                    a.findIndex((p,i) => p.rect[1]!==b[i].rect[1]),diff.slice(1)] : null;
+                  const data = [key,px,width,mode,detail,ea,eb,[xa,xb],[sa,sb]];
+                  (probe ? probes : observations).push(data);
                 }
               }
             }
-            return [observations,issues,blank,pixelsChanged,markBlank,mono,probes];
+            return [observations,issues,blank,pixelsChanged,markBlank,mono,probes,repeated];
           })()
       JS
         root = call.call("DOM.getDocument").fetch("root").fetch("nodeId")
         ids = call.call("DOM.querySelectorAll", nodeId: root, selector: "body > div").fetch("nodeIds")
-        result, issues, blank, changed, mark_blank, mono, probes = result
+        result, issues, blank, changed, mark_blank, mono, probes, repeated = result
+        abort("[TF07] incomplete mark comparison") unless repeated.map { |r| r.take(2) } == sizes.product(marks.map(&:ord))
+        repeated.each do |px,code,single,base|
+          mark_rows << "| #{ps} | #{percent} | #{px} | U+%04X | #{single} | #{base} |" % code
+          pixel_failures += 1 if single || base
+        end
         pixel_failures += issues.size
         puts "pixel-issues #{ps} #{issues.to_json}" unless issues.empty?
         plan = sizes.product(widths,modes,lines.keys)
@@ -341,9 +353,10 @@ zooms.each do |percent|
         abort("[TF06] incomplete comparison") unless
           probes.map { |key,px,width,mode,*_| [px,width,mode,key] } ==
           control_sizes.product(control_widths,controls,lines.keys)
-        probes.each do |key,px,width,mode,detail,a,b,lost|
+        probes.each do |key,px,width,mode,detail,a,b,edges,selected|
+          lost = selected.compact.size
           id = "%s.%03d.%03d.%03d.%s.%s" % [name.delete_suffix(".ttf"),px,width,percent,key,mode]
-          comparisons << "| #{id} | #{detail.to_json.gsub('|','&#124;')} | #{a.to_json} | #{b.to_json} | #{lost} |"
+          comparisons << "| #{id} | #{detail.to_json.gsub('|','&#124;')} | #{a.to_json} | #{b.to_json} | #{lost} | #{edges.to_json} | #{selected.to_json.gsub('|','&#124;')} |"
           counts = groups[mode]
           counts[0] += 1
           counts[1] += 1 if detail
@@ -352,12 +365,15 @@ zooms.each do |percent|
           counts[4] += lost
         end
         by_input = Hash.new { |h,k| h[k] = [0,0] }
-        result.each do |key,px,width,mode,detail,a,b|
+        result.each do |key,px,width,mode,detail,a,b,edges,selected|
           problem = [!detail.nil?] + a.zip(b).map { |x,y| [x,y].any? { |v| v && v != 0 } }
           group = key.start_with?("brackets-") ? "brackets" : "base"
           measurement = "%s.%03d.%03d.%03d.%s" % [name.delete_suffix(".ttf"),px,width,percent,key]
           measurement += "." + mode unless mode == "normal"
-          write.call("| #{measurement} | #{detail.to_json.gsub('|','&#124;')} | #{a.to_json} | #{b.to_json} | #{problem.any? ? '差あり' : '一致'} |")
+          lost = selected.compact.size
+          selections[mode] += lost
+          mismatch = problem.any? || lost > 0
+          write.call("| #{measurement} | #{detail.to_json.gsub('|','&#124;')} | #{a.to_json} | #{b.to_json} | #{problem.any? ? '差あり' : '一致'} | #{edges.to_json} | #{selected.to_json.gsub('|','&#124;')} | #{mismatch ? '差あり' : '一致'} |")
           measured += 1
           if mode == "normal" && group == "base"
             planned[:total] += 1
@@ -382,7 +398,7 @@ zooms.each do |percent|
             problem.each_with_index { |v,i| row[i+1] += 1 if v }
             row[6] += 1 if problem.any?
           end
-          next unless problem.any?
+          next unless mismatch
           compact_failures += 1 if mode == "compact"
           failed += 1 unless %w[system compact].include?(mode)
           # Preserve the two reference widths in full precision for regression analysis.
@@ -432,6 +448,12 @@ details.close
 abort("[TF06] invalid saved layout") unless measured == zooms.size * sizes.size * widths.size * lines.size * (fonts.size*5+1) &&
   Digest::SHA256.file(details_path).hexdigest == hash.hexdigest
 puts "layout-saved #{measured} #{hash.hexdigest} compact=#{compact_failures} pixel-issues=#{pixel_failures}"
+puts "selection-differences #{selections.to_json}"
+mark_path = File.join(report_dir,"Marks.md")
+mark_bytes = mark_rows.join("\n")+"\n"
+File.open(mark_path,"wx") { |io| io.write(mark_bytes); io.fsync }
+abort("[TF07] mark report changed") unless File.binread(mark_path) == mark_bytes.b
+comparisons << "\nMarks.md SHA-256 #{Digest::SHA256.hexdigest(mark_bytes)}"
 abort("[TF06] wrong acceptance coverage") unless %w[TF06 TF09].all? { |id|
   planned[:total] == inventory.fetch("assessment").fetch("minimumCases").fetch(id)
 }

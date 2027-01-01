@@ -248,8 +248,90 @@ end
 
 # A repeat read of a single result is not an independent acceptance run.
 def independent_runs?(runs)
-  runs.size == 3 && runs.all? { |r| r.size == 4 && r.none?(&:empty?) } &&
+  # Folder, record, log, then one identity per TF. Comparing one aggregate
+  # would let a single changed measurement hide 18 reused sources.
+  runs.size == 3 && runs.all? { |r| r.size == 3 + 19 && r.none?(&:empty?) } &&
     runs.transpose.all? { |column| column.uniq.size == runs.size }
+end
+
+def timestamp?(date)
+  date.match?(/\A[1-9]\d{3}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:Z|[+-](?:0\d|1[0-3]):[0-5]\d|[+-]14:00)\z/) &&
+    Date.valid_date?(*date[0,10].split("-").map(&:to_i))
+end
+
+def missing?(value)
+  compact = value.unicode_normalize(:nfkc).gsub(/[^[:alnum:]]/,"")
+  compact.match?(/\A(?:確認者|担当者|入力|記録|測定|実測値)?(?:確認待ち|未確認|未実施|未検証|未判定|保留|不合格|未解決|未記入|不明|未定|なし|未入力|未設定|未測定|未取得|TBD|unknown)\z/i)
+end
+
+# Check displayed content without changing the submitted bytes. A link target,
+# a formatting tag or the digits in a blank reference cannot supply an input.
+def substantive?(text)
+  shown = text.gsub(/!?\[([^\]]*)\]\([^)]*\)/,'\1').gsub(/<[^>]*>/,"")
+    .gsub(/&(?:#(?:\d+|[xX]\h+)|[a-zA-Z]\w*);/) do |entity|
+      next "" unless entity.start_with?("&#")
+      digits = entity[2...-1]
+      number = digits.match?(/\Ax/i) ? digits[1..-1].hex : digits.to_i
+      (1..0x10ffff).cover?(number) && !(0xd800..0xdfff).cover?(number) ? number.chr("UTF-8") : ""
+    end
+  shown.match?(/[[:alnum:]]/) && !missing?(shown)
+end
+
+# One capture can cover many rows. Check each referenced file once per pass
+# and compare each source with the same ordered plan as its verdict table.
+def capture_digest(path)
+  return unless File.file?(path) && File.realpath(path) == File.expand_path(path) &&
+    File.lstat(path).file? && File.stat(path).nlink == 1 && File.size(path) > 0
+  Digest::SHA256.file(path).hexdigest
+end
+
+def source_identity(io, id, sha, generation, plan, expected_hash)
+  header = ["# #{id} 実測","対象コミット #{sha}","生成記録 SHA-256 #{generation}","",
+    "| 測定 ID | 取得日時 | 実測値 | 記録 | SHA-256 |","| --- | --- | --- | --- | --- |"]
+  raw = Digest::SHA256.new
+  identity = Digest::SHA256.new
+  captures = {}
+  last_time = nil
+  io.each_line.with_index do |line,i|
+    raw.update(line)
+    row = line.force_encoding("UTF-8").chomp
+    return unless row.valid_encoding?
+    if i < header.size
+      return unless row == header[i]
+      next
+    end
+    parts = row.split(" | ",-1)
+    key = next_id(plan)
+    return unless key && parts.size == 5 && parts[0] == "| #{key}"
+    _, time, value, link, hash = parts
+    return unless time == last_time || timestamp?(time)
+    last_time = time
+    return unless value == value.strip && !value.match?(/[|<>\p{Cc}]/) &&
+      substantive?(value) && !value.match?(/\A(?:不一致|失敗|不合格|未測定|未判定)/)
+    file = link[/\A\[記録\]\(captures\/([a-zA-Z0-9][a-zA-Z0-9._-]{0,127}\.md)\)\z/,1]
+    return unless file && hash.match?(/\A[0-9a-f]{64} \|\z/)
+    saved = captures[file] ||= yield(file)
+    return unless saved && hash == "#{saved} |"
+    # Renaming a capture or changing the line separator is not a new run.
+    identity.update(key).update("\0").update(time).update("\0").update(value).update("\0").update(saved)
+  end
+  return unless last_time && !next_id(plan) && raw.hexdigest == expected_hash
+  identity.hexdigest
+end
+
+def environment?(text)
+  products = text.split(" / ",-1).map do |part|
+    match = /\A([[:alpha:]][[:alnum:] ._+-]*?) +v?\d+(?:\.\d+)*(?: +(?:arm64|x86_64|aarch64|x64))?\z/i.match(part)
+    return false unless match
+    name = match[1]
+    return false if name.split.any? { |w| missing?(w) || w.match?(/\A(?:v?\d+(?:\.\d+)*|arm64|x86_64|aarch64|x64)\z/i) }
+    name
+  end
+  os = /\A(?:(?:Microsoft )?Windows(?: Server)?|macOS|iOS|iPadOS|Android|Linux|Ubuntu|Debian|Fedora|ChromeOS|Red Hat Enterprise Linux)\z/i
+  products.first.match?(os) && products.drop(1).none? do |name|
+    name.match?(/\b(?:macOS|Windows|iOS|iPadOS|Android|Linux|ChromeOS)\b/i) ||
+      name.match?(/\b(?:Edge|Chrome|Safari|Firefox) /i)
+  end
 end
 
 def valid_details?(details, sha, id, minimum)
@@ -263,25 +345,11 @@ def valid_details?(details, sha, id, minimum)
     fields[label] = value
   end
   return false unless fields.keys == labels && fields["対象コミット"] == sha
-  missing = /\A(?:確認待ち|未確認|未実施|未検証|未判定|保留|不合格|未解決|未記入|不明|未定|なし|未入力|未設定|TBD|unknown)\z/i
   reviewer = fields["確認者"]
-  simplify = ->(s) { s.unicode_normalize(:nfkc).gsub(/[^[:alnum:]]/,"") }
   return false if reviewer.match?(/[&<>\x60\p{Cf}]/) || !reviewer.match?(/[[:alpha:]]/) ||
-    simplify.call(reviewer).match?(missing) || reviewer.unicode_normalize(:nfkc).match?(/\bN\s*\/\s*A\b/i) ||
-    reviewer.scan(/[[:alnum:]]+/).any? { |v| simplify.call(v).match?(missing) }
-  # Strip references only for the presence test. Preserve the submitted bytes.
-  return false unless fields["入力"].gsub(/&(?:#(?:\d+|[xX]\h+)|[a-zA-Z]\w*);/,"").match?(/[[:alnum:]]/)
-  return false unless fields["環境"].split(" / ",-1).all? do |part|
-    version = /\A([[:alpha:]][[:alnum:] ._+-]*?) +v?\d+(?:\.\d+)*(?: +(?:arm64|x86_64|aarch64|x64))?\z/i.match(part)
-    next false unless version
-    name = version[1]
-    next false if name.split.any? { |word| simplify.call(word).match?(missing) || word.match?(/\Av?\d+(?:\.\d+)*\z/i) }
-    # A platform name cannot consume a second product's version.
-    !name.match?(/\A(?:macOS|Windows|iOS|iPadOS|Android|Linux|Edge|Chrome|Safari|Firefox)\s/i)
-  end
-  date = fields["日時"]
-  return false unless date.match?(/\A[1-9]\d{3}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:Z|[+-](?:0\d|1[0-3]):[0-5]\d|[+-]14:00)\z/) &&
-    Date.valid_date?(*date[0,10].split("-").map(&:to_i))
+    missing?(reviewer) || reviewer.unicode_normalize(:nfkc).match?(/\bN\s*\/\s*A\b/i) ||
+    reviewer.scan(/[[:alnum:]]+/).any? { |v| missing?(v) }
+  return false unless substantive?(fields["入力"]) && environment?(fields["環境"]) && timestamp?(fields["日時"])
   count = fields["期待値"][/\A([1-9][0-9]{0,11})件\z/,1]
   hash = fields["明細"][/\A\[#{id}\]\(#{id}\.md\) SHA-256 ([0-9a-f]{64})\z/,1]
   return false unless count && count.to_i >= minimum && hash &&
@@ -294,7 +362,7 @@ def unresolved(rows, items, evidence, sha, minimum, &verify)
   doc = visible(evidence)
   return ["sections"] unless doc.lines(chomp:true).grep(/\A[[:blank:]]*#+[[:blank:]]*TF/i) ==
     items.map { |id,*_| "## #{id[2..-1]}" }
-  preamble = doc.partition(/^## /).first
+  preamble = doc.partition(/^## /).first.gsub(/\*{2,}|[_~\x60]/,"")
   return ["preamble"] if preamble.match?(/^[[:blank:]]*(?:\#{2,}|(?:[-+*>|]|\d+[.)])?[[:blank:]]*(?:確認者|日時|環境|入力|期待値|実測値|明細|判定|合否))/) ||
     preamble.match?(/^[[:blank:]]*[-+*][[:blank:]]*対象コミット/) ||
     preamble.lines.count { |line| line.start_with?("# ") } > 1
@@ -328,6 +396,8 @@ if dir == "--self-test" && ARGV.size == 2
   [proof,proof.gsub("\n","\r\n"),"<!--\n#{proof}-->\n"+proof,"~~~\n#{proof}~~~\n"+proof,
    proof.sub("校正者","やまなし太郎"),proof.sub("校正者","Na Lee"),proof.sub("macOS 27","macOS 27.2 arm64 / Edge 159.0"),
    proof.sub("画面の","文字参照 &#32; と画面の"),proof.sub("macOS 27","Windows 11 x64 / Microsoft Edge 159.0"),
+   proof.sub("画面の「未確認」ラベル","&#x41;"),proof.sub("画面の「未確認」ラベル","&#65;"),
+   proof.sub("macOS 27","Windows Server 2025 / Edge 159"),
    proof.sub("画面の","入力に \x60<!-- 見出し -->\x60 を含む"),proof.sub("画面の","\x60<!--\x60 ")].each do |doc|
     abort("[TF04] valid control failed") unless assess.call(doc).empty?
   end
@@ -336,6 +406,9 @@ if dir == "--self-test" && ARGV.size == 2
     abort("[TF04] accepted invalid assessment") if assess.call(proof,bad).empty?
   end
   [proof+proof,proof.sub("## TF01","## TF02"),proof.sub(sha,"b"*40),
+   proof.sub("校正者","確認者未定"),proof.sub("macOS 27","Microsoft Windows Edge 159"),
+   proof.sub("macOS 27","Edge 159"),"**判定** 不合格\n"+proof,"- __実測値__ 不一致\n"+proof,
+   *["入力未検証","未実施","記録なし","<br>","[ ](example.md)","&#x3000;","&#xD800;"].map { |v| proof.sub("画面の「未確認」ラベル",v) },
    "### TF01\n"+proof,"- 実測値 不一致 1件\n"+proof,"<pre>\n"+proof+"    </pre>\n",
    "<div hidden>\n"+proof+"</div>\n", "<code>\n"+proof+"</code>\n",
    proof.sub("校正者","確認待ち"),proof.sub("校正者","&#32;"),proof.sub("校正者","&nbsp;"),
@@ -382,7 +455,26 @@ if dir == "--self-test" && ARGV.size == 2
     abort("[TF04] wrong diagnostics #{found}") unless !ok && found.sort == errors.map { |v| "TF01.md:"+v }.sort
   end
   records = ["release","output",proof,rows.join("\n")]
-  attempts = (1..3).map { |n| ["fonts#{n}","snapshot#{n}","run#{n}","sources#{n}"] }
+  capture = digest("測定結果")
+  source = "# TF01 実測\n対象コミット #{sha}\n生成記録 SHA-256 #{capture}\n\n" +
+    "| 測定 ID | 取得日時 | 実測値 | 記録 | SHA-256 |\n| --- | --- | --- | --- | --- |\n" +
+    %w[a b].map { |key| "| #{key} | 2026-12-30T10:00:00Z | 12 px | [記録](captures/a.md) | #{capture} |\n" }.join
+  check_source = lambda do |data, hash=digest(data)|
+    source_identity(StringIO.new(data),"TF01",sha,capture,%w[a b].each,hash) { |f| capture if f=="a.md" }
+  end
+  good = check_source.call(source)
+  abort("[TF04] measured source identity") unless good &&
+    good == check_source.call(source.gsub("\n","\r\n")) &&
+    good != check_source.call(source.gsub("10:00","11:00"))
+  [source.lines.take(3).join+"未測定\n",source.lines.take(7).join,source+source.lines.last,
+   source.sub("| a |","| b |"),source.sub(sha,"f"*40),source.sub("12-30","02-30"),
+   source.sub("12 px","未測定"),source.sub("12 px","不一致 1件"),
+   source.sub("captures/a.md","captures/../a.md"),source.sub("captures/a.md","captures/b.md"),
+   source.sub("#{capture} |","#{'b'*64} |")].each do |bad|
+    abort("[TF04] accepted invalid source") if check_source.call(bad)
+  end
+  abort("[TF04] accepted source substitution") if check_source.call(source,"c"*64)
+  attempts = (1..3).map { |n| ["fonts#{n}","snapshot#{n}","run#{n}"] + minimum.keys.map { |id| "#{id}-#{n}" } }
   abort("[TF04] rejected separate trials") unless independent_runs?(attempts)
   attempts.first.each_index do |i|
     repeated = attempts.map(&:dup)
@@ -487,25 +579,17 @@ source_hashes = minimum.keys.each_with_index.map do |id,i|
   value = Digest::SHA256.file(path).hexdigest
   abort("[TF04] Sources.md:#{i+6} wrong record for #{id}") unless
     lines[i] == "| #{id} | [#{id}](#{label}) | #{value} |"
-  content = Digest::SHA256.new
-  File.open(path,"rb") do |io|
-    header = ["# #{id} 実測","対象コミット #{sha}","生成記録 SHA-256 #{generation}"]
-    header.each do |item|
-      abort("[TF04] wrong source identity #{id}") unless io.gets&.chomp == item.b
+  identity = File.open(path,"rb") do |io|
+    result = source_identity(io,id,sha,generation,keys_for.call(id),value) do |file|
+      capture_digest(File.join(dir,"sources","captures",file))
     end
-    present = false
-    io.each_line do |line|
-      line.force_encoding("UTF-8")
-      abort("[TF04] invalid UTF-8 in #{label}") unless line.valid_encoding?
-      present = true if line.match?(/[[:alnum:]]/)
-      content.update(line.chomp).update("\n")
-    end
-    abort("[TF04] empty #{label}") unless present
+    abort("[TF04] #{label}:#{io.lineno} invalid or incomplete measurement source") unless result
+    result
   end
   abort("[TF04] changed #{label}") unless value == Digest::SHA256.file(path).hexdigest
-  content.hexdigest
+  identity
 end
-puts "#{folder} #{evidence_snapshot(records)} #{digest(log)} #{digest(source_hashes.join)}"
+puts [folder,evidence_snapshot(records),digest(log),*source_hashes].join(" ")
 RUBY
 }
 
@@ -1193,7 +1277,32 @@ allowed = inventory.fetch("generatedCss") + inventory.fetch("generatedJavaScript
 puts allowed.uniq.sort
 RUBY
 
-(cd "$ROOT" && find . -type f \( -name '*.css' -o -name '*.js' \) ! -path './.git/*' | sed 's#^\./##' | sort) >"$TMP_DIR/current-css-js-files"
+(cd "$ROOT" && find . -type f \( -name '*.css' -o -name '*.js' \) ! -path './.git/*' | sed 's#^\./##' | sort) >"$TMP_DIR/all-css-js-files"
+# A verified preservation copy is not a second delivery location. Keep the
+# placement rule for all other Work files, including unlisted or altered copies.
+ruby -rdigest - "$ROOT" "$TMP_DIR" >"$TMP_DIR/current-css-js-files" <<'RUBY'
+root, tmp = ARGV
+allowed = File.readlines(File.join(tmp,"allowed-css-js-files"),chomp:true)
+indexes = {}
+File.foreach(File.join(tmp,"all-css-js-files"),chomp:true) do |path|
+  copy = %r{\A(Work/verification-[a-f0-9]{7,40}-[A-Za-z0-9]{8})/(?:Save1|Save2|Restored)/(.+)\z}.match(path)
+  if copy && allowed.include?(copy[2])
+    directory, name = copy.captures
+    entries = indexes[directory] ||= begin
+      file = File.join(root,directory,"Index.md")
+      File.file?(file) && File.lstat(file).file? ? File.readlines(file,chomp:true) : []
+    end
+    full = File.join(root,path)
+    prefix = "| #{name} | "
+    mode = File.stat(full).executable? ? "100755" : "100644"
+    hash = Digest::SHA256.file(full).hexdigest
+    next if entries.select { |row| row.start_with?(prefix) } ==
+      ["#{prefix}#{mode} | #{File.size(full)} | #{hash} |"] &&
+      Digest::SHA256.file(File.join(root,name)).hexdigest == hash
+  end
+  puts path
+end
+RUBY
 comm -23 "$TMP_DIR/current-css-js-files" "$TMP_DIR/allowed-css-js-files" >"$TMP_DIR/unexpected-css-js-files"
 
 if [ -s "$TMP_DIR/unexpected-css-js-files" ]; then
