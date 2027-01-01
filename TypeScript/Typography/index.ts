@@ -75,14 +75,23 @@ export function proofDifferences(original: string, actual: string) {
     left.pop();
     right.pop();
   }
-  // Find a nearby unchanged anchor between several edits without a quadratic
-  // alignment matrix for a full ledger. Preserve both strings verbatim.
-  const nextMatch = (tokens: string[], start: number, target: string) => {
-    for (let n = 1; n <= 64 && start + n < tokens.length; n++) {
-      if (tokens[start + n] === target) return n;
+  // Both cursors only move forward. Each position leaves its stack once,
+  // even when a long run repeats the same grapheme on either side of an edit.
+  const lookup = (tokens: string[]) => {
+    const positions = new Map<string, number[]>();
+    for (let n = tokens.length - 1; n >= prefix; n--) {
+      const stack = positions.get(tokens[n]);
+      if (stack) stack.push(n);
+      else positions.set(tokens[n], [n]);
     }
-    return Infinity;
+    return (start: number, target: string) => {
+      const stack = positions.get(target);
+      if (!stack) return Infinity;
+      while (stack.length && stack[stack.length - 1] <= start) stack.pop();
+      return (stack.at(-1) ?? Infinity) - start;
+    };
   };
+  const inLeft = lookup(left), inRight = lookup(right);
   const space = (s: string) => /^[ \t\u3000]+$/.test(s);
   const newline = (s: string) => /^[\r\n]+$/.test(s);
   const differences = [];
@@ -94,8 +103,8 @@ export function proofDifferences(original: string, actual: string) {
         a && b && a.normalize("NFD") !== b.normalize("NFD") &&
         !(space(a) && space(b)) && !(newline(a) && newline(b))
       ) {
-        const drop = nextMatch(left, i, b);
-        const add = nextMatch(right, j, a);
+        const drop = inLeft(i, b);
+        const add = inRight(j, a);
         if (drop === 1 || add === 1) {
           if (drop === 1) b = "";
           else a = "";
@@ -124,6 +133,34 @@ export function proofDifferences(original: string, actual: string) {
     }
   }
   return differences;
+}
+
+// Rebuild the opposite side without modifying either input. Both offsets
+// must agree with the unchanged run and with the scalars being replaced.
+export function replayProof(
+  input: string,
+  changes: ReturnType<typeof proofDifferences>,
+  reverse = false,
+) {
+  const source = [...input], output: string[] = [];
+  let cursor = 0, written = 0;
+  for (const change of changes) {
+    const start = reverse ? change.to : change.from;
+    const end = reverse ? change.from : change.to;
+    const before = reverse ? change.received : change.expected;
+    const after = reverse ? change.expected : change.received;
+    const next = start + [...before].length;
+    if (
+      !Number.isSafeInteger(start) || start < cursor || next > source.length ||
+      written + start - cursor !== end || before === after ||
+      source.slice(start, next).join("") !== before
+    ) throw Error("Invalid proof edit");
+    output.push(source.slice(cursor, start).join(""), after);
+    written = end + [...after].length;
+    cursor = next;
+  }
+  output.push(source.slice(cursor).join(""));
+  return output.join("");
 }
 
 // Compare the same bytes we hash. A second read detects changes even when
@@ -208,10 +245,14 @@ export async function proofReport(
         " → " + scalar(first.received) + "）",
     );
     const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
-    const changes = proofDifferences(
-      decoder.decode(left),
-      decoder.decode(right),
-    );
+    const before = decoder.decode(left), after = decoder.decode(right);
+    const changes = proofDifferences(before, after);
+    const encoder = new TextEncoder();
+    if (
+      !equalBytes(encoder.encode(replayProof(before, changes)), right) ||
+      !equalBytes(encoder.encode(replayProof(after, changes, true)), left)
+    ) throw Error("Proof replay failed");
+    lines.push("- 差分からの復元 原文・読込ともにバイト一致");
     const points = (s: string) =>
       [...s].map((c) => scalar(c.codePointAt(0)!)).join(" ") || "なし";
     lines.push(
@@ -243,6 +284,53 @@ export async function proofReport(
   }
   recheck();
   return { text, sha256, code: first ? 1 : 0 };
+}
+
+// Recover from the saved Markdown and the exact extracted text, without
+// requiring the original. The report digest must come from a separate record.
+export async function recoverProof(
+  actual: Uint8Array,
+  report: Uint8Array,
+  reportHash: string,
+) {
+  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+  if (await digest(report) !== reportHash) throw Error("Changed proof report");
+  const lines = decoder.decode(report).split("\n");
+  const expected = lines[2]?.match(/^- 原文 SHA-256 ([0-9a-f]{64})$/)?.[1];
+  if (
+    !expected || lines[0] !== "# 原文比較" ||
+    lines[3] !== "- 読込 SHA-256 " + await digest(actual) ||
+    lines.pop() !== ""
+  ) throw Error("Wrong proof inputs");
+  const decode = (field: string) => {
+    if (field === "なし") return "";
+    return field.split(" ").map((token) => {
+      const code = Number.parseInt(token.slice(2), 16);
+      if (
+        !Number.isInteger(code) || token !== scalar(code) ||
+        (code >= 0xd800 && code <= 0xdfff)
+      ) throw Error("Invalid scalar");
+      return String.fromCodePoint(code);
+    }).join("");
+  };
+  const header = lines.indexOf("| ---: | ---: | --- | --- | --- |");
+  const changes = (header < 0 ? [] : lines.slice(header + 1)).map((row) => {
+    const fields = row.match(
+      /^\| (\d+) \| (\d+) \| ([a-z-]+) \| ([^|]+) \| ([^|]+) \|$/,
+    );
+    if (!fields) throw Error("Invalid proof row");
+    return {
+      from: Number(fields[1]),
+      to: Number(fields[2]),
+      kind: fields[3],
+      expected: decode(fields[4]),
+      received: decode(fields[5]),
+    };
+  });
+  const original = replayProof(decoder.decode(actual), changes, true);
+  const bytes = new TextEncoder().encode(original);
+  if (await digest(bytes) !== expected) throw Error("Recovery mismatch");
+  return bytes;
 }
 
 // RTF proof only. Keep every UTF-16 unit explicit, including spaces and
@@ -411,7 +499,29 @@ export async function generateTrial(out: string, audit = false) {
   }
 }
 
-if (import.meta.main && Deno.args[0] === "--compare-proof") {
+if (import.meta.main && Deno.args[0] === "--recover-proof") {
+  try {
+    const [, actual, report, hash, output] = Deno.args;
+    if (Deno.args.length !== 5 || !output) {
+      throw Error(
+        "Expected --recover-proof <readback> <report> <SHA-256> <new file>",
+      );
+    }
+    const bytes = await recoverProof(
+      Deno.readFileSync(actual),
+      Deno.readFileSync(report),
+      hash,
+    );
+    Deno.writeFileSync(output, bytes, { createNew: true });
+    if (!equalBytes(bytes, Deno.readFileSync(output))) {
+      throw Error("Recovery readback failed");
+    }
+    console.log("- 復元した原文 SHA-256 " + await digest(bytes));
+  } catch (error) {
+    console.error("- 復元不能 " + String(error));
+    Deno.exitCode = 2;
+  }
+} else if (import.meta.main && Deno.args[0] === "--compare-proof") {
   try {
     if (
       ![3, 4].includes(Deno.args.length) || Deno.args.slice(1).some((p) => !p)

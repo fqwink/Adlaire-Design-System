@@ -9,6 +9,8 @@ import {
   proofInputs,
   proofReport,
   proofRtf,
+  recoverProof,
+  replayProof,
 } from "../Typography/index.ts";
 import {
   affectedCodes,
@@ -53,6 +55,69 @@ function sourceData() {
     text: Deno.readTextFileSync("Brand/adlaire-type-sources.json"),
     rows: ledgerRows(),
   };
+}
+
+// Revert only the final stroke of each calibrated drawing. The historical
+// byte digest also checks every unlisted part, ID, order and advance.
+function restore018(text: string) {
+  const widths: Record<string, string> = {
+    g0x817: "7.42",
+    g0x7686: "7.42",
+    g0x8213: "7.6",
+    g0x12302: "4.22",
+    g0x12303: "4.22",
+    g0x65372: "8.5",
+    g0x65392: "6.97",
+    g1x95: "9.98",
+    g1x817: "6.6",
+    g1x7686: "6.6",
+    g1x8213: "7.07",
+    g1x12302: "4.32",
+    g1x12303: "4.32",
+    g1x20008: "8.17",
+    g1x65372: "8.2",
+    g1x65392: "6.72",
+    g1x65414: "7.19",
+    g2x45: "5.83",
+    g2x95: "5.48",
+    g2x817: "5.6",
+    g2x7686: "5.6",
+    g2x8213: "6.92",
+    g2x12302: "3.36",
+    g2x12303: "3.36",
+    g2x12491: "4.59",
+    g2x65372: "10.54",
+    g2x65392: "3.76",
+    g2x65414: "3.76",
+    g3x45: "8.47",
+    g3x95: "7.65",
+    g3x817: "7.31",
+    g3x7686: "7.31",
+    g3x8211: "8.17",
+    g3x8213: "9",
+    g3x12302: "4.51",
+    g3x12303: "4.51",
+    g3x65372: "9.2",
+    g3x65392: "7.54",
+    g4x817: "8.2",
+    g4x7686: "8.2",
+  };
+  const restored = text.replace(
+    /"id": "(g[0-4]x\d+)",[^\]]+?\n {10}\]/g,
+    (record, id: string) => {
+      if (!Object.hasOwn(widths, id)) return record;
+      const width = widths[id];
+      delete widths[id];
+      return record.replace(
+        /"stroke-width": "[0-9.]+"(?=[^\n]*\n {10}\])/,
+        '"stroke-width": "' + width + '"',
+      ).replace("M60 -9 60 121", "M60 -11 60 121")
+        .replace("M23 120L77 120", "M32 113L68 113")
+        .replace("M9 120L63 120", "M16.2 115L55.8 115");
+    },
+  );
+  assertEquals(Object.keys(widths), [], "all calibrated strokes found");
+  return restored;
 }
 
 // Undo only the eleven approved edits, keeping all other source bytes intact
@@ -431,7 +496,7 @@ Deno.test("Typography: preserve every 0.005 record except 45 handakuten and veri
     "M39.63 86C39.63 93.73 33.55 100 26.05 100C18.55 100 12.47 93.73 12.47 86C12.47 78.27 18.55 72 26.05 72C33.55 72 39.63 78.27 39.63 86Z";
   const stopWidths = ["7", "7", "4.8", null, "11"];
   const { text, rows } = sourceData();
-  const copy = JSON.parse(restore017(text));
+  const copy = JSON.parse(restore017(restore018(text)));
   const codes = ledgerCodes();
   const base006 = new Set(codes.slice(0, 1000));
   const before = new Set(codes.slice(0, 737));
@@ -1453,7 +1518,16 @@ Deno.test("Typography: exact 250 additions and fixed address, contact and symbol
 
 Deno.test("Typography: 10,019 scalars and preserved ledger and drawings for each expansion", async () => {
   const { text: current, rows } = sourceData();
-  const text = restore017(current).replace('"version": 18', '"version": 17');
+  const previous = restore018(current).replace(
+    '"version": 19',
+    '"version": 18',
+  );
+  assertEquals(
+    await digest(new TextEncoder().encode(previous)),
+    "79766b1f38bece145b811e8a0a8f7583acc52215e6b74ee425fac130aa1fc45d",
+    "all 0.018 records",
+  );
+  const text = restore017(previous).replace('"version": 18', '"version": 17');
   assertEquals(
     await digest(new TextEncoder().encode(text)),
     "05fefaef05764c828ccc2cf31bc287a5451606c60133b9bb630980d341608d0b",
@@ -1461,7 +1535,7 @@ Deno.test("Typography: 10,019 scalars and preserved ledger and drawings for each
   );
   const codes = ledgerCodes();
   assertEquals([revision, characterCount, rows.length, codes.length], [
-    18,
+    19,
     10019,
     10019,
     10019,
@@ -2250,6 +2324,72 @@ Deno.test("rev.183 consecutive edits retain shared graphemes and offsets", () =>
   assertEquals(changes.map((c) => c.to), [1, 1, 2, 2], "shared anchor");
 });
 
+Deno.test("rev.184 long runs keep shared graphemes and replay both inputs", () => {
+  for (const length of [2, 63, 64, 65, 120, 512, 4096]) {
+    const a = "東".repeat(length), b = "京".repeat(length);
+    for (const same of ["B", "𠮷", "e\u0301", "👨‍👩‍👧"]) {
+      const short = "A" + same + "C", long = "A" + a + same + b + "C";
+      for (const [left, right] of [[short, long], [long, short]]) {
+        const edits = proofDifferences(left, right);
+        assertEquals(
+          edits.map((v) => v.expected + v.received).join(""),
+          a + b,
+          "unchanged anchor",
+        );
+        assertEquals(replayProof(left, edits), right, "readback");
+        assertEquals(replayProof(right, edits, true), left, "original");
+      }
+    }
+  }
+  const before = "\uFEFF𠮷　A  B\r\ne\u0301", after = "𠮷 A B\né";
+  const edits = proofDifferences(before, after);
+  assertEquals(replayProof(before, edits), after, "mixed edits");
+  assertEquals(replayProof(after, edits, true), before, "BOM preserved");
+  for (const invalid of [{ from: -1 }, { to: 1 }, { expected: "!" }]) {
+    const broken = [{ ...edits[0], ...invalid }, ...edits.slice(1)];
+    rejects(() => replayProof(before, broken), "Invalid proof edit");
+  }
+});
+
+Deno.test("rev.184 recover only the bound readback and Markdown pair", async () => {
+  const dir = Deno.makeTempDirSync({ dir: "/tmp" });
+  const a = dir + "/original", b = dir + "/extracted";
+  const encode = (s: string) => new TextEncoder().encode(s);
+  try {
+    for (
+      const text of ["", "𠮷", "\uFEFF A　B\r\n𠮷e\u0301", "A".repeat(100)]
+    ) {
+      const actual = encode("𠮷");
+      Deno.writeTextFileSync(a, text);
+      Deno.writeFileSync(b, actual);
+      const report = await proofReport(a, b);
+      Deno.removeSync(a);
+      const saved = encode(report.text);
+      assertEquals(
+        await recoverProof(actual, saved, report.sha256),
+        encode(text),
+        "restored",
+      );
+      for (
+        const [bytes, record] of [[actual, saved.slice(1)], [
+          encode("改変"),
+          saved,
+        ]]
+      ) {
+        let refused = false;
+        try {
+          await recoverProof(bytes, record, report.sha256);
+        } catch {
+          refused = true;
+        }
+        assert(refused, "unbound input");
+      }
+    }
+  } finally {
+    Deno.removeSync(dir, { recursive: true });
+  }
+});
+
 Deno.test("Typography: distinguish repeated segments and crossings from touching edges", () => {
   const box: Point[] = [[0, 0], [10, 0], [10, 10], [0, 10]];
   assertEquals(outlineIssues([box, [[10, 10], [3, 7], [4, 2]]]), [], "touch");
@@ -2296,6 +2436,7 @@ Deno.test("Typography: compare immutable inputs and hash the exact Markdown resp
     Deno.writeTextFileSync(b, "é\n");
     const report = await proofReport(a, b);
     assertEquals(report.code, 1, "line ending");
+    assert(report.text.includes("原文・読込ともにバイト一致"), "proof replay");
     const document = dir + "/proof.rtf";
     Deno.writeTextFileSync(
       document,
