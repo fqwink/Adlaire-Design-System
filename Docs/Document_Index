@@ -11,6 +11,7 @@
 | 部品とサンプルの対応を調べる | [部品対応表](Component_Contract_Matrix) · [サンプル](../Samples/README.md) |
 | Adlaire Group の5書体を設計・校正する | [用途と内製範囲](Master_Spec#タイポグラフィ) · [共通試験文](Master_Spec#書体の共通試験文) · [検収と復旧](Master_Spec#書体の検収と復旧) |
 | 5書体の正式配布を判定する | [19項目と優先度](Master_Spec#rev179-の受け入れ条件) · [採用元](Brand_Asset_Catalog#結合記号の採用元の照合) · [証拠の照合](../Brand/README.md#配布判定の記録) · [実機と既定画面](../Samples/README.md#書体評価と既定画面の区別) |
+| 試作 0.029 を再検査する | [rev.194 の対象](Master_Spec#rev194-の受け入れ条件) · [1,094字形の校正](Brand_Asset_Catalog#第29版の変更範囲) · [組版比較](../Samples/README.md#空白と禁則の比較) · [PDF の受け渡し](../Brand/README.md#校正用-pdf-の受け渡し) |
 | 試作 0.028 を再検査する | [rev.193 の対象](Master_Spec#rev193-の受け入れ条件) · [88字形の校正](Brand_Asset_Catalog#第28版の変更範囲) · [組版比較](../Samples/README.md#空白と禁則の比較) · [PDF の再構成](../Brand/README.md#比較報告から校正用-pdf-を再構成) |
 | 試作 0.027 を再検査する | [rev.192 の対象](Master_Spec#rev192-の受け入れ条件) · [514字形の校正](Brand_Asset_Catalog#第27版の変更範囲) · [組版比較](../Samples/README.md#空白と禁則の比較) · [PDF の再構成](../Brand/README.md#比較報告から校正用-pdf-を再構成) |
 | 試作 0.026 を再検査する | [rev.191 の対象](Master_Spec#rev191-の受け入れ条件) · [588字形の校正](Brand_Asset_Catalog#第26版の変更範囲) · [空白と禁則](../Samples/README.md#空白と禁則の比較) · [実測値](../Brand/README.md#実測値と取得記録) |

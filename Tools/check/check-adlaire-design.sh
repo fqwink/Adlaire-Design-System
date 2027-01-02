@@ -393,15 +393,16 @@ def environment?(text,id)
     match = /\A([[:alpha:]][[:alnum:] ._+-]*?) v?(\d+(?:\.\d+)*)(?: (?:arm64|x86_64|aarch64|x64))?\z/i.match(part)
     return false unless match && match[2].match?(/[1-9]/)
     name = match[1]
-    return false if name != name.strip || name.split.any? { |w| missing?(w) || w.match?(/\A(?:v?\d+(?:\.\d+)*|arm64|x86_64|aarch64|x64)\z/i) }
+    return false if name != name.split.join(" ") || name.split.any? { |w| missing?(w) || w.match?(/\A(?:v?\d+(?:\.\d+)*|arm64|x86_64|aarch64|x64)\z/i) }
     name
   end
   os = products.shift
+  systems = /\b(?:macOS|Windows|iOS|iPadOS|Android|Linux|Ubuntu|Debian|Fedora|ChromeOS)\b/i
   return false unless os && os.match?(/\A(?:(?:Microsoft )?Windows(?: Server)?|macOS|iOS|iPadOS|Android|Linux|Ubuntu|Debian|Fedora|ChromeOS|Red Hat Enterprise Linux)\z/i)
   browsers = /\A(?:(?:Microsoft )?Edge|(?:Google )?Chrome|Safari(?: Technology Preview)?|(?:Mozilla )?Firefox(?: ESR)?)\z/i
   apps = /\A(?:Pages|TextEdit|(?:Microsoft )?Word(?: for Mac)?|LibreOffice Writer|OpenOffice Writer|WordPad|Acrobat(?: Reader)?|Preview)\z/i
   return false if products.any? { |p|
-    p.match?(/\b(?:macOS|Windows|iOS|iPadOS|Android|Linux|ChromeOS)\b/i) ||
+    p.match?(systems) ||
       (!p.match?(browsers) && p.match?(/\b(?:Edge|Chrome|Safari|Firefox)\b/i))
   }
   return false if os.match?(/Windows/i) && products.any? { |v| v.match?(/\A(?:Pages|TextEdit|Preview|Safari.*|.* for Mac)\z/i) }
@@ -439,7 +440,7 @@ def valid_details?(details, sha, id, minimum)
     reviewer = label
   end
   status = reviewer.unicode_normalize(:nfkc).gsub(/[^[:alnum:]]/,"")
-  return false if status.match?(/\A(?:確認者|担当者)?(?:は|が)?(?:未承認|調整中|審査中|判定待ち|募集(?:中)?|仮担当|notassigned|tobeconfirmed)(?:です)?\z/i)
+  return false if status.match?(/\A(?:確認者|担当者)?(?:は|が)?(?:未承認|調整中|審査中|判定待ち|募集(?:中)?|仮担当|未審査|未選任|確認中|選定中|notassigned|notavailable|tobeassigned|tobeconfirmed)(?:です)?\z/i)
   return false if reviewer.match?(/[&<>\x60\p{Cf}]/) || !reviewer.match?(/[[:alpha:]]/) ||
     missing?(reviewer) || reviewer.unicode_normalize(:nfkc).match?(/\bN\s*\/\s*A\b/i) ||
     reviewer.scan(/[[:alnum:]]+/).any? { |v| missing?(v) }
@@ -488,6 +489,7 @@ if dir == "--self-test" && ARGV.size == 2
     end
   end
   [proof,proof.sub("macOS 27","macOS 27 / Safari Technology Preview 200"),proof.sub("画面の「未確認」ラベル","&eacute;"),proof.gsub("\n","\r\n"),"<!--\n#{proof}-->\n"+proof,"~~~\n#{proof}~~~\n"+proof,
+   proof.sub("macOS 27","Ubuntu 24.04 / Firefox 147 / LibreOffice Writer 25"),
    proof.sub("校正者","やまなし太郎"),proof.sub("校正者","A. Lee"),
    proof.sub("macOS 27 / Safari 26 / Pages 15","macOS 27.2.1 / Edge 159 / TextEdit 1.21"),
    proof.sub("Windows 11 / Edge 159 / Word 16","Windows 11 / Edge 159 / Firefox 147 / Word 16"),proof.sub("校正者","Na Lee"),proof.sub("校正者","[山田 太郎](reviewer.md)"),proof.sub("macOS 27","macOS 27.2 arm64 / Edge 159.0"),
@@ -503,6 +505,8 @@ if dir == "--self-test" && ARGV.size == 2
   end
   ["総合判定 不合格\n"+proof,"# 判定 不合格\n"+proof,proof.sub("校正者","確認者は未定"),
    proof.sub("校正者","担当者未決定"),
+   *["確認者未選任","未審査","確認中","選定中","Not available","To be assigned","[未審査](member.md)"].map { |v| proof.sub("校正者",v) },
+   *["Ubuntu 24","Fedora 41","Debian 12","Not  Available 2","Microsoft  Word 15 / Word 16"].map { |v| proof.sub("Pages 15","Pages 15 / "+v) },
    *["担当者調整中","担当者は調整中","未承認","審査中","[担当者募集](entry.md)","仮担当","判定待ち","To be confirmed","Not assigned"].map { |v| proof.sub("校正者",v) },
    *["macOS 27 / Safari 26 / Pages 15 / Not Available 99","macOS 0 / Safari 26 / Pages 15","macOS 27 / Safari 0.0 / Pages 15","macOS 27 / Safari 26 / Pages 0",
      "macOS 27 / Safari 26 / Pages 15 / Pages 16","macOS 27 / Edge 159 / Microsoft Edge 158 / TextEdit 1.21",
