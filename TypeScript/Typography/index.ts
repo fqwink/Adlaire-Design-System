@@ -33,10 +33,11 @@ export function proofRuns(
     units: string[];
   }[] = [];
   const separator = (s: string) => s === "|" || s === "/";
-  const opening = (s: string) =>
-    ["「", "『", "（", "【", "〈", "《", "〔", "［"].includes(s);
-  const closing = (s: string) =>
-    ["」", "』", "）", "】", "〉", "》", "〕", "］"].includes(s);
+  const left = Array.from("「『（【〈《〔［");
+  const right = Array.from("」』）】〉》〕］");
+  const opening = (s: string) => left.includes(s);
+  const closing = (s: string) => right.includes(s);
+  const stop = (s: string) => ["、", "。", "，", "．"].includes(s);
   let start = 0;
   function emit(
     i: number,
@@ -48,16 +49,22 @@ export function proofRuns(
     start = end;
   }
   for (let i = 0; i < units.length;) {
-    // A single letter enclosed in one or two pairs must stay with both
-    // sides. Pairwise grouping alone can strand the last closing mark.
+    // Match up to three nested pairs around a single grapheme. Keep
+    // trailing punctuation on the same line without changing the source.
     if (opening(units[i])) {
-      const count = i + 1 < units.length && opening(units[i + 1]) ? 2 : 1;
-      const center = i + count;
-      const end = center + 1 + count;
+      let center = i + 1;
+      while (center - i < 3 && opening(units[center])) center++;
+      const depth = center - i;
+      const after = center + depth + 1;
       if (
-        end <= units.length && /^[\p{Script=Latin}0-9]/u.test(units[center]) &&
-        units.slice(center + 1, end).every(closing)
+        after <= units.length &&
+        /^[\p{Script=Latin}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}0-9]/u
+          .test(units[center]) &&
+        units.slice(i, center).every((unit, n) =>
+          right[left.indexOf(unit)] === units[after - 1 - n]
+        )
       ) {
+        const end = stop(units[after]) ? after + 1 : after;
         emit(i, end, "enclosed");
         i = end;
         continue;
@@ -110,7 +117,7 @@ export function proofRuns(
       if (
         closing(units[i + 1]) &&
         (closing(units[i + 2]) ||
-          ["、", "。", "，", "．"].includes(units[i + 2]))
+          stop(units[i + 2]))
       ) {
         emit(i, i + 3, "closing");
         i += 3;
@@ -189,10 +196,12 @@ export function renderProofLine(
       // width and scale only the marks in very narrow proof columns.
       const step = Math.min(
         1,
-        Math.max(0.24, ((width - 0.0625) / px - 1) / (units.length - 1)),
+        Math.max(0.16, ((width - 0.0625) / px - 1) / (units.length - 1)),
       );
+      // An optional final stop adds one unit after the matched pairs.
+      const center = Math.floor((units.length - 1) / 2);
       for (const [index, unit] of units.entries()) {
-        if (step === 1 || index === (units.length - 1) / 2) {
+        if (step === 1 || index === center) {
           add(span, unit);
         } else {
           const punct = doc.createElement("span");
@@ -634,6 +643,11 @@ export async function recoverProof(
   document?: Uint8Array,
 ) {
   const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+  // Callers may reuse their buffers while a digest is pending. Bind the
+  // hashes, decoding and replay to the same bytes from the start.
+  actual = actual.slice();
+  report = report.slice();
+  document = document?.slice();
   if (await digest(report) !== reportHash) throw Error("Changed proof report");
   const lines = decoder.decode(report).split("\n");
   const expected = lines[2]?.match(/^- 原文 SHA-256 ([0-9a-f]{64})$/)?.[1];
@@ -913,6 +927,20 @@ export async function rebuildProofPdf(
   });
 }
 
+async function withProofFace(
+  postScriptName: string,
+  render: (face: Face) => Uint8Array,
+) {
+  const result = (await mapSources((face) => {
+    const name = face.family.replaceAll(" ", "") + "-" +
+      (face.weight === 800 ? "ExtraBold" : "Regular");
+    if (name !== postScriptName) return;
+    return render(face);
+  })).find((item) => item !== undefined);
+  if (!result) throw Error("Unknown PDF proof face");
+  return result;
+}
+
 async function saveOrRecoverPdf(
   bytes: Uint8Array,
   recheck: () => void,
@@ -922,10 +950,7 @@ async function saveOrRecoverPdf(
   expectedOriginalHash?: string,
 ) {
   const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
-  const result = (await mapSources((face) => {
-    const name = face.family.replaceAll(" ", "") + "-" +
-      (face.weight === 800 ? "ExtraBold" : "Regular");
-    if (name !== postScriptName) return;
+  const result = await withProofFace(postScriptName, (face) => {
     if (expectedOriginalHash !== undefined) {
       return readProofPdf(bytes, face, points);
     }
@@ -934,8 +959,7 @@ async function saveOrRecoverPdf(
       throw Error("PDF proof round trip failed");
     }
     return pdf;
-  })).find((item) => item !== undefined);
-  if (!result) throw Error("Unknown PDF proof face");
+  });
   const restoring = expectedOriginalHash !== undefined;
   const originalHash = await digest(restoring ? result : bytes);
   if (restoring && expectedOriginalHash !== originalHash) {
@@ -1003,31 +1027,58 @@ export function readProofRtf(
   return new TextEncoder().encode(text);
 }
 
-// For a handoff, compare the saved RTF to the canonical bytes for the
-// requested text, face and point size. Native resaves are measured separately.
+// Render only the supplied source. Handoff checks never parse or execute
+// an untrusted document, or open an output for writing.
+export async function checkProofPdf(
+  original: string,
+  document: string,
+  postScriptName: string,
+  points: number,
+) {
+  proofHeader(postScriptName, points);
+  return await withPdfInputs(
+    [original, document],
+    () => checkHandoff(original, document, postScriptName, points, "PDF"),
+  );
+}
+
 export async function checkProofRtf(
   original: string,
   document: string,
   postScriptName: string,
   points: number,
 ) {
+  return await checkHandoff(original, document, postScriptName, points, "RTF");
+}
+
+async function checkHandoff(
+  original: string,
+  document: string,
+  postScriptName: string,
+  points: number,
+  format: "RTF" | "PDF",
+) {
   const { left, right, recheck } = readProofPair(original, document);
   const input = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
     .decode(left);
-  const expected = new TextEncoder().encode(
-    proofRtf(input, postScriptName, points),
-  );
+  const expected = format === "PDF"
+    ? await withProofFace(
+      postScriptName,
+      (face) => proofPdf(input, face, points),
+    )
+    : new TextEncoder().encode(proofRtf(input, postScriptName, points));
   const matches = equalBytes(expected, right);
   const lines = [
-    "# 校正用 RTF の受け渡し検査",
+    "# 校正用 " + format + " の受け渡し検査",
     "",
     "- 書体 " + postScriptName,
     "- サイズ " + points + " pt",
     "- 原文 SHA-256 " + await digest(left),
-    "- 期待する RTF SHA-256 " + await digest(expected),
-    "- 保存した RTF SHA-256 " + await digest(right),
+    "- 期待する " + format + " SHA-256 " + await digest(expected),
+    "- 保存した " + format + " SHA-256 " + await digest(right),
     "- 照合 " + (matches ? "一致" : "不一致"),
   ];
+  if (format === "PDF") await verifiedInputs();
   recheck();
   return { code: matches ? 0 : 1, text: lines.join("\n") + "\n" };
 }
@@ -1247,9 +1298,12 @@ if (
     Deno.exitCode = 2;
   }
 } else if (
-  import.meta.main && (Deno.args[0] === "--check-proof-rtf" ||
-    Deno.args[0] === "--write-proof-rtf")
+  import.meta.main &&
+  ["--check-proof-rtf", "--write-proof-rtf", "--check-proof-pdf"].includes(
+    Deno.args[0],
+  )
 ) {
+  const pdf = Deno.args[0] === "--check-proof-pdf";
   try {
     const [, original, document, name, size] = Deno.args;
     if (
@@ -1258,7 +1312,8 @@ if (
     ) {
       throw Error(
         "Expected " + Deno.args[0] +
-          " <original UTF-8> <proof.rtf> <PostScript name> <pt>",
+          " <original UTF-8> <proof." + (pdf ? "pdf" : "rtf") +
+          "> <PostScript name> <pt>",
       );
     }
     if (Deno.args[0] === "--write-proof-rtf") {
@@ -1273,7 +1328,8 @@ if (
       console.log("- 原文 SHA-256 " + originalHash);
       console.log("- 文書 SHA-256 " + documentHash);
     } else {
-      const result = await checkProofRtf(
+      const check = pdf ? checkProofPdf : checkProofRtf;
+      const result = await check(
         original,
         document,
         name,
@@ -1283,7 +1339,7 @@ if (
       Deno.exitCode = result.code;
     }
   } catch (error) {
-    console.error("- RTF 処理不能 " + String(error));
+    console.error("- " + (pdf ? "PDF" : "RTF") + " 処理不能 " + String(error));
     Deno.exitCode = 2;
   }
 } else if (import.meta.main && Deno.args[0] === "--recover-proof-rtf") {

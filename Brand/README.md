@@ -29,7 +29,7 @@ Adlaire Group の5書体は [原稿の登録条件](../Docs/Brand_Asset_Catalog#
 
 原稿を変更するときは変更前後の字形 ID、台帳番号、書体、座標、送り幅、参照先を照合する。[拡大時の原稿照合](../Docs/Brand_Asset_Catalog#拡大時の原稿照合) に従い、比較用の図版2点と [8文字版](../Docs/Master_Spec#共通8文字の生成試験)・[32文字版](../Docs/Master_Spec#共通32文字の生成試験)・[64文字版](../Docs/Master_Spec#共通64文字の生成試験)・[513文字版](../Docs/Master_Spec#共通513文字の生成試験)・[737文字版](../Docs/Master_Spec#共通737文字の生成試験)・[1,000文字版](../Docs/Master_Spec#共通1000文字の生成試験) と拡大各版の出力を保管する。
 
-リポジトリ直下で `sh Tools/check/generate.sh --typography` を実行すると、ローカル Docker で原稿第28版から5書体の [共通10,019文字版](../Docs/Master_Spec#第28版の校正)（0.028）を生成する。成功時は `typography-ok` に続いて保存先が表示される。試作 TTF は `Work/` に保存し、ブランド資産や既定のスタイルには含めない。
+リポジトリ直下で `sh Tools/check/generate.sh --typography` を実行すると、ローカル Docker で原稿第29版から5書体の [共通10,019文字版](../Docs/Master_Spec#第29版の校正)（0.029）を生成する。成功時は `typography-ok` に続いて保存先が表示される。試作 TTF は `Work/` に保存し、ブランド資産や既定のスタイルには含めない。
 
 保存先の親ディレクトリに `Generation.md`、`diagnostics.md` と `audit/` の書体別明細を残す。自己交差・重複線分は `*.ttf.md`、部分重複・端点接触は `*.ttf.contacts.md` に記す。同じ字形が両方に現れる場合がある。生成時間は1回目の TTF 構築、読込時間は保存後の読み戻しと検証が対象。試作生成では Deno の旧世代ヒープ上限を384 MiB に設定する。これはコンテナ全体のメモリ上限とは異なる。
 
@@ -244,6 +244,19 @@ docker run --rm --network none -v "$PWD:/workspace:ro" -v "$PWD/$out:/out" -w /w
   --rebuild-proof-pdf Work/readback.txt Work/Comparison.md "$REPORT_SHA256" Work/saved.pdf /out/proof.pdf AdlaireMono-Regular 14
 ```
 
+### 校正用 PDF の受け渡し
+
+[校正用 PDF](#校正用-pdf) を保存してから、作成に使った UTF-8 原文、書体、サイズを指定する。原文と保存済み PDF は別ファイルとし、どちらも変更しない。
+
+```sh
+state=$(sh Tools/check/generate.sh --inspect-contract) &&
+docker run --rm --network none -v "$PWD:/workspace:ro" -w /workspace "${state% *}" \
+  run --no-npm --allow-read TypeScript/Typography/index.ts --check-proof-pdf \
+  Work/original.txt Work/proof.pdf AdlaireSans-Regular 16
+```
+
+原文、現行の原稿から再生成した PDF、保存済み PDF の SHA-256 を記録する。全バイト一致なら終了値0、不一致なら1、入力不備や検査不能なら2。不一致の場合は受け渡しを止め、原稿版、書体、サイズ、保存時の照合値を確認する。一般の閲覧アプリから抽出した文字列の一致は [原文の読み戻し](#原文の読み戻し) で別に調べる。
+
 ### 校正用 PDF
 
 非公開の校正専用。横書き1ページ、空でない1行または2行、各行幅1,360ポイント以内、全体で UTF-16 の4,096単位以内に限る。書体とサイズの選択肢は校正用 RTF と同じ。収録済みの単字または合成できる基底字と記号の組を使い、描画用の字形だけを埋め込む。改行と合成前の文字列を保持する。対応しない文字やタブ、空白のみの文書は拒否する。
@@ -290,7 +303,7 @@ docker run --rm --network none -v "$PWD:/workspace:ro" -v "$PWD/$out:/out" -w /w
 マージ後、同期済みで変更のない main で `sh Tools/check/check-adlaire-design.sh --verify-typography Work/release-<SHA>.<識別子>` を実行する。最後の引数はリリース検査の保存先に置き換える。検査は記録を照合し、保存した5本で [ブラウザの組版試験](../Samples/README.md#書体評価と既定画面の区別) を再実行する。証拠の内容、権利者の許諾、リリース判断は別に確認する。
 
 - 両文書に `対象コミット <SHA>` と `未解決 ID <一覧>` を各1行記す。未解決がなければ一覧を `なし` とする。SHA は40桁、SHA-256 は64桁の小文字16進数を使う。
-- `Acceptance.md` に `測定区分 実測`、`検査記録 SHA-256 <release.md の照合値>`、`生成記録 SHA-256 <Generation.md の照合値>`、`原稿版 28`、`原稿 SHA-256 <照合値>`、`台帳 SHA-256 <照合値>` を別々の行に記す。表は契約順に `| AdlaireSans-400.ttf | 5010220 | <照合値> | Work/typography-XXXXXXXX/fonts |` の形式で5本を記録する。
+- `Acceptance.md` に `測定区分 実測`、`検査記録 SHA-256 <release.md の照合値>`、`生成記録 SHA-256 <Generation.md の照合値>`、`原稿版 29`、`原稿 SHA-256 <照合値>`、`台帳 SHA-256 <照合値>` を別々の行に記す。表は契約順に `| AdlaireSans-400.ttf | 5010476 | <照合値> | Work/typography-XXXXXXXX/fonts |` の形式で5本を記録する。
 - 同じ文書に `## TF01` から `## TF19` まで順番に節を設ける。各節は `- 対象コミット <SHA>` と同じ形式で、対象コミット、確認者、日時、環境、入力、[期待値と実測値](#検収件数の照合)、明細の8行とする。日時は `2026-12-30T10:00:00+09:00` のように秒と時差を含める。環境は OS を先頭に、`Windows Server 2025 / Edge 159` や `macOS 27.2 arm64 / Edge 159.0` のように名称と版を組にして半角空白を含む ` / ` で区切る。再試験の履歴と補足は別の Markdown に残す。
 - `Review.md` に `検収 SHA-256 <Acceptance.md の照合値>` を記す。判定表は `| TF01 | 採用元 | F11 | 判定 | [実測](Acceptance.md#tf01) | 未解決の指摘 |` の列順とし、仕様の対象・関連項目を維持する。全19行の判定が `合格`、指摘が `なし` の場合だけ次の審査に進む。
 
@@ -322,6 +335,8 @@ docker run --rm --network none -v "$PWD:/workspace:ro" -v "$PWD/$out:/out" -w /w
 検査では測定 ID、日時、値、取得した記録の照合値を項目ごとに比較する。記録のファイル名や改行形式だけを変えても独立した測定にならない。測定先の改変、リンク切れ、別の予定や未測定の行を検出した場合は検収を止める。値の妥当性と取得過程は人が記録までたどって確認する。
 
 ### 実測値と取得記録
+
+[第29版の検収](../Docs/Master_Spec#rev194-の受け入れ条件) では「選定中」「未審査」などを確認者名に使えない。一つの測定に複数の OS を併記しない。製品名の単語は半角空白1個で区切る。
 
 [第28版の検収](../Docs/Master_Spec#rev193-の受け入れ条件) では「調整中」「未承認」などの状態を確認者名に使えない。環境ごとに実測した製品と版を明記し、同じ製品の別名や複数版を同じ測定欄に併記しない。版番号がすべてゼロの記録は無効とする。
 

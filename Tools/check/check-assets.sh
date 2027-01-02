@@ -199,7 +199,7 @@ faces = source.fetch("faces")
 count = type.fetch("characterCount")
 revision = type.fetch("revision")
 abort("[Typography] expected five current prototypes") unless
-  revision.is_a?(Integer) && (7..28).include?(revision) &&
+  revision.is_a?(Integer) && (7..29).include?(revision) &&
   count == (revision >= 16 ? 10019 : revision >= 12 ? 10000 : [1250,2000,4000,6000,8000].fetch(revision - 7)) &&
   source.fetch("version") == revision && source.fetch("status") == "prototype" && faces.size == 5
 # Compare the specimen and the supplement with the first 64 ledger entries.
@@ -338,6 +338,9 @@ abort("[Typography] rev.192 review criteria changed") unless
 section = spec.split("### rev.193 の受け入れ条件\n").fetch(1).split("### rev.192 の受け入れ条件").first
 abort("[Typography] rev.193 review criteria changed") unless
   Digest::SHA256.hexdigest(section) == assessment.fetch("revision193Sha256")
+section = spec.split("### rev.194 の受け入れ条件\n").fetch(1).split("### rev.193 の受け入れ条件").first
+abort("[Typography] rev.194 review criteria changed") unless
+  Digest::SHA256.hexdigest(section) == assessment.fetch("revision194Sha256")
 faces.each_with_index do |face, i|
   originals = face.fetch("glyphs").map { |g| g.fetch("id") }
   needed = codes.map { |code| "g#{i}x#{code}" } - originals

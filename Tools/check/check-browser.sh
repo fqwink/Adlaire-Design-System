@@ -74,6 +74,14 @@ abort("[TF06] incomplete trial plan") unless lines.values.uniq.size == 14 && mar
   sizes == [12,14,16,24,48] && widths.uniq.size == 15 && ([120,320]-widths).empty? &&
   zooms == [100,125,150,200,400]
 extended = {
+  "triple" => "前『「（A）」』末",
+  "cjk-single" => "前「漢」後『字』",
+  "cjk-double" => "前「『が』」末【パ】",
+  "cjk-nfd" => "前「『か\u3099』」末【ハ\u309a】",
+  "nested-space" => "「『A』」 「『B』」",
+  "punct-tail" => "文「é」。次『A』、末",
+  "number-triple" => "【〔〈1〉〕】　【〔〈2〉〕】",
+  "mixed-single" => "前「『É』」末（漢）「あ」",
   "paired-one" => "前「Á」末『A』  後",
   "number-stop" => "議機  12。34、56。末",
   "end-close" => "/éééé」末  |éééé。次",
@@ -105,8 +113,8 @@ extended = {
   "url" => "https://example.org/"+("Adlaire0123/"*4)+"é",
 }
 abort("[TF06] duplicate or missing proof inputs") unless
-  extended.size == 29 && (lines.keys + extended.keys).uniq.size == 43 &&
-  (lines.values + extended.values).uniq.size == 43
+  extended.size == 37 && (lines.keys + extended.keys).uniq.size == 51 &&
+  (lines.values + extended.values).uniq.size == 51
 failed = 0
 pixel_failures = 0
 compact_failures = 0
