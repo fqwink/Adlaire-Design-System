@@ -18,6 +18,69 @@ export function proofInputs(ledger: string) {
   };
 }
 
+// The browser proof uses this same function with a Japanese grapheme
+// segmenter. Keep whole clusters even when a separator carries a mark.
+export function proofRuns(
+  text: string,
+  narrow: boolean,
+  segmenter: Intl.Segmenter,
+) {
+  const units = Array.from(segmenter.segment(text), (p) => p.segment);
+  const runs: {
+    kind: "text" | "word" | "opening" | "closing";
+    units: string[];
+  }[] = [];
+  const separator = (s: string) => s === "|" || s === "/";
+  const opening = (s: string) =>
+    ["「", "『", "（", "【", "〈", "《", "〔", "［"].includes(s);
+  const closing = (s: string) =>
+    ["」", "』", "）", "】", "〉", "》", "〕", "］"].includes(s);
+  let start = 0;
+  function emit(i: number, end: number, kind: "word" | "opening" | "closing") {
+    if (i > start) runs.push({ kind: "text", units: units.slice(start, i) });
+    runs.push({ kind, units: units.slice(i, end) });
+    start = end;
+  }
+  for (let i = 0; i < units.length;) {
+    if (separator(units[i])) {
+      let end = i + 1;
+      while (
+        end < units.length && !/[\s|/。、，．]/u.test(units[end]) &&
+        !opening(units[end]) && !closing(units[end])
+      ) end++;
+      if (end > i + 1 && (end === units.length || separator(units[end]))) {
+        emit(i, end, "word");
+        i = end;
+        continue;
+      }
+    }
+    if (
+      narrow && i + 2 < units.length &&
+      !units.slice(i, i + 3).some((v) => /\s/u.test(v) || separator(v))
+    ) {
+      if (opening(units[i]) && opening(units[i + 1])) {
+        emit(i, i + 3, "opening");
+        i += 3;
+        continue;
+      }
+      if (
+        closing(units[i + 1]) &&
+        (closing(units[i + 2]) ||
+          ["、", "。", "，", "．"].includes(units[i + 2]))
+      ) {
+        emit(i, i + 3, "closing");
+        i += 3;
+        continue;
+      }
+    }
+    i++;
+  }
+  if (start < units.length) {
+    runs.push({ kind: "text", units: units.slice(start) });
+  }
+  return runs;
+}
+
 // Report scalar offsets, not UTF-16 indices. Canonically equivalent text
 // is still a change for RTF, PDF extraction and the saved document.
 export function firstTextChange(original: string, actual: string) {
@@ -50,16 +113,79 @@ export function compareProofText(original: string, actual: string) {
   const left = original.normalize("NFD");
   const right = actual.normalize("NFD");
   let kind = "other";
-  if (lf(original) === lf(actual)) kind = "line-endings";
+  if (
+    lf(original) === lf(actual) ||
+    original.replace(/[\r\n]/g, "") === actual.replace(/[\r\n]/g, "")
+  ) kind = "line-endings";
   else if (left === right) kind = "canonical";
   else if (compact(original) === compact(actual)) kind = "whitespace";
   else if (compact(left) === compact(right)) kind = "canonical-and-whitespace";
   return { first, lengths, kind };
 }
 
+// Bound memory on large ledgers. In short ambiguous runs minimize edits,
+// preferring to keep exact and then canonically equivalent pairs together.
+function editSteps(
+  left: string[],
+  right: string[],
+  start: number,
+  legacy: boolean,
+) {
+  const rows = left.length - start, cols = right.length - start;
+  if (!rows || !cols) return;
+  // Use the same cell budget for long inputs with sparse changes. Any path
+  // leaving the band needs strictly more edits than its half-width.
+  const limit = 262144;
+  const full = (rows + 1) * (cols + 1) <= limit;
+  const band = Math.floor((limit / (rows + 1) - 1) / 2);
+  if (!full && (legacy || band < 1 || Math.abs(rows - cols) > band)) return;
+  const stride = full ? cols + 1 : 2 * band + 1;
+  const cost = new Float64Array((rows + 1) * stride);
+  const index = (i: number, j: number) =>
+    i * stride + (full ? j : j - i + band);
+  const at = (i: number, j: number) =>
+    !full && Math.abs(j - i) > band ? Infinity : cost[index(i, j)];
+  const edit = 2 * (rows + cols) + 1;
+  const a = left.slice(start).map((s) => s.normalize("NFD"));
+  const b = right.slice(start).map((s) => s.normalize("NFD"));
+  for (let i = rows; i >= 0; --i) {
+    const first = full ? 0 : Math.max(0, i - band);
+    for (let j = full ? cols : Math.min(cols, i + band); j >= first; --j) {
+      const k = index(i, j);
+      if (i === rows || j === cols) {
+        cost[k] = (rows - i + cols - j) * edit;
+        continue;
+      }
+      const pair = left[start + i] === right[start + j]
+        ? -2
+        : a[i] === b[j]
+        ? edit - 1
+        : edit;
+      cost[k] = Math.min(
+        pair + at(i + 1, j + 1),
+        edit + Math.min(at(i + 1, j), at(i, j + 1)),
+      );
+    }
+  }
+  // The combined tie-breaking discounts are smaller than one edit.
+  if (!full && at(0, 0) > band * edit) return;
+  return (i: number, j: number) => {
+    i -= start;
+    j -= start;
+    const current = at(i, j);
+    if (current === edit + at(i + 1, j)) return "delete";
+    if (current === edit + at(i, j + 1)) return "insert";
+    return "pair";
+  };
+}
+
 // Offsets in the report count Unicode scalars. Align graphemes locally so a
 // dropped space does not turn the rest of the document into substitutions.
 export function proofDifferences(original: string, actual: string) {
+  return alignProof(original, actual, false);
+}
+
+function alignProof(original: string, actual: string, legacy: boolean) {
   const segmenter = new Intl.Segmenter("ja", { granularity: "grapheme" });
   const units = (s: string) =>
     Array.from(segmenter.segment(s), (p) => p.segment);
@@ -91,6 +217,7 @@ export function proofDifferences(original: string, actual: string) {
       return (stack.at(-1) ?? Infinity) - start;
     };
   };
+  const steps = editSteps(left, right, prefix, legacy);
   const inLeft = lookup(left), inRight = lookup(right);
   const space = (s: string) => /^[ \t\u3000]+$/.test(s);
   const newline = (s: string) => /^[\r\n]+$/.test(s);
@@ -99,7 +226,11 @@ export function proofDifferences(original: string, actual: string) {
   while (i < left.length || j < right.length) {
     let a = left[i] ?? "", b = right[j] ?? "";
     if (a !== b) {
-      if (
+      if (steps && a && b) {
+        const step = steps(i, j);
+        if (step === "delete") b = "";
+        if (step === "insert") a = "";
+      } else if (
         a && b && a.normalize("NFD") !== b.normalize("NFD") &&
         !(space(a) && space(b)) && !(newline(a) && newline(b))
       ) {
@@ -172,7 +303,7 @@ function proofState(path: string) {
   return { dev, ino, size, mtime, ctime, path: Deno.realPathSync(path) };
 }
 
-function compareInputs(original: string, actual: string) {
+function readProofPair(original: string, actual: string) {
   const a = proofState(original), b = proofState(actual);
   if (
     (a.ino !== null && a.dev === b.dev && a.ino === b.ino) || a.path === b.path
@@ -180,8 +311,6 @@ function compareInputs(original: string, actual: string) {
     throw Error("Expected two distinct proof files");
   }
   const left = Deno.readFileSync(original), right = Deno.readFileSync(actual);
-  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
-  const result = compareProofText(decoder.decode(left), decoder.decode(right));
   function recheck() {
     if (
       left.length !== a.size || right.length !== b.size ||
@@ -193,6 +322,13 @@ function compareInputs(original: string, actual: string) {
       throw Error("Proof changed while reading");
     }
   }
+  return { left, right, recheck };
+}
+
+function compareInputs(original: string, actual: string) {
+  const { left, right, recheck } = readProofPair(original, actual);
+  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+  const result = compareProofText(decoder.decode(left), decoder.decode(right));
   return { left, right, result, recheck };
 }
 
@@ -207,34 +343,68 @@ const scalar = (value: number | null) =>
     ? "末尾"
     : "U+" + value.toString(16).toUpperCase().padStart(4, "0");
 
+function proofDocument(document: string | undefined, ...inputs: string[]) {
+  if (document === undefined) {
+    return {
+      source: undefined,
+      recheck: () => undefined,
+    };
+  }
+  const path = document;
+  const initial = proofState(document);
+  const source = Deno.readFileSync(document);
+  for (const other of inputs) {
+    const input = proofState(other);
+    if (
+      input.path === initial.path ||
+      (input.ino !== null && input.ino === initial.ino &&
+        input.dev === initial.dev)
+    ) throw Error("Expected a separate source document");
+  }
+  if (!source.length) throw Error("Empty source document");
+  function recheck() {
+    if (
+      initial.size !== source.length ||
+      !equalBytes(source, Deno.readFileSync(path)) ||
+      JSON.stringify(initial) !== JSON.stringify(proofState(path))
+    ) throw Error("Document changed while reading");
+  }
+  return { source, recheck };
+}
+
 export async function proofReport(
   original: string,
   actual: string,
   document?: string,
 ) {
-  const initial = document ? proofState(document) : undefined;
-  const source = document ? Deno.readFileSync(document) : undefined;
-  if (initial && source) {
-    for (const path of [original, actual]) {
-      const input = proofState(path);
-      if (
-        input.path === initial.path ||
-        (input.ino !== null && input.ino === initial.ino &&
-          input.dev === initial.dev)
-      ) {
-        throw Error("Expected a separate source document");
-      }
-    }
-    if (source.length === 0) throw Error("Empty source document");
-  }
+  const doc = proofDocument(document, original, actual);
   const { left, right, result, recheck } = compareInputs(original, actual);
+  const text = await renderProofReport(
+    left,
+    right,
+    result,
+    doc.source ? await digest(doc.source) : undefined,
+  );
+  const sha256 = await digest(new TextEncoder().encode(text));
+  doc.recheck();
+  recheck();
+  return { text, sha256, code: result.first ? 1 : 0 };
+}
+
+async function renderProofReport(
+  left: Uint8Array,
+  right: Uint8Array,
+  result: ReturnType<typeof compareProofText>,
+  documentHash?: string,
+  legacy = false,
+) {
   const { first, lengths, kind } = result;
   const lines = [
     "# 原文比較",
     "",
     "- 原文 SHA-256 " + await digest(left),
     "- 読込 SHA-256 " + await digest(right),
-    ...(source ? ["- 文書 SHA-256 " + await digest(source)] : []),
+    ...(documentHash ? ["- 文書 SHA-256 " + documentHash] : []),
     "- バイト数 原文 " + left.length + "、読込 " + right.length,
     "- 符号位置の個数 原文 " + lengths.expected + "、読込 " + lengths.received,
     "- 比較結果 " + kind,
@@ -246,7 +416,7 @@ export async function proofReport(
     );
     const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
     const before = decoder.decode(left), after = decoder.decode(right);
-    const changes = proofDifferences(before, after);
+    const changes = alignProof(before, after, legacy);
     const encoder = new TextEncoder();
     if (
       !equalBytes(encoder.encode(replayProof(before, changes)), right) ||
@@ -273,17 +443,7 @@ export async function proofReport(
       );
     }
   }
-  const text = lines.join("\n") + "\n";
-  const sha256 = await digest(new TextEncoder().encode(text));
-  if (
-    document && initial && source && (initial.size !== source.length ||
-      !equalBytes(source, Deno.readFileSync(document)) ||
-      JSON.stringify(initial) !== JSON.stringify(proofState(document)))
-  ) {
-    throw Error("Document changed while reading");
-  }
-  recheck();
-  return { text, sha256, code: first ? 1 : 0 };
+  return lines.join("\n") + "\n";
 }
 
 // Recover from the saved Markdown and the exact extracted text, without
@@ -292,6 +452,7 @@ export async function recoverProof(
   actual: Uint8Array,
   report: Uint8Array,
   reportHash: string,
+  document?: Uint8Array,
 ) {
   const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
   if (await digest(report) !== reportHash) throw Error("Changed proof report");
@@ -327,28 +488,215 @@ export async function recoverProof(
       received: decode(fields[5]),
     };
   });
-  const original = replayProof(decoder.decode(actual), changes, true);
+  const decoded = decoder.decode(actual);
+  const original = replayProof(decoded, changes, true);
   const bytes = new TextEncoder().encode(original);
   if (await digest(bytes) !== expected) throw Error("Recovery mismatch");
+  // A matching digest only binds the supplied bytes. Reject internally
+  // contradictory counts, classifications, reordered fields and extra rows.
+  const documentHash = lines[4]?.match(/^- 文書 SHA-256 ([0-9a-f]{64})$/)?.[1];
+  if (
+    document !== undefined &&
+    (!document.length || await digest(document) !== documentHash)
+  ) {
+    throw Error("Wrong proof document");
+  }
+  const result = compareProofText(original, decoded);
+  const matches = async (legacy: boolean) => {
+    const text = await renderProofReport(
+      bytes,
+      actual,
+      result,
+      documentHash,
+      legacy,
+    );
+    return equalBytes(new TextEncoder().encode(text), report);
+  };
+  // Reports saved through rev.188 used the linear fallback for large windows.
+  // Accept them only if we can reproduce the entire earlier report byte for byte.
+  if (!await matches(false) && !await matches(true)) {
+    throw Error("Inconsistent proof report");
+  }
   return bytes;
+}
+
+// Publish only fully written bytes. Linking a sibling into place fails
+// atomically if another process has already created the destination.
+export async function recoverProofFile(
+  actual: string,
+  report: string,
+  hash: string,
+  output: string,
+  document?: string,
+) {
+  const doc = proofDocument(document, actual, report);
+  const { left, right, recheck } = readProofPair(actual, report);
+  const bytes = await recoverProof(left, right, hash, doc.source);
+  function verifyInputs() {
+    doc.recheck();
+    recheck();
+  }
+  verifyInputs();
+  return await publishProofFile(bytes, output, verifyInputs);
+}
+
+async function publishProofFile(
+  bytes: Uint8Array,
+  output: string,
+  recheck: () => void,
+) {
+  const pending = Deno.makeTempFileSync({
+    dir: output.slice(0, output.lastIndexOf("/") + 1) || ".",
+    prefix: ".proof-",
+  });
+  try {
+    Deno.writeFileSync(pending, bytes, { create: false });
+    if (!equalBytes(bytes, Deno.readFileSync(pending))) {
+      throw Error("Recovery readback failed");
+    }
+    recheck();
+    Deno.linkSync(pending, output);
+  } finally {
+    Deno.removeSync(pending);
+  }
+  if (!equalBytes(bytes, Deno.readFileSync(output))) {
+    throw Error("Recovery changed after publication");
+  }
+  return await digest(bytes);
+}
+
+function readProofInput(original: string) {
+  const state = proofState(original);
+  const bytes = Deno.readFileSync(original);
+  function recheck() {
+    if (
+      bytes.length !== state.size ||
+      !equalBytes(bytes, Deno.readFileSync(original)) ||
+      JSON.stringify(state) !== JSON.stringify(proofState(original))
+    ) throw Error("Proof changed while reading");
+  }
+  return { bytes, recheck };
+}
+
+export async function recoverProofRtf(
+  document: string,
+  postScriptName: string,
+  points: number,
+  originalHash: string,
+  output: string,
+) {
+  const { bytes, recheck } = readProofInput(document);
+  const original = readProofRtf(bytes, postScriptName, points);
+  if (await digest(original) !== originalHash) {
+    throw Error("Wrong proof original hash");
+  }
+  recheck();
+  return await publishProofFile(original, output, recheck);
+}
+
+// Export only the supplied UTF-8 text. Native RTF or PDF readback can
+// lose information, so it must never replace the authoritative source.
+export async function writeProofRtf(
+  original: string,
+  output: string,
+  postScriptName: string,
+  points: number,
+) {
+  const { bytes, recheck } = readProofInput(original);
+  const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
+    .decode(bytes);
+  const rtf = new TextEncoder().encode(proofRtf(text, postScriptName, points));
+  if (!equalBytes(readProofRtf(rtf, postScriptName, points), bytes)) {
+    throw Error("Proof RTF round trip failed");
+  }
+  const originalHash = await digest(bytes);
+  recheck();
+  const documentHash = await publishProofFile(rtf, output, recheck);
+  return { originalHash, documentHash };
 }
 
 // RTF proof only. Keep every UTF-16 unit explicit, including spaces and
 // combining marks that AppKit may compose when exporting attributed text.
-export function proofRtf(text: string, postScriptName: string, points: number) {
+function proofHeader(postScriptName: string, points: number) {
   if (
     !/^Adlaire(?:(?:Sans|Round|Serif|Mono)-Regular|Display-ExtraBold)$/.test(
       postScriptName,
     ) ||
     ![12, 14, 16, 24, 48].includes(points)
   ) throw Error("Invalid proof font or size");
+  return "{\\rtf1\\ansi\\uc0{\\fonttbl{\\f0\\fnil " + postScriptName +
+    ";}}\\f0\\fs" + points * 2 + " ";
+}
+
+export function proofRtf(text: string, postScriptName: string, points: number) {
+  if (/[\uD800-\uDFFF]/u.test(text)) throw Error("Invalid proof text");
+  const header = proofHeader(postScriptName, points);
   let body = "";
   for (let i = 0; i < text.length; i++) {
     const unit = text.charCodeAt(i);
     body += "\\u" + (unit >= 32768 ? unit - 65536 : unit) + " ";
   }
-  return "{\\rtf1\\ansi\\uc0{\\fonttbl{\\f0\\fnil " + postScriptName +
-    ";}}\\f0\\fs" + points * 2 + " " + body + "}";
+  return header + body + "}";
+}
+
+// Only the exact subset emitted above is reversible. Do not interpret
+// arbitrary RTF controls, discard a BOM or repair an isolated surrogate.
+export function readProofRtf(
+  bytes: Uint8Array,
+  postScriptName: string,
+  points: number,
+) {
+  const rtf = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+    bytes,
+  );
+  const header = proofHeader(postScriptName, points);
+  if (!rtf.startsWith(header) || !rtf.endsWith("}")) {
+    throw Error("Invalid proof RTF header or end");
+  }
+  const token = /\\u(-?(?:0|[1-9]\d{0,4})) /y;
+  let text = "";
+  for (let i = header.length; i < rtf.length - 1;) {
+    token.lastIndex = i;
+    const match = token.exec(rtf);
+    if (!match || match[1] === "-0") throw Error("Invalid proof RTF token");
+    const value = Number(match[1]);
+    if (value < -32768 || value > 32767) {
+      throw Error("Invalid proof RTF number");
+    }
+    text += String.fromCharCode(value);
+    i = token.lastIndex;
+  }
+  if (/[\uD800-\uDFFF]/u.test(text)) throw Error("Invalid proof RTF surrogate");
+  return new TextEncoder().encode(text);
+}
+
+// For a handoff, compare the saved RTF to the canonical bytes for the
+// requested text, face and point size. Native resaves are measured separately.
+export async function checkProofRtf(
+  original: string,
+  document: string,
+  postScriptName: string,
+  points: number,
+) {
+  const { left, right, recheck } = readProofPair(original, document);
+  const input = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
+    .decode(left);
+  const expected = new TextEncoder().encode(
+    proofRtf(input, postScriptName, points),
+  );
+  const matches = equalBytes(expected, right);
+  const lines = [
+    "# 校正用 RTF の受け渡し検査",
+    "",
+    "- 書体 " + postScriptName,
+    "- サイズ " + points + " pt",
+    "- 原文 SHA-256 " + await digest(left),
+    "- 期待する RTF SHA-256 " + await digest(expected),
+    "- 保存した RTF SHA-256 " + await digest(right),
+    "- 照合 " + (matches ? "一致" : "不一致"),
+  ];
+  recheck();
+  return { code: matches ? 0 : 1, text: lines.join("\n") + "\n" };
 }
 
 function equalBytes(a: Uint8Array, b: Uint8Array) {
@@ -499,24 +847,87 @@ export async function generateTrial(out: string, audit = false) {
   }
 }
 
-if (import.meta.main && Deno.args[0] === "--recover-proof") {
+if (
+  import.meta.main && (Deno.args[0] === "--check-proof-rtf" ||
+    Deno.args[0] === "--write-proof-rtf")
+) {
   try {
-    const [, actual, report, hash, output] = Deno.args;
-    if (Deno.args.length !== 5 || !output) {
+    const [, original, document, name, size] = Deno.args;
+    if (
+      Deno.args.length !== 5 || !original || !document ||
+      !/^[1-9][0-9]*$/.test(size)
+    ) {
       throw Error(
-        "Expected --recover-proof <readback> <report> <SHA-256> <new file>",
+        "Expected " + Deno.args[0] +
+          " <original UTF-8> <proof.rtf> <PostScript name> <pt>",
       );
     }
-    const bytes = await recoverProof(
-      Deno.readFileSync(actual),
-      Deno.readFileSync(report),
-      hash,
-    );
-    Deno.writeFileSync(output, bytes, { createNew: true });
-    if (!equalBytes(bytes, Deno.readFileSync(output))) {
-      throw Error("Recovery readback failed");
+    if (Deno.args[0] === "--write-proof-rtf") {
+      const { originalHash, documentHash } = await writeProofRtf(
+        original,
+        document,
+        name,
+        Number(size),
+      );
+      console.log("# 校正用 RTF の新規保存\n");
+      console.log("- 書体 " + name + "\n- サイズ " + size + " pt");
+      console.log("- 原文 SHA-256 " + originalHash);
+      console.log("- 文書 SHA-256 " + documentHash);
+    } else {
+      const result = await checkProofRtf(
+        original,
+        document,
+        name,
+        Number(size),
+      );
+      console.log(result.text.trimEnd());
+      Deno.exitCode = result.code;
     }
-    console.log("- 復元した原文 SHA-256 " + await digest(bytes));
+  } catch (error) {
+    console.error("- RTF 処理不能 " + String(error));
+    Deno.exitCode = 2;
+  }
+} else if (import.meta.main && Deno.args[0] === "--recover-proof-rtf") {
+  try {
+    const [, document, name, size, hash, output] = Deno.args;
+    if (
+      Deno.args.length !== 6 || !document || !output ||
+      !/^[1-9][0-9]*$/.test(size)
+    ) {
+      throw Error(
+        "Expected --recover-proof-rtf <proof.rtf> <PostScript name> <pt> <original SHA-256> <new file>",
+      );
+    }
+    const restored = await recoverProofRtf(
+      document,
+      name,
+      Number(size),
+      hash,
+      output,
+    );
+    console.log("- 復元した原文 SHA-256 " + restored);
+  } catch (error) {
+    console.error("- 復元不能 " + String(error));
+    Deno.exitCode = 2;
+  }
+} else if (import.meta.main && Deno.args[0] === "--recover-proof") {
+  try {
+    const [, actual, report, hash, output, document] = Deno.args;
+    if (
+      ![5, 6].includes(Deno.args.length) || Deno.args.slice(1).some((p) => !p)
+    ) {
+      throw Error(
+        "Expected --recover-proof <readback> <report> <SHA-256> <new file> [source document]",
+      );
+    }
+    const restored = await recoverProofFile(
+      actual,
+      report,
+      hash,
+      output,
+      document,
+    );
+    console.log("- 復元した原文 SHA-256 " + restored);
   } catch (error) {
     console.error("- 復元不能 " + String(error));
     Deno.exitCode = 2;

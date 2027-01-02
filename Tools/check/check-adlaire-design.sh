@@ -13,7 +13,7 @@ RUN_RELEASE_CHECK=0
 # A complete evidence set can proceed to human review. This command never
 # changes a decision, promotes a prototype or overwrites the original record.
 verify_typography() {
-  ruby -rjson -rdigest -rdate -rtempfile - "$ROOT" "$@" <<'RUBY'
+  ruby -rjson -rdigest -rdate -rtime -rtempfile - "$ROOT" "$@" <<'RUBY'
 root, dir, sha, state = ARGV
 spec = File.read(File.join(root, "Docs/Master_Spec"))
 items = spec.lines(chomp: true).grep(/^\| TF/).map { |line| line.split(" | ").values_at(0,2,3) }
@@ -146,19 +146,19 @@ end
 
 # The normal path makes one streaming pass. On a bad ID, sort a diagnostic
 # copy with source line numbers. A transposition must never look like loss.
-def diagnose_ids(io, id, plan, report)
+def diagnose_ids(io, id, plan, report, header_size=5, path="#{id}.md")
   io.rewind
   plan.rewind
   Tempfile.create("adlaire-ids") do |file|
     previous = nil
     io.each_line.with_index(1) do |line, n|
-      next if n <= 5
+      next if n <= header_size
       key = line.b[/\A\| ([A-Za-z0-9][A-Za-z0-9._-]{0,127}) \| /,1]
       unless key
-        report.call("#{id}.md:#{n} invalid row")
+        report.call("#{path}:#{n} invalid row")
         next
       end
-      report.call("#{id}.md:#{n} out of order #{key} after #{previous}") if previous && key < previous
+      report.call("#{path}:#{n} out of order #{key} after #{previous}") if previous && key < previous
       previous = key
       file.puts("%s %016d" % [key,n])
     end
@@ -167,16 +167,16 @@ def diagnose_ids(io, id, plan, report)
     IO.popen([{"LC_ALL"=>"C"},"sort",file.path],"r") do |sorted|
       previous = nil
       expected = next_id(plan)
-      position = 6
+      position = header_size + 1
       sorted.each_line do |line|
         key, number = line.split
         if previous == key
-          report.call("#{id}.md:#{number.to_i} duplicate #{key}")
+          report.call("#{path}:#{number.to_i} duplicate #{key}")
           next
         end
         previous = key
         while expected && expected < key
-          report.call("#{id}.md:#{position} missing #{expected}")
+          report.call("#{path}:#{position} missing #{expected}")
           position += 1
           expected = next_id(plan)
         end
@@ -184,11 +184,11 @@ def diagnose_ids(io, id, plan, report)
           position += 1
           expected = next_id(plan)
         else
-          report.call("#{id}.md:#{number.to_i} unexpected #{key}")
+          report.call("#{path}:#{number.to_i} unexpected #{key}")
         end
       end
       while expected
-        report.call("#{id}.md:#{position} missing #{expected}")
+        report.call("#{path}:#{position} missing #{expected}")
         position += 1
         expected = next_id(plan)
       end
@@ -248,20 +248,24 @@ end
 
 # A repeat read of a single result is not an independent acceptance run.
 def independent_runs?(runs)
-  # Folder, record, log, then one identity per TF. Comparing one aggregate
-  # would let a single changed measurement hide 18 reused sources.
-  runs.size == 3 && runs.all? { |r| r.size == 3 + 19 && r.none?(&:empty?) } &&
-    runs.transpose.all? { |column| column.uniq.size == runs.size }
+  return false unless runs.size == 3 && runs.all? { |r| r.size == 24 && r.none?(&:empty?) }
+  # Each measurement must fall within its own run. With disjoint UTC
+  # windows even one copied row, in any offset, invalidates a submission.
+  windows = runs.map { |r| r.last(2).map { |n| Integer(n,10) } }
+  runs.map { |r| r.take(22) }.transpose.all? { |column| column.uniq.size == 3 } &&
+    windows.all? { |a,b| a <= b } && windows.each_cons(2).all? { |a,b| a.last < b.first }
 end
 
-def timestamp?(date)
-  date.match?(/\A[1-9]\d{3}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:Z|[+-](?:0\d|1[0-3]):[0-5]\d|[+-]14:00)\z/) &&
-    Date.valid_date?(*date[0,10].split("-").map(&:to_i))
+def instant(date)
+  return unless date.match?(/\A[1-9]\d{3}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:Z|[+-](?:0\d|1[0-3]):[0-5]\d|[+-]14:00)\z/) &&
+    Date.valid_date?(*date[0,10].split("-").map(&:to_i),Date::GREGORIAN)
+  t = Time.iso8601(date).to_i
+  t if t <= Time.now.to_i
 end
 
 def missing?(value)
   compact = value.unicode_normalize(:nfkc).gsub(/[^[:alnum:]]/,"")
-  compact.match?(/\A(?:確認者|担当者|入力|記録|測定|実測値)?(?:確認待ち|未確認|未実施|未検証|未判定|保留|不合格|未解決|未記入|不明|未定|なし|未入力|未設定|未測定|未取得|TBD|unknown)\z/i)
+  compact.match?(/\A(?:確認者|担当者|入力|記録|測定|実測値)?(?:は|が|を)?(?:未決定|未確定|未選定|未回答|未登録|確認待ち|未確認|未実施|未検証|未判定|保留|不合格|未解決|未記入|不明|未定|なし|未入力|未設定|未測定|未取得|TBD|unknown)(?:です|のまま|でした|中)?\z/i)
 end
 
 # Check displayed content without changing the submitted bytes. A link target,
@@ -269,7 +273,11 @@ end
 def substantive?(text)
   shown = text.gsub(/!?\[([^\]]*)\]\([^)]*\)/,'\1').gsub(/<[^>]*>/,"")
     .gsub(/&(?:#(?:\d+|[xX]\h+)|[a-zA-Z]\w*);/) do |entity|
-      next "" unless entity.start_with?("&#")
+      unless entity.start_with?("&#")
+        require "rdoc"
+        require "rdoc/markdown"
+        next RDoc::Markdown::HTML_ENTITIES.fetch(entity[1...-1],[]).pack("U*")
+      end
       digits = entity[2...-1]
       number = digits.match?(/\Ax/i) ? digits[1..-1].hex : digits.to_i
       (1..0x10ffff).cover?(number) && !(0xd800..0xdfff).cover?(number) ? number.chr("UTF-8") : ""
@@ -277,21 +285,52 @@ def substantive?(text)
   shown.match?(/[[:alnum:]]/) && !missing?(shown)
 end
 
-# One capture can cover many rows. Check each referenced file once per pass
-# and compare each source with the same ordered plan as its verdict table.
-def capture_digest(path)
-  return unless File.file?(path) && File.realpath(path) == File.expand_path(path) &&
-    File.lstat(path).file? && File.stat(path).nlink == 1 && File.size(path) > 0
-  Digest::SHA256.file(path).hexdigest
+# The source index and the original instrument rows must agree in both
+# directions. Read contiguous rows in order and recheck each saved capture.
+def measurement_value?(id, value)
+  return value == "白有=一致 白無=一致 黒有=一致 黒無=一致" if id == "TF08"
+  value.match?(/\A(?:一致|不一致0件|[0-9a-f]{64}|-?\d+(?:\.\d+)? (?:px|pt|ms|件|字|バイト|%))\z/)
 end
 
-def source_identity(io, id, sha, generation, plan, expected_hash)
+# Record the open file, not just its pathname. macOS can change ctime
+# after close when attaching provenance, so check mtime and all bytes.
+def capture_identity(stat)
+  [stat.dev, stat.ino, stat.size, stat.mtime, stat.nlink] if stat.file? && stat.nlink == 1
+end
+
+def capture_intact?(path, original, hash)
+  return false unless original && File.realpath(path) == File.expand_path(path) &&
+    capture_identity(File.lstat(path)) == original
+  File.open(path,"rb") do |io|
+    return false unless capture_identity(io.stat) == original
+    digest = Digest::SHA256.new
+    while (chunk = io.read(65536))
+      digest.update(chunk)
+    end
+    digest.hexdigest == hash && capture_identity(io.stat) == original &&
+      capture_identity(File.lstat(path)) == original && File.realpath(path) == File.expand_path(path)
+  end
+rescue SystemCallError
+  false
+end
+
+def source_identity(io, id, sha, generation, plan, expected_hash, window, directory, &report)
   header = ["# #{id} 実測","対象コミット #{sha}","生成記録 SHA-256 #{generation}","",
     "| 測定 ID | 取得日時 | 実測値 | 記録 | SHA-256 |","| --- | --- | --- | --- | --- |"]
   raw = Digest::SHA256.new
   identity = Digest::SHA256.new
-  captures = {}
-  last_time = nil
+  seen = {}
+  record = nil
+  previous = nil
+  last_file = saved = stamp = nil
+  captured = Digest::SHA256.new
+  read_capture = lambda do
+    line = record.gets
+    captured.update(line) if line
+    line&.chomp
+  end
+  complete = -> { record.eof? && captured.hexdigest == saved }
+  location = "sources/#{id}.md"
   io.each_line.with_index do |line,i|
     raw.update(line)
     row = line.force_encoding("UTF-8").chomp
@@ -302,36 +341,74 @@ def source_identity(io, id, sha, generation, plan, expected_hash)
     end
     parts = row.split(" | ",-1)
     key = next_id(plan)
-    return unless key && parts.size == 5 && parts[0] == "| #{key}"
+    unless key && parts[0] == "| #{key}"
+      diagnose_ids(io,id,plan,report,header.size,location)
+      return
+    end
+    return unless parts.size == 5
     _, time, value, link, hash = parts
-    return unless time == last_time || timestamp?(time)
-    last_time = time
-    return unless value == value.strip && !value.match?(/[|<>\p{Cc}]/) &&
-      substantive?(value) && !value.match?(/\A(?:不一致|失敗|不合格|未測定|未判定)/)
+    if previous != time
+      current = instant(time)
+      return unless current && window.cover?(current)
+      previous = time
+      stamp = current.to_s
+    end
+    return unless measurement_value?(id,value)
     file = link[/\A\[記録\]\(captures\/([a-zA-Z0-9][a-zA-Z0-9._-]{0,127}\.md)\)\z/,1]
     return unless file && hash.match?(/\A[0-9a-f]{64} \|\z/)
-    saved = captures[file] ||= yield(file)
-    return unless saved && hash == "#{saved} |"
-    # Renaming a capture or changing the line separator is not a new run.
-    identity.update(key).update("\0").update(time).update("\0").update(value).update("\0").update(saved)
+    if file != last_file
+      return if record && !complete.call
+      record&.close
+      return if seen[file]
+      path = File.join(directory,"sources","captures",file)
+      return unless File.file?(path) && File.realpath(path) == File.expand_path(path) &&
+        File.lstat(path).file? && File.stat(path).nlink == 1
+      record = File.open(path,"rb")
+      saved = hash.delete_suffix(" |")
+      original = capture_identity(record.stat)
+      return unless original && original == capture_identity(File.lstat(path))
+      seen[file] = [path,original,saved]
+      captured.reset
+      expected = ["# #{id} 取得記録","対象コミット #{sha}","生成記録 SHA-256 #{generation}",
+        "実行 ID #{File.basename(directory)}","","| 測定 ID | 取得日時 | 実測値 | 判定 |","| --- | --- | --- | --- |"]
+      return unless expected.all? { |v| read_capture.call == v.b }
+      last_file = file
+    end
+    return unless hash == "#{saved} |" && read_capture.call == "| #{key} | #{time} | #{value} | 一致 |".b
+    identity.update(key).update("\0").update(stamp).update("\0").update(value).update("\0")
   end
-  return unless last_time && !next_id(plan) && raw.hexdigest == expected_hash
+  if next_id(plan)
+    diagnose_ids(io,id,plan,report,header.size,location)
+    return
+  end
+  return unless previous && complete.call && raw.hexdigest == expected_hash
+  return unless seen.values.all? { |args| capture_intact?(*args) }
   identity.hexdigest
+ensure
+  record&.close
 end
 
-def environment?(text)
+def environment?(text,id)
   products = text.split(" / ",-1).map do |part|
-    match = /\A([[:alpha:]][[:alnum:] ._+-]*?) +v?\d+(?:\.\d+)*(?: +(?:arm64|x86_64|aarch64|x64))?\z/i.match(part)
+    match = /\A([[:alpha:]][[:alnum:] ._+-]*?) v?\d+(?:\.\d+)*(?: (?:arm64|x86_64|aarch64|x64))?\z/i.match(part)
     return false unless match
     name = match[1]
-    return false if name.split.any? { |w| missing?(w) || w.match?(/\A(?:v?\d+(?:\.\d+)*|arm64|x86_64|aarch64|x64)\z/i) }
+    return false if name != name.strip || name.split.any? { |w| missing?(w) || w.match?(/\A(?:v?\d+(?:\.\d+)*|arm64|x86_64|aarch64|x64)\z/i) }
     name
   end
-  os = /\A(?:(?:Microsoft )?Windows(?: Server)?|macOS|iOS|iPadOS|Android|Linux|Ubuntu|Debian|Fedora|ChromeOS|Red Hat Enterprise Linux)\z/i
-  products.first.match?(os) && products.drop(1).none? do |name|
-    name.match?(/\b(?:macOS|Windows|iOS|iPadOS|Android|Linux|ChromeOS)\b/i) ||
-      name.match?(/\b(?:Edge|Chrome|Safari|Firefox) /i)
-  end
+  os = products.shift
+  return false unless os && os.match?(/\A(?:(?:Microsoft )?Windows(?: Server)?|macOS|iOS|iPadOS|Android|Linux|Ubuntu|Debian|Fedora|ChromeOS|Red Hat Enterprise Linux)\z/i)
+  browsers = /\A(?:(?:Microsoft )?Edge|(?:Google )?Chrome|Safari(?: Technology Preview)?|(?:Mozilla )?Firefox(?: ESR)?)\z/i
+  apps = /\A(?:Pages|TextEdit|(?:Microsoft )?Word(?: for Mac)?|LibreOffice Writer|OpenOffice Writer|WordPad|Acrobat(?: Reader)?|Preview)\z/i
+  return false if products.any? { |p|
+    p.match?(/\b(?:macOS|Windows|iOS|iPadOS|Android|Linux|ChromeOS)\b/i) ||
+      (!p.match?(browsers) && p.match?(/\b(?:Edge|Chrome|Safari|Firefox)\b/i))
+  }
+  return false if os.match?(/Windows/i) && products.any? { |v| v.match?(/\A(?:Pages|TextEdit|Preview|Safari.*|.* for Mac)\z/i) }
+  return false if id == "TF14" && !os.match?(/Windows/i)
+  return false if id == "TF15" && os != "macOS"
+  return true unless %w[TF14 TF15].include?(id)
+  products.any? { |p| p.match?(browsers) } && products.any? { |p| p.match?(apps) }
 end
 
 def valid_details?(details, sha, id, minimum)
@@ -349,7 +426,7 @@ def valid_details?(details, sha, id, minimum)
   return false if reviewer.match?(/[&<>\x60\p{Cf}]/) || !reviewer.match?(/[[:alpha:]]/) ||
     missing?(reviewer) || reviewer.unicode_normalize(:nfkc).match?(/\bN\s*\/\s*A\b/i) ||
     reviewer.scan(/[[:alnum:]]+/).any? { |v| missing?(v) }
-  return false unless substantive?(fields["入力"]) && environment?(fields["環境"]) && timestamp?(fields["日時"])
+  return false unless substantive?(fields["入力"]) && environment?(fields["環境"],id) && instant(fields["日時"])
   count = fields["期待値"][/\A([1-9][0-9]{0,11})件\z/,1]
   hash = fields["明細"][/\A\[#{id}\]\(#{id}\.md\) SHA-256 ([0-9a-f]{64})\z/,1]
   return false unless count && count.to_i >= minimum && hash &&
@@ -362,10 +439,9 @@ def unresolved(rows, items, evidence, sha, minimum, &verify)
   doc = visible(evidence)
   return ["sections"] unless doc.lines(chomp:true).grep(/\A[[:blank:]]*#+[[:blank:]]*TF/i) ==
     items.map { |id,*_| "## #{id[2..-1]}" }
-  preamble = doc.partition(/^## /).first.gsub(/\*{2,}|[_~\x60]/,"")
-  return ["preamble"] if preamble.match?(/^[[:blank:]]*(?:\#{2,}|(?:[-+*>|]|\d+[.)])?[[:blank:]]*(?:確認者|日時|環境|入力|期待値|実測値|明細|判定|合否))/) ||
-    preamble.match?(/^[[:blank:]]*[-+*][[:blank:]]*対象コミット/) ||
-    preamble.lines.count { |line| line.start_with?("# ") } > 1
+  preamble = doc.partition(/^## /).first.lines(chomp:true).reject { |l| l.strip.empty? }
+  allowed = /\A(?:# 書体検収|対象コミット [a-f0-9]{40}|未解決 ID なし|測定区分 実測|(?:検査記録|生成記録|原稿|台帳|測定元) SHA-256 [a-f0-9]{64}|原稿版 \d+|実行(?:開始|終了) [0-9T:Z+-]+|\| 書体 \| バイト \| SHA-256 \| 保存先 \||\| --- \| ---:? \| --- \| --- \||\| Adlaire[A-Za-z]+-\d+\.ttf \| \d+ \| [a-f0-9]{64} \| Work\/typography-[a-zA-Z0-9]{8}\/fonts \|)\z/
+  return ["preamble"] unless preamble.uniq == preamble && preamble.all? { |line| line.match?(allowed) }
   sections = doc.split(/^## /).drop(1).map { |s| s.lines(chomp: true) }
   return ["sections"] unless sections.map(&:first) == items.map { |id,*_| id[2..-1] }
   items.each_with_index.map do |(key, name, related), i|
@@ -384,8 +460,9 @@ if dir == "--self-test" && ARGV.size == 2
   # Exercise the real floor values without creating millions of fictitious rows.
   proof = minimum.map do |id,count|
     samples[id] = "# #{id}\n対象コミット #{sha}\n\n| 測定 ID | 判定 |\n| --- | --- |\n| a | 一致 |\n| b | 一致 |\n"
+    env = {"TF14"=>"Windows 11 / Edge 159 / Word 16","TF15"=>"macOS 27 / Safari 26 / Pages 15"}.fetch(id,"macOS 27")
     "## #{id}\n- 対象コミット #{sha}\n- 確認者 校正者\n- 日時 2026-12-30T10:00:00+09:00\n" +
-      "- 環境 macOS 27\n- 入力 画面の「未確認」ラベル\n- 期待値 #{count}件\n" +
+      "- 環境 #{env}\n- 入力 画面の「未確認」ラベル\n- 期待値 #{count}件\n" +
       "- 実測値 一致 #{count}件 不一致 0件 未判定 0件\n- 明細 [#{id}](#{id}.md) SHA-256 #{digest(samples[id])}\n"
   end.join
   assess = lambda do |doc,table=rows|
@@ -393,7 +470,7 @@ if dir == "--self-test" && ARGV.size == 2
       count == minimum.fetch(id) && hash == digest(samples.fetch(id))
     end
   end
-  [proof,proof.gsub("\n","\r\n"),"<!--\n#{proof}-->\n"+proof,"~~~\n#{proof}~~~\n"+proof,
+  [proof,proof.sub("macOS 27","macOS 27 / Safari Technology Preview 200"),proof.sub("画面の「未確認」ラベル","&eacute;"),proof.gsub("\n","\r\n"),"<!--\n#{proof}-->\n"+proof,"~~~\n#{proof}~~~\n"+proof,
    proof.sub("校正者","やまなし太郎"),proof.sub("校正者","Na Lee"),proof.sub("macOS 27","macOS 27.2 arm64 / Edge 159.0"),
    proof.sub("画面の","文字参照 &#32; と画面の"),proof.sub("macOS 27","Windows 11 x64 / Microsoft Edge 159.0"),
    proof.sub("画面の「未確認」ラベル","&#x41;"),proof.sub("画面の「未確認」ラベル","&#65;"),
@@ -405,7 +482,10 @@ if dir == "--self-test" && ARGV.size == 2
    rows.map { |s| s.sub("なし","TF02") },rows.map { |s| s.sub("#tf01","#tf02") }].each do |bad|
     abort("[TF04] accepted invalid assessment") if assess.call(proof,bad).empty?
   end
-  [proof+proof,proof.sub("## TF01","## TF02"),proof.sub(sha,"b"*40),
+  ["総合判定 不合格\n"+proof,"# 判定 不合格\n"+proof,proof.sub("校正者","確認者は未定"),
+   proof.sub("校正者","担当者未決定"),proof.sub("画面の「未確認」ラベル","未記入です"),
+   proof.sub("Windows 11","macOS 27"),proof.sub(" / Word 16",""),proof.sub("macOS 27","macOS 27 / Pages Safari 18"),
+   proof.sub("2026-12-30","2999-12-30"),proof+proof,proof.sub("## TF01","## TF02"),proof.sub(sha,"b"*40),
    proof.sub("校正者","確認者未定"),proof.sub("macOS 27","Microsoft Windows Edge 159"),
    proof.sub("macOS 27","Edge 159"),"**判定** 不合格\n"+proof,"- __実測値__ 不一致\n"+proof,
    *["入力未検証","未実施","記録なし","<br>","[ ](example.md)","&#x3000;","&#xD800;"].map { |v| proof.sub("画面の「未確認」ラベル",v) },
@@ -455,32 +535,88 @@ if dir == "--self-test" && ARGV.size == 2
     abort("[TF04] wrong diagnostics #{found}") unless !ok && found.sort == errors.map { |v| "TF01.md:"+v }.sort
   end
   records = ["release","output",proof,rows.join("\n")]
-  capture = digest("測定結果")
-  source = "# TF01 実測\n対象コミット #{sha}\n生成記録 SHA-256 #{capture}\n\n" +
-    "| 測定 ID | 取得日時 | 実測値 | 記録 | SHA-256 |\n| --- | --- | --- | --- | --- |\n" +
-    %w[a b].map { |key| "| #{key} | 2026-12-30T10:00:00Z | 12 px | [記録](captures/a.md) | #{capture} |\n" }.join
-  check_source = lambda do |data, hash=digest(data)|
-    source_identity(StringIO.new(data),"TF01",sha,capture,%w[a b].each,hash) { |f| capture if f=="a.md" }
+  generation = digest("測定結果")
+  time = "2026-12-30T10:00:00Z"
+  window = instant(time)..instant("2026-12-30T11:00:00Z")
+  Dir.mktmpdir do |tmp|
+    tmp = File.realpath(tmp)
+    Dir.mkdir(tmp+"/sources")
+    Dir.mkdir(tmp+"/sources/captures")
+    capture = "# TF01 取得記録\n対象コミット #{sha}\n生成記録 SHA-256 #{generation}\n実行 ID #{File.basename(tmp)}\n\n" +
+      "| 測定 ID | 取得日時 | 実測値 | 判定 |\n| --- | --- | --- | --- |\n" +
+      %w[a b].map { |key| "| #{key} | #{time} | 12 px | 一致 |\n" }.join
+    source = "# TF01 実測\n対象コミット #{sha}\n生成記録 SHA-256 #{generation}\n\n" +
+      "| 測定 ID | 取得日時 | 実測値 | 記録 | SHA-256 |\n| --- | --- | --- | --- | --- |\n" +
+      %w[a b].map { |key| "| #{key} | #{time} | 12 px | [記録](captures/a.md) | #{digest(capture)} |\n" }.join
+    errors = []
+    check_source = lambda do |data, original=capture, hash=nil|
+      File.binwrite(tmp+"/sources/captures/a.md",original)
+      bytes = data.gsub(digest(capture),digest(original))
+      source_identity(StringIO.new(bytes),"TF01",sha,generation,%w[a b].each,hash || digest(bytes),window,tmp) { |v| errors << v }
+    end
+    good = check_source.call(source)
+    abort("[TF04] measured source identity") unless good &&
+      good == check_source.call(source.gsub("\n","\r\n"),capture.gsub("\n","\r\n")) &&
+      good == check_source.call(source.gsub("10:00:00Z","19:00:00+09:00"),capture.gsub("10:00:00Z","19:00:00+09:00")) &&
+      check_source.call(source.gsub("10:00","11:00"),capture.gsub("10:00","11:00")) &&
+      check_source.call(source.gsub("12 px","不一致0件"),capture.gsub("12 px","不一致0件"))
+    # Mutate the first capture after the second descriptor has been read.
+    files = %w[a b].map { |key| tmp+"/sources/captures/#{key}.md" }
+    captures = %w[a b].map { |key| capture.lines.take(7).join + capture.lines.find { |l| l.start_with?("| #{key} |") } }
+    split = source.lines.take(6).join + source.lines.last(2).each_with_index.map { |line,i|
+      line.sub("captures/a.md","captures/#{File.basename(files[i])}").sub(digest(capture),digest(captures[i]))
+    }.join
+    [:same,:replace,:rewrite,:link,:remove].each do |action|
+      files.each_with_index { |path,i| File.binwrite(path,captures[i]) }
+      path = files.first
+      plan = Enumerator.new do |out|
+        out << "a"
+        out << "b"
+        case action
+        when :replace
+          File.binwrite(path+".new",captures.first)
+          File.rename(path+".new",path)
+        when :rewrite
+          stamp = File.mtime(path)
+          File.binwrite(path,captures.first.sub("12 px","13 px"))
+          File.utime(stamp,stamp,path)
+        when :link then File.link(path,path+".alias")
+        when :remove then File.unlink(path)
+        end
+      end
+      result = source_identity(StringIO.new(split),"TF01",sha,generation,plan,digest(split),window,tmp)
+      abort("[TF04] capture recheck #{action}") unless action == :same ? result == good : !result
+      File.unlink(path+".alias") if action == :link
+    end
+    [source.lines.take(3).join+"未測定\n",source.lines.take(7).join,source+source.lines.last,
+     source.sub("| a |","| b |"),source.sub(sha,"b"*40),source.sub("12-30","02-30"),
+     source.sub("12 px","13 px"),source.sub("captures/a.md","captures/../a.md"),
+     source.sub("captures/a.md","captures/b.md"),source.sub("#{digest(capture)} |","#{'b'*64} |")].each do |bad|
+      abort("[TF04] accepted invalid source") if check_source.call(bad)
+    end
+    abort("[TF04] missing source row diagnostics") unless errors.any? { |v|v.include?("sources/TF01.md:8 missing b") }
+    abort("[TF04] accepted changed capture hash") if check_source.call(source.gsub(digest(capture),"c"*64))
+    ["   \n",capture.sub("一致","不一致"),capture+capture.lines.last,capture.sub("12 px","13 px"),
+     capture.sub(File.basename(tmp),"other")].each do |bad|
+      abort("[TF04] accepted invalid capture") if check_source.call(source,bad)
+    end
+    ["12 px 不一致","判定保留","取得失敗","未測定","不一致 1件","　"].each do |bad|
+      abort("[TF04] failed observation") if check_source.call(source.sub("12 px",bad),capture.sub("12 px",bad))
+    end
+    abort("[TF04] accepted row outside run") if check_source.call(source.sub("10:00","09:00"),capture.sub("10:00","09:00"))
+    abort("[TF04] accepted source substitution") if check_source.call(source,capture,"c"*64)
+    abort("[TF08] missing raster variant") if measurement_value?("TF08","白有=一致 白無=一致 黒有=一致")
   end
-  good = check_source.call(source)
-  abort("[TF04] measured source identity") unless good &&
-    good == check_source.call(source.gsub("\n","\r\n")) &&
-    good != check_source.call(source.gsub("10:00","11:00"))
-  [source.lines.take(3).join+"未測定\n",source.lines.take(7).join,source+source.lines.last,
-   source.sub("| a |","| b |"),source.sub(sha,"f"*40),source.sub("12-30","02-30"),
-   source.sub("12 px","未測定"),source.sub("12 px","不一致 1件"),
-   source.sub("captures/a.md","captures/../a.md"),source.sub("captures/a.md","captures/b.md"),
-   source.sub("#{capture} |","#{'b'*64} |")].each do |bad|
-    abort("[TF04] accepted invalid source") if check_source.call(bad)
-  end
-  abort("[TF04] accepted source substitution") if check_source.call(source,"c"*64)
-  attempts = (1..3).map { |n| ["fonts#{n}","snapshot#{n}","run#{n}"] + minimum.keys.map { |id| "#{id}-#{n}" } }
+  attempts = (1..3).map { |n| ["fonts#{n}","snapshot#{n}","run#{n}"] + minimum.keys.map { |id| "#{id}-#{n}" } + [(10*n).to_s,(10*n+5).to_s] }
   abort("[TF04] rejected separate trials") unless independent_runs?(attempts)
-  attempts.first.each_index do |i|
+  attempts.first.take(22).each_index do |i|
     repeated = attempts.map(&:dup)
     repeated.last[i] = repeated.first[i]
     abort("[TF04] counted duplicate run") if independent_runs?(repeated)
   end
+  overlap = attempts.map(&:dup)
+  overlap[1][-2] = overlap[0][-1]
+  abort("[TF04] counted overlapping runs") if independent_runs?(overlap)
   records.each_index do |i|
     changed = records.dup
     changed[i] += "\n"
@@ -511,6 +647,18 @@ require_line(release,"| 検査入力 | ",state+" |")
 require_line(release,"| 検査の終了値 | ","0 |")
 require_line(release,"| main と backup/main の同期・作業ツリー・Git 設定 | ","開始時と終了時に一致 |")
 require_line(acceptance,"測定区分 ","実測")
+start_at,finish_at = %w[実行開始 実行終了].map do |label|
+  value = acceptance[/^#{label} (\S+)$/,1]
+  abort("[TF04] missing #{label}") unless value
+  require_line(acceptance,label+" ",value)
+  instant(value)
+end
+abort("[TF04] invalid execution time") unless start_at && finish_at && start_at <= finish_at
+window = start_at..finish_at
+abort("[TF04] review outside run") unless acceptance.scan(/^- 日時 (\S+)$/).flatten.all? { |v|
+  t = instant(v)
+  t && window.cover?(t)
+}
 %w[通常検査 ブラウザ検査].each { |label| require_line(release,"| #{label} | ","合格 |") }
 require_line(release,"| 実行記録 | ","[標準出力・標準エラー](output.md)（SHA-256 #{digest(log)}） |")
 abort("[TF04] missing release output") unless log.lines.last&.chomp == "    adlaire-design-release-check-ok"
@@ -580,8 +728,8 @@ source_hashes = minimum.keys.each_with_index.map do |id,i|
   abort("[TF04] Sources.md:#{i+6} wrong record for #{id}") unless
     lines[i] == "| #{id} | [#{id}](#{label}) | #{value} |"
   identity = File.open(path,"rb") do |io|
-    result = source_identity(io,id,sha,generation,keys_for.call(id),value) do |file|
-      capture_digest(File.join(dir,"sources","captures",file))
+    result = source_identity(io,id,sha,generation,keys_for.call(id),value,window,dir) do |message|
+      warn "[TF04] #{message}"
     end
     abort("[TF04] #{label}:#{io.lineno} invalid or incomplete measurement source") unless result
     result
@@ -589,7 +737,7 @@ source_hashes = minimum.keys.each_with_index.map do |id,i|
   abort("[TF04] changed #{label}") unless value == Digest::SHA256.file(path).hexdigest
   identity
 end
-puts [folder,evidence_snapshot(records),digest(log),*source_hashes].join(" ")
+puts [folder,evidence_snapshot(records),digest(log),*source_hashes,start_at,finish_at].join(" ")
 RUBY
 }
 

@@ -11,6 +11,11 @@
 | 部品とサンプルの対応を調べる | [部品対応表](Component_Contract_Matrix) · [サンプル](../Samples/README.md) |
 | Adlaire Group の5書体を設計・校正する | [用途と内製範囲](Master_Spec#タイポグラフィ) · [共通試験文](Master_Spec#書体の共通試験文) · [検収と復旧](Master_Spec#書体の検収と復旧) |
 | 5書体の正式配布を判定する | [19項目と優先度](Master_Spec#rev179-の受け入れ条件) · [採用元](Brand_Asset_Catalog#結合記号の採用元の照合) · [証拠の照合](../Brand/README.md#配布判定の記録) · [実機と既定画面](../Samples/README.md#書体評価と既定画面の区別) |
+| 試作 0.024 を再検査する | [rev.189 の対象](Master_Spec#rev189-の受け入れ条件) · [2,623字形の校正](Brand_Asset_Catalog#第24版の変更範囲) · [校正用 RTF からの復元](../Brand/README.md#校正用-rtf-からの復元) |
+| 試作 0.023 を再検査する | [rev.188 の対象](Master_Spec#rev188-の受け入れ条件) · [87字形の校正](Brand_Asset_Catalog#第23版の変更範囲) · [校正用の組版](../Samples/README.md#空白と禁則の比較) |
+| 試作 0.022 を再検査する | [rev.187 の対象](Master_Spec#rev187-の受け入れ条件) · [275字形の校正](Brand_Asset_Catalog#第22版の変更範囲) · [結合記号の寸法](Master_Spec#第22版の校正) |
+| 試作 0.021 を再検査する | [rev.186 の対象](Master_Spec#rev186-の受け入れ条件) · [352字形の校正](Brand_Asset_Catalog#第21版の変更範囲) · [RTF の受け渡し](../Brand/README.md#校正用-rtf-の受け渡し) · [約物の画素比較](../Samples/README.md#空白と禁則の比較) |
+| 試作 0.020 を再検査する | [rev.185 の対象](Master_Spec#rev185-の受け入れ条件) · [22字形の校正](Brand_Asset_Catalog#第20版の変更範囲) · [取得記録](../Brand/README.md#実測値と取得記録) · [空白と禁則](../Samples/README.md#空白と禁則の比較) |
 | 試作 0.019 を再検査する | [rev.184 の対象](Master_Spec#rev184-の受け入れ条件) · [40字形の校正](Brand_Asset_Catalog#第19版の変更範囲) · [原文の復元](../Brand/README.md#比較報告からの復元) · [組版と選択の記録](../Samples/README.md#全書記素と選択の照合) · [実測の参照先](../Brand/README.md#測定元の記録) |
 | 5書体の検収漏れと再現した差を調べる | [rev.183 の42項目](Master_Spec#rev183-の受け入れ条件) · [検収記録の対照試験](../Brand/README.md#誤判定の対照試験) · [行ずれの再集計](../Samples/README.md#行ずれの再現と再集計) · [校正範囲](Brand_Asset_Catalog#校正範囲と描画条件) · [全工程3回の照合](../Brand/README.md#全工程の照合) |
 | 試作 0.018 の校正と配布判断を確認する | [下の点と横線](Master_Spec#下の点と横線の校正) · [第18版の変更範囲](Brand_Asset_Catalog#第18版の変更範囲) · [第18版の配布前評価](Brand_Asset_Catalog#第18版の配布前評価) · [測定元の記録](../Brand/README.md#測定元の記録) |

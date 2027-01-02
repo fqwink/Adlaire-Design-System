@@ -481,11 +481,11 @@
     ],
     "typography": {
       "source": "Brand/adlaire-type-sources.json",
-      "bytes": 42211090,
-      "sha256": "d5bbe28ecc9b1c89b35a720ea758c563b427e56c04ab71dc088803cc58cec471",
+      "bytes": 42210616,
+      "sha256": "df2927b7f0d074fbb56206f45333a87117837d3b5933b11da6a767b9f94b9e06",
       "ledgerSha256": "660f041938ece3764e55729a6bb097170669dd5baac6f966ba43821eadf4f887",
       "characterCount": 10019,
-      "revision": 19,
+      "revision": 24,
       "assessment": {
         "sizes": [12, 14, 16, 24, 48],
         "widths": [96, 119, 120, 121, 144, 160, 180, 200, 240, 280, 319, 320, 321, 375, 480],
@@ -515,6 +515,11 @@
         "revision182Sha256": "32d587cba3a6c432e527c2b4f9379037957ef477f30c8cc5ad267382eea41635",
         "revision183Sha256": "e5015c17bf525688bcc9b5231a0496c34ed1bf1d3edf93f0fd8f8c08f8f7053f",
         "revision184Sha256": "159428bb517a3b0f10a209b0cce08ce3cec452f28f9c09a5b74bb920c1cda080",
+        "revision189Sha256": "3aa4f1a082b6bcb2c846be5ec630e564748b00aabf204fc5e1517340332bd060",
+        "revision188Sha256": "a3878c7307fd652db15e94c8344af53a0267eb00d0dde3b34db1ea185a0c7009",
+        "revision187Sha256": "acb10537e35c479c301b5f996dc52ef11d34c71d1af67ee57a0c1ade16c6e0ec",
+        "revision186Sha256": "c259fae69d5fdc47fe35c075412ef22bf6e74d0392bbc0936062e21a0892408a",
+        "revision185Sha256": "e2f866003996d6276ec85cda5d30322ffed3676d3260fd5436a787734b6619ac",
         "reviewStageEnds": [64, 513, 737, 1000, 1250, 2000, 4000, 6000, 8000, 10000, 10019],
         "extraCases": {},
         "minimumCases": {
@@ -563,28 +568,28 @@
       "trialFonts": [
         {
           "filename": "AdlaireSans-400.ttf",
-          "bytes": 5007452,
-          "sha256": "639ecaf852267539f7596ce7f54da4708d264d210a6bd11156c338abb340ecb3"
+          "bytes": 5009824,
+          "sha256": "0547c9ccd84cccad8a68f7e3cb0771791f2311b0f5f018209d951fd623870e5b"
         },
         {
           "filename": "AdlaireRound-400.ttf",
-          "bytes": 10994044,
-          "sha256": "9c84474876c9b5733bf3f265b91e57b3d12aa5520758440c8b7cf865c9f5f4a9"
+          "bytes": 11056476,
+          "sha256": "58b026e8b07712608905cb0c0d6b4677790df81347a7ee5c6fdcd62835aa347c"
         },
         {
           "filename": "AdlaireSerif-400.ttf",
-          "bytes": 5464692,
-          "sha256": "e299bf3aafc400d21b19522f25fa54f61d49c1606781786014a303c839768d9c"
+          "bytes": 5469356,
+          "sha256": "ca785c765b9b8b38577487f1309478c7bfb8e06c97833ff80ddf434148399642"
         },
         {
           "filename": "AdlaireMono-400.ttf",
-          "bytes": 5150008,
-          "sha256": "2974a657c7c4badb787c80f84eafafd11eab4e7e48fd66edfa7eba8abe28b01c"
+          "bytes": 5152028,
+          "sha256": "36c05f279ae7d45fbf0b931d9c58ee63e3b6fcad9a788628bda72d0060be76ed"
         },
         {
           "filename": "AdlaireDisplay-800.ttf",
-          "bytes": 5462952,
-          "sha256": "038c5d2930f239daff960c9f62056b2ce5e657df9d0e4e1f24d4d98da2a6f20e"
+          "bytes": 5464192,
+          "sha256": "307ba56a48ba080555e24d9e99cf312de178f4c6d1b380c7bf6fcfecb4e652a8"
         }
       ]
     },
