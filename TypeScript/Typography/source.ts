@@ -337,7 +337,7 @@ export function mapDrawings<T>(
   check(
     hasKeys(source, ["version", "status", "faces"]) &&
       source.version === revision &&
-      Number.isInteger(revision) && revision >= 7 && revision <= 19 &&
+      Number.isInteger(revision) && revision >= 7 && revision <= 24 &&
       characterCount ===
         (revision >= 16
           ? 10019

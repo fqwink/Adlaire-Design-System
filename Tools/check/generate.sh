@@ -122,7 +122,7 @@ inventory = JSON.parse(raw).fetch("assetInventory").fetch("typography")
 records = inventory.fetch("trialFonts")
 ledger = File.readlines("Docs/Master_Spec",chomp:true).grep(/^\| \d+ \| U\+/)
 abort("[Typography] changed ledger") unless Digest::SHA256.hexdigest(ledger.join("\n")) == inventory.fetch("ledgerSha256")
-codes = ledger.map { |row| row.split(" | ")[1].delete_prefix("U+") } - %w[0020 3000]
+codes = ledger.map { |row| row.split(" | ")[1].delete_prefix("U+") }
 names = %w[Sans-400 Round-400 Serif-400 Mono-400 Display-800].map { |face| "Adlaire#{face}.ttf" }
 abort("[Typography] invalid font inventory") unless records.is_a?(Array) && records.size == names.size
 expected = names.zip(records).map do |name, record|
@@ -155,7 +155,57 @@ report = ["# Adlaire-Design-System 書体生成記録", "", "検査入力 #{stat
   "| 書体 | バイト | SHA-256 | 生成 ms | 読込 ms | 校正候補 | 明細 SHA-256 | 接触候補 | 接触 SHA-256 |",
   "| --- | ---: | --- | ---: | ---: | ---: | --- | ---: | --- |"]
 audits = {}
-def audit_rows(path, heading, labels, kinds, codes)
+# Read the actual simple-glyph endpoint table, independently of the
+# writer. The two empty cells still occupy slots in the sorted cmap.
+def segment_limits(path, font, ledger)
+  info = File.lstat(path)
+  abort("[Typography] invalid font #{path}") unless info.file? && info.nlink == 1 &&
+    info.size == font.fetch("bytes")
+  bytes = File.binread(path)
+  abort("[Typography] changed font #{path}") unless Digest::SHA256.hexdigest(bytes) == font.fetch("sha256")
+  tables = {}
+  bytes[4,2].unpack1("n").times do |i|
+    tag,offset,length = bytes[12+16*i,16].unpack("a4x4NN")
+    abort("[Typography] invalid table #{tag}") if tables.key?(tag) || offset+length > bytes.size
+    tables[tag] = bytes[offset,length]
+  end
+  loca = tables.fetch("loca").unpack("N*")
+  glyf = tables.fetch("glyf")
+  abort("[Typography] invalid loca") unless tables.fetch("head")[50,2].unpack1("n") == 1 &&
+    loca.size == ledger.size+2 && loca.last <= glyf.size && loca == loca.sort
+  limits = {}
+  ledger.sort_by(&:hex).each_with_index do |code,i|
+    start,finish = loca[i+1,2]
+    next if start == finish && %w[0020 3000].include?(code)
+    abort("[Typography] truncated glyph #{code}") if finish-start < 10
+    count = glyf[start,2].unpack1("s>")
+    abort("[Typography] invalid contours #{code}") unless count > 0 && start+10+count*2 <= finish
+    ends = glyf[start+10,count*2].unpack("n*")
+    limits[code] = ([-1]+ends).each_cons(2).map { |a,b| b-a }
+    abort("[Typography] invalid endpoints #{code}") unless limits[code].all? { |n| n >= 3 }
+  end
+  limits
+end
+
+def valid_segments?(entries, limits)
+  seen = {}
+  entries.all? do |entry|
+    a,b = entry.split.values_at(1,3).map { |v| v.split(".").map(&:to_i) }
+    pair = [a,b].sort
+    a != b && !seen[pair] && [a,b].all? { |loop,edge|
+      loop < limits.size && edge < limits[loop]
+    } && (seen[pair] = true)
+  end
+end
+
+# An unordered pair identifies one observation, even if its label changes.
+pair = "交差 0.2 / 1.0"
+abort("[Typography] invalid segment checks") unless valid_segments?([pair],[3,4]) &&
+  ["交差 0.3 / 1.0","交差 0.2 / 2.0","交差 0.1 / 0.1","重複 1.0 / 0.2"].none? { |bad|
+    valid_segments?([pair,bad],[3,4])
+  }
+
+def audit_rows(path, heading, labels, kinds, limits)
   data = regular(path)
   abort("[Typography] invalid heading in #{path}") unless data.valid_encoding? &&
     data.start_with?("# #{heading}\n\n| 符号位置 | #{labels} | 輪郭と線分（0始まり） |\n| --- | ---: | ---: | --- |\n")
@@ -163,14 +213,16 @@ def audit_rows(path, heading, labels, kinds, codes)
     cells = line.chomp.split(" | ")
     abort("[Typography] invalid columns") unless cells.size == 4 && line.end_with?(" |\n")
     code, first, second, details = cells
+    scalar = code[/\A\| U\+([0-9A-F]{4,6})\z/,1]
     entries = details.to_s.delete_suffix(" |").split("、",-1)
     abort("[Typography] invalid outline details") unless entries.size > 0 && entries.uniq.size == entries.size &&
       entries.all? { |v| v.match?(/\A(?:#{kinds.join('|')}) \d+\.\d+ \/ \d+\.\d+\z/) } &&
+      limits.key?(scalar) && valid_segments?(entries,limits.fetch(scalar)) &&
       entries.count { |v| v.start_with?(kinds.first) }.to_s == first &&
       entries.count { |v| v.start_with?(kinds.last) }.to_s == second
-    code[/\A\| U\+([0-9A-F]{4,6})\z/,1]
+    scalar
   end
-  abort("[Typography] invalid code order #{path}") unless (keys - codes).empty? &&
+  abort("[Typography] invalid code order #{path}") unless (keys - limits.keys).empty? &&
     keys.map(&:hex) == keys.map(&:hex).uniq.sort
   [keys.size.to_s,Digest::SHA256.hexdigest(data)]
 end
@@ -179,8 +231,9 @@ records.each_with_index do |font,i|
   path = File.join(reports,name+".md")
   contact = File.join(reports,name+".contacts.md")
   family = name.delete_prefix("Adlaire").split("-").first
-  count, audits[path] = audit_rows(path,"Adlaire #{family} の輪郭検査","自己交差 | 重複線分",%w[交差 重複],codes)
-  extra, audits[contact] = audit_rows(contact,"Adlaire #{family} の接触検査","部分重複 | 端点接触",%w[部分 接触],codes)
+  limits = segment_limits(File.join(mode == "verify" ? fonts : pending,name),font,codes)
+  count, audits[path] = audit_rows(path,"Adlaire #{family} の輪郭検査","自己交差 | 重複線分",%w[交差 重複],limits)
+  extra, audits[contact] = audit_rows(contact,"Adlaire #{family} の接触検査","部分重複 | 端点接触",%w[部分 接触],limits)
   timing = timings[i].split
   abort("[Typography] invalid audit for #{name}") unless timing.size == 7 && timing[0] == name &&
     timing[1,2].all? { |v| v.match?(/\A\d+\.\d{3}\z/) } &&

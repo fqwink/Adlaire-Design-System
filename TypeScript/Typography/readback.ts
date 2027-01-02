@@ -614,6 +614,59 @@ export function verifyFont(bytes: Uint8Array, face: Face) {
       end - offset,
     );
     const points = verifyContours(record, i === 0 ? notdef : glyph.contours);
+    // The 0.021 D and k trials must retain a separate dot at the
+    // intended depth even if the source and generated points both change.
+    if (
+      revision >= 21 && count === 10020 &&
+      ((glyph?.code === 0x1e0c && face.family !== "Adlaire Display") ||
+        (glyph?.code === 0x1e33 && face.family !== "Adlaire Round"))
+    ) {
+      const dot = glyph.contours.at(-1)!;
+      const xs = dot.map(([x]) => x), ys = dot.map(([, y]) => y);
+      const top = Math.max(...ys);
+      expect(
+        Math.min(...ys) === descent && top === -100 &&
+          Math.max(...xs) - Math.min(...xs) === 240 &&
+          glyph.contours.length > 1 && glyph.contours.slice(0, -1).every(
+            (loop) => loop.every(([, y]) => y > top),
+          ),
+        "precomposed dot below",
+      );
+    }
+    if (
+      revision >= 22 && count === 10020 &&
+      (glyph?.code === 0x308 || glyph?.code === 0x30a)
+    ) {
+      const ring = glyph.code === 0x30a;
+      const display = face.family === "Adlaire Display";
+      const height = ring ? (display ? 240 : 280) : (display ? 150 : 220);
+      const width = ring ? height : (display ? 470 : 540);
+      expect(
+        advance === 0 && record.getInt16(0) === 2 &&
+          record.getInt16(4) > 0 && record.getInt16(8) <= ascent &&
+          record.getInt16(8) - record.getInt16(4) >= height &&
+          record.getInt16(6) - record.getInt16(2) >= width,
+        ring ? "ring above bounds" : "diaeresis bounds",
+      );
+    }
+    if (revision >= 23 && count === 10020 && glyph?.code === 0x326) {
+      expect(
+        advance === 0 && record.getInt16(0) === 1 &&
+          record.getInt16(4) >= descent && record.getInt16(8) < 0 &&
+          record.getInt16(6) - record.getInt16(2) >= 200 &&
+          record.getInt16(8) - record.getInt16(4) >= 250,
+        "comma below bounds",
+      );
+    }
+    if (glyph?.code === 0x304 && revision >= 20 && count === 10020) {
+      const bottom = record.getInt16(4), top = record.getInt16(8);
+      expect(
+        advance === 0 && bottom > 0 && top <= ascent &&
+          top - bottom >= (face.weight === 800 ? 105 : 126) &&
+          record.getInt16(6) - record.getInt16(2) >= 540,
+        "macron bounds",
+      );
+    }
     if (glyph?.code === 0x331 && revision >= 19 && count === 10020) {
       const bottom = record.getInt16(4), top = record.getInt16(8);
       expect(

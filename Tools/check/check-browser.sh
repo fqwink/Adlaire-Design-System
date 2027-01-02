@@ -27,9 +27,14 @@ if [ "$#" -gt 0 ]; then
     echo "usage: sh Tools/check/check-browser.sh [--typography Work/typography-XXXXXXXX/fonts]" >&2
     exit 1
   fi
+  generation=$(sh Tools/check/generate.sh --check-trial "${2%/fonts}")
+  image=${initial_state% *}
+  "$DOCKER_BIN" run --rm --network none -v "$PWD:/workspace:ro" -w /workspace "$image" \
+    eval --no-npm 'import {proofRuns} from "./TypeScript/Typography/index.ts"; console.log(proofRuns.toString())' > "$tmp/proof-runs.js"
   result=0
-  ruby -rjson -rdigest -rtimeout -ruri -rtmpdir - "$browser" "$tmp" "$2" "$initial_state" <<'RUBY' || result=$?
+  ruby -rjson -rdigest -rtimeout -ruri -rtmpdir - "$browser" "$tmp" "$2" "$initial_state" "$generation" <<'RUBY' || result=$?
 browser, tmp, dir = ARGV
+proof_runs = File.read(File.join(tmp, "proof-runs.js"))
 $stdout.sync = true
 abort("[TF15] expected a saved trial") unless dir.match?(%r{\AWork/typography-[a-zA-Z0-9]{8}/fonts\z}) &&
   File.realpath(dir) == File.expand_path(dir)
@@ -68,12 +73,51 @@ sizes,widths,zooms = inventory.fetch("assessment").values_at("sizes","widths","z
 abort("[TF06] incomplete trial plan") unless lines.values.uniq.size == 14 && marks.uniq.size == 19 &&
   sizes == [12,14,16,24,48] && widths.uniq.size == 15 && ([120,320]-widths).empty? &&
   zooms == [100,125,150,200,400]
+extended = {
+  "adjacent" => "AV  é　　かが  末",
+  "tabs" => "A\té\t議機",
+  "break" => "前がパ\n次é  A",
+  "quotes" => "「「議機」」「響鬱」。",
+  "clusters" => "「『がパ』」  /é/が/",
+  "separators" => "A/\u0301é|\u0301が  A　A",
+  "angles" => "〈《議機》〉〔［がパ］〕",
+  "edge-spaces" => "  A　B  ",
+  "url" => "https://example.org/"+("Adlaire0123/"*4)+"é",
+}
 failed = 0
 pixel_failures = 0
 compact_failures = 0
 abort("[TF06] invalid Work directory") if File.symlink?("Work")
 report_dir = Dir.mktmpdir("layout-", "Work")
 puts "layout-report #{report_dir}"
+# Keep the identity from the open descriptor. A final hash alone cannot
+# distinguish a replaced file containing the same bytes.
+def report_identity(stat)
+  # macOS can attach provenance after close and change ctime without
+  # changing the content. Verify the bytes and the modification time.
+  [stat.dev, stat.ino, stat.size, stat.mtime]
+end
+
+def verify_reports(dir, records)
+  abort("[TF06] report directory changed") unless File.realpath(dir) == File.expand_path(dir) &&
+    Dir.children(dir).sort == records.keys.sort
+  records.each do |name,(identity,sha)|
+    path = File.join(dir,name)
+    stat = File.lstat(path)
+    abort("[TF06] saved report changed #{name}") unless stat.file? && stat.nlink == 1 &&
+      report_identity(stat) == identity && Digest::SHA256.file(path).hexdigest == sha &&
+      report_identity(File.lstat(path)) == identity
+  end
+end
+
+reports = {}
+def seal_report(records, io, sha)
+  io.fsync
+  name = File.basename(io.path)
+  abort("[TF06] repeated report #{name}") if records.key?(name)
+  records[name] = [report_identity(io.stat),sha]
+end
+
 details_path = File.join(report_dir, "Layout.md")
 details = File.open(details_path, "wx")
 hash = Digest::SHA256.new
@@ -84,21 +128,32 @@ write = lambda do |line|
 end
 write.call("# Adlaire-Design-System 組版検査\n")
 write.call("検査入力 #{ARGV.fetch(3)}")
+metadata = File.readlines(File.join(File.dirname(dir),"Generation.md"),chomp:true).grep(/^対象コミット /)
+abort("[TF04] missing candidate identity") unless metadata.size == 1
+metadata << "生成記録 SHA-256 #{ARGV.fetch(4)}"
+metadata << "測定環境 #{RUBY_PLATFORM} / #{File.basename(browser)}"
+metadata << "区分 組版再試験。正式検収は別途照合"
+metadata.each { |line| write.call(line) }
 write.call("比較元 #{dir}")
 fonts.each { |f| write.call("- #{f['filename']} SHA-256 #{f['sha256']}") }
 write.call("\n矩形差は先頭の番号、文字、両矩形、最初の行差の番号、以降の全差。行差なしは -1。各表現は横超過 px、行頭句読点、行頭閉じ括弧、行末開き括弧。左右端は合成形・分解形の順。選択結果は原文と異なる場合だけ保存する。")
 write.call("\n| 測定 ID | 矩形差 | 合成形 | 分解形 | 組版 | 左右超過 px | 選択差 | 判定 |\n| --- | --- | --- | --- | --- | --- | --- | --- |")
 selections = Hash.new(0)
 mark_rows = ["# 連続する結合記号", "", "検査入力 #{ARGV.fetch(3)}", "",
-  "| 書体 | 倍率 | px | 記号 | 単独と連続が同形 | q 付きで同形 |","| --- | --- | --- | --- | --- | --- |"]
+  *metadata, "", "| 書体 | 倍率 | px | 記号 | 単独と連続が同形 | q 付きで同形 |","| --- | --- | --- | --- | --- | --- |"]
 controls = %w[collapse ungrouped unadjusted unpadded]
-control_widths = [96,119,120,121,144]
-control_sizes = [14,48]
 comparisons = ["# 組版の比較実験", "", "検査入力 #{ARGV.fetch(3)}", "",
-  "比較元 [通常表示と試作の記録](Layout.md)。各行は compact から指定した調整だけを外した結果。選択差は両表現での不一致数。", "",
+  *metadata, "", "比較元 [通常表示と試作の記録](Layout.md)。各行は compact から指定した調整だけを外した結果。選択差は両表現での不一致数。", "",
   "| 測定 ID | 矩形差 | 合成形 | 分解形 | 選択差 | 左右超過 px | 選択差の文字列 |", "| --- | --- | --- | --- | --- | --- | --- |"]
 groups = Hash.new { |h,k| h[k]=Array.new(5,0) }
 planned = Hash.new(0)
+additional = ["# 原文保持の比較", "", "検査入力 #{ARGV.fetch(3)}", "", *metadata, "", "| 測定 ID | 矩形差 | 合成形 | 分解形 | 左右超過 | 選択差 | 判定 |", "| --- | --- | --- | --- | --- | --- | --- |"]
+versions = []
+ink_rows = ["# 約物の画素比較", "", "検査入力 #{ARGV.fetch(3)}", "", *metadata, "",
+  "各書記素を Range の左端に合わせて Canvas に個別描画し、同じ行の隣接する2字の不透明度がともに128以上の画素を数えた。座標は CSS px。", "",
+  "| 測定 ID | 表現 | 隣接位置と重複画素数 | 合計 |", "| --- | --- | --- | ---: |"]
+ink_count = ink_issues = 0
+additional_count = additional_issues = 0
 measured = 0
 zooms.each do |percent|
   totals = Hash.new { |h,k| h[k] = Array.new(7,0) }
@@ -128,8 +183,11 @@ zooms.each do |percent|
     end
   end
   begin
-    Timeout.timeout(180) do
-      puts "trial-browser #{call.call('Browser.getVersion')['product']}"
+    Timeout.timeout(420) do
+      product = call.call("Browser.getVersion").fetch("product")
+      puts "trial-browser #{product}"
+      versions << "倍率 #{percent}%   #{product}"
+
       target = call.call("Target.createTarget", url: "about:blank")
       session = call.call("Target.attachToTarget", target.merge(flatten: true)).fetch("sessionId")
       call.call("Page.enable")
@@ -174,7 +232,37 @@ zooms.each do |percent|
             const ctx = canvas.getContext("2d",{willReadFrequently:true});
             document.body.replaceChildren();
             const segmenter = new Intl.Segmenter("ja",{granularity:"grapheme"});
+            const proofRuns = (#{proof_runs});
             const lines = Object.entries(#{lines.to_json});
+            const extra = Object.entries(#{extended.to_json});
+            const extensions = [], inkPairs = [];
+            // Origin and baseline stay fixed across both masks. Work in CSS
+            // pixels, preserving the fractional x origin used by the Range.
+            const measureInk = (result) => {
+              const pairs = [];
+              for (let j=1;j<result.length;j++) {
+                const left=result[j-1], right=result[j];
+                if(left.rect[1]!==right.rect[1] ||
+                  !/[「」、。]/u.test(left.segment+right.segment)) continue;
+                const mask = p => {
+                  ctx.clearRect(0,0,192,96);
+                  ctx.save();
+                  ctx.translate(32+p.rect[0]-Math.floor(left.rect[0]),64);
+                  ctx.scale(p.scale,1);
+                  ctx.fillText(p.segment,0,0);
+                  ctx.restore();
+                  const data=ctx.getImageData(0,0,192,96).data;
+                  if (!data.some(Boolean)) throw Error("empty ink "+p.segment);
+                  return data;
+                };
+                const a=mask(left), b=mask(right);
+                let common=0;
+                for(let i=3;i<a.length;i+=4) if(a[i]>=128 && b[i]>=128) common++;
+                pairs.push([j-1,common]);
+              }
+              if (!pairs.length) throw Error("missing punctuation");
+              return pairs;
+            };
             const observations = [], issues = [], probes = [], repeated = [];
             let blank = 0, pixelsChanged = 0, mono = 0, markBlank = 0;
             for (const px of #{sizes.to_json}) {
@@ -235,10 +323,10 @@ zooms.each do |percent|
                 table.remove();
               }
               const controls = #{controls.to_json};
-              for (const width of #{widths.to_json}) for (const mode of [...#{modes.to_json}, ...controls]) {
+              for (const width of #{widths.to_json}) for (const mode of [...#{modes.to_json}, ...controls,"proof"]) {
+                const trial = mode === "proof";
                 const probe = controls.includes(mode);
-                if (probe && (!#{control_sizes.to_json}.includes(px) || !#{control_widths.to_json}.includes(width))) continue;
-                const compact = mode === "compact" || probe;
+                const compact = trial || mode === "compact" || probe;
                 const positions = text => {
                   const box = document.createElement("div");
                   box.style.width = width+"px";
@@ -252,37 +340,58 @@ zooms.each do |percent|
                   if (compact || ["group","short"].includes(mode)) box.style.overflowWrap = "anywhere";
                   box.style.font = mode === "system" ? px+"px sans-serif" : ctx.font;
                   if (mode === "anywhere") box.style.lineBreak = mode;
-                  const chunks = mode === "short" || (compact && mode !== "ungrouped") ? text.split(/([|/][^ |/。、「」]+(?=[|/]))/) :
-                    mode === "group" ? text.split(/([|/][^|/]+(?=[|/]))/) : [text];
+                  if (trial) {
+                    box.style.tabSize="2";
+                    box.style.lineBreak="strict";
+                  }
                   const nodes = [];
                   const add = (parent,part) => {
                     const node=document.createTextNode(part);
                     nodes.push(node); parent.append(node);
                   };
-                  chunks.forEach((part,i) => {
-                    if (i % 2) {
-                      const word = document.createElement("span");
-                      word.style.cssText = "display:inline-block;max-width:100%;line-break:anywhere";
-                      add(word,part); box.append(word);
-                    } else if (compact && mode !== "unadjusted" && width<3*px) {
-                      const units = Array.from(segmenter.segment(part),s=>s.segment);
-                      let start=0;
-                      for (let j=1;j+1<units.length;j++) {
-                        if (!"」』）】".includes(units[j]) || !"、。".includes(units[j+1])) continue;
-                        add(box,units.slice(start,j-1).join(""));
-                        const group=document.createElement("span");
-                        group.style.whiteSpace="nowrap";
-                        add(group,units[j-1]);
-                        for(const style of ["margin-left:-.125em;letter-spacing:-.375em","letter-spacing:-.5em"]) {
-                          const punct=document.createElement("span");
-                          punct.style.cssText=style;
-                          add(punct,units[j++]); group.append(punct);
+                  const word = part => {
+                    const span = document.createElement("span");
+                    span.style.cssText = "display:inline-block;max-width:100%;line-break:anywhere";
+                    add(span,part); box.append(span);
+                  };
+                  const group = (units,opening) => {
+                    const span=document.createElement("span");
+                    span.style.whiteSpace="nowrap";
+                    if (!opening) add(span,units[0]);
+                    const styles = opening ? Array(2).fill("display:inline-block;width:.5em;transform:scaleX(.60);transform-origin:left") :
+                      ["margin-left:-.125em;letter-spacing:-.375em","letter-spacing:-.5em"];
+                    styles.forEach((style,j)=>{
+                      const punct=document.createElement("span");
+                      punct.style.cssText=style;
+                      add(punct,units[opening ? j : j+1]); span.append(punct);
+                    });
+                    if (opening) add(span,units[2]);
+                    box.append(span);
+                  };
+                  if (trial) {
+                    for (const {kind,units} of proofRuns(text,width<3*px,segmenter)) {
+                      if (kind==="text") add(box,units.join(""));
+                      else if (kind==="word") word(units.join(""));
+                      else group(units,kind==="opening");
+                    }
+                  } else {
+                    const chunks = mode === "short" || (compact && mode !== "ungrouped") ? text.split(/([|/][^ |/。、「」]+(?=[|/]))/) :
+                      mode === "group" ? text.split(/([|/][^|/]+(?=[|/]))/) : [text];
+                    chunks.forEach((part,i) => {
+                      if (i % 2) word(part);
+                      else if (compact && mode !== "unadjusted" && width<3*px) {
+                        const units = Array.from(segmenter.segment(part),s=>s.segment);
+                        let start=0;
+                        for (let j=1;j+1<units.length;j++) {
+                          if (!"」』）】".includes(units[j]) || !"、。".includes(units[j+1])) continue;
+                          add(box,units.slice(start,j-1).join(""));
+                          group(units.slice(j-1,j+2),false);
+                          j+=2; start=j;
                         }
-                        box.append(group); start=j;
-                      }
-                      add(box,units.slice(start).join(""));
-                    } else add(box,part);
-                  });
+                        add(box,units.slice(start).join(""));
+                      } else add(box,part);
+                    });
+                  }
                   if (box.textContent !== text) throw Error("modified input");
                   document.body.append(box);
                   const range = new Range(), result = [];
@@ -290,7 +399,9 @@ zooms.each do |percent|
                     for (const {index,segment} of segmenter.segment(node.data)) {
                       range.setStart(node,index); range.setEnd(node,index+segment.length);
                       const rect = range.getBoundingClientRect();
-                      result.push({segment,rect:[rect.x,rect.y,rect.width]});
+                      const scale = trial && node.parentElement.style.transform
+                        ? new DOMMatrixReadOnly(getComputedStyle(node.parentElement).transform).a : 1;
+                      result.push({segment,rect:[rect.x,rect.y,rect.width],scale});
                     }
                   }
                   range.selectNodeContents(box);
@@ -310,18 +421,22 @@ zooms.each do |percent|
                   }
                   const errors = [
                     Math.max(...edges,box.scrollWidth-width),
-                    result.some((p,i)=>"。、".includes(p.segment) && starts(p,i)),
-                    result.some((p,i)=>"」』）】".includes(p.segment) && starts(p,i)),
-                    result.some((p,i)=>"「『（【".includes(p.segment) && i+1<result.length && result[i+1].rect[1]>p.rect[1])
+                    result.some((p,i)=>"。、，．".includes(p.segment) && starts(p,i)),
+                    result.some((p,i)=>"」』）】〉》〕］".includes(p.segment) && starts(p,i)),
+                    result.some((p,i)=>"「『（【〈《〔［".includes(p.segment) && i+1<result.length && result[i+1].rect[1]>p.rect[1])
                   ];
                   box.remove();
                   return [result,errors,edges,selected===text ? null : selected];
                 };
-                for (const [key,line] of lines) {
+                for (const [key,line] of trial ? [...lines,...extra] : lines) {
                   const [a,ea,xa,sa] = positions(line), [b,eb,xb,sb] = positions(line.normalize("NFD"));
                   if (!a.length || a.length !== b.length ||
                       a.some((p,i) => p.segment.normalize("NFD") !== b[i].segment)) {
                     throw Error("grapheme mismatch "+key);
+                  }
+                  if (trial && px===48 && width<3*px &&
+                      (key==="quotes" || key==="brackets-original")) {
+                    inkPairs.push([width,key,measureInk(a),measureInk(b)]);
                   }
                   const diff = [];
                   a.forEach((p,i) => {
@@ -330,16 +445,28 @@ zooms.each do |percent|
                   const detail = diff.length ? [...diff[0],
                     a.findIndex((p,i) => p.rect[1]!==b[i].rect[1]),diff.slice(1)] : null;
                   const data = [key,px,width,mode,detail,ea,eb,[xa,xb],[sa,sb]];
-                  (probe ? probes : observations).push(data);
+                  (trial ? extensions : probe ? probes : observations).push(data);
                 }
               }
             }
-            return [observations,issues,blank,pixelsChanged,markBlank,mono,probes,repeated];
+            return [observations,issues,blank,pixelsChanged,markBlank,mono,probes,repeated,extensions,inkPairs];
           })()
       JS
         root = call.call("DOM.getDocument").fetch("root").fetch("nodeId")
         ids = call.call("DOM.querySelectorAll", nodeId: root, selector: "body > div").fetch("nodeIds")
-        result, issues, blank, changed, mark_blank, mono, probes, repeated = result
+        result, issues, blank, changed, mark_blank, mono, probes, repeated, extensions, ink = result
+        abort("[TF09] incomplete ink comparison") unless
+          ink.map { |row| row.take(2) } == widths.select { |w| w < 144 }.product(%w[brackets-original quotes])
+        ink.each do |width,key,a,b|
+          abort("[TF09] mismatched ink pairs") unless a == b && !a.empty?
+          [a,b].zip(%w[合成形 分解形]).each do |pairs,form|
+            id = "%s.048.%03d.%03d.%s.proof" % [name.delete_suffix(".ttf"),width,percent,key]
+            count = pairs.sum(&:last)
+            ink_rows << "| #{id} | #{form} | #{pairs.to_json} | #{count} |"
+            ink_count += 1
+            ink_issues += 1 if count > 0
+          end
+        end
         abort("[TF07] incomplete mark comparison") unless repeated.map { |r| r.take(2) } == sizes.product(marks.map(&:ord))
         repeated.each do |px,code,single,base|
           mark_rows << "| #{ps} | #{percent} | #{px} | U+%04X | #{single} | #{base} |" % code
@@ -352,7 +479,7 @@ zooms.each do |percent|
           result.map { |key,px,width,mode,*_| [px,width,mode,key] } == plan
         abort("[TF06] incomplete comparison") unless
           probes.map { |key,px,width,mode,*_| [px,width,mode,key] } ==
-          control_sizes.product(control_widths,controls,lines.keys)
+          sizes.product(widths,controls,lines.keys)
         probes.each do |key,px,width,mode,detail,a,b,edges,selected|
           lost = selected.compact.size
           id = "%s.%03d.%03d.%03d.%s.%s" % [name.delete_suffix(".ttf"),px,width,percent,key,mode]
@@ -363,6 +490,16 @@ zooms.each do |percent|
           counts[2] += 1 if a[0] > 0 || b[0] > 0
           counts[3] += 1 if a.drop(1).any? || b.drop(1).any?
           counts[4] += lost
+        end
+        abort("[TF06] incomplete proof comparison") unless
+          extensions.map { |key,px,width,*_| [px,width,key] } == sizes.product(widths,lines.keys+extended.keys)
+        extensions.each do |key,px,width,mode,detail,a,b,edges,selected|
+          mismatch = detail || [a,b].any? { |v| v[0] > 0 || v.drop(1).any? } || selected.compact.any?
+          additional_count += 1
+          additional_issues += 1 if mismatch
+          id = "%s.%03d.%03d.%03d.%s.%s" % [name.delete_suffix(".ttf"),px,width,percent,key,mode]
+          cells = [detail,a,b,edges,selected].map { |v| v.to_json.gsub("|","&#124;") }
+          additional << "| #{id} | #{cells.join(' | ')} | #{mismatch ? '差あり' : '一致'} |"
         end
         by_input = Hash.new { |h,k| h[k] = [0,0] }
         result.each do |key,px,width,mode,detail,a,b,edges,selected|
@@ -424,7 +561,7 @@ zooms.each do |percent|
       end
       session = nil
       call.call("Browser.close")
-      Timeout.timeout(5) { reader.read }
+      Timeout.timeout(20) { reader.read }
     end
   ensure
     writer.close
@@ -443,7 +580,29 @@ zooms.each do |percent|
   end
   abort("[TF06] incomplete matrix") unless totals.size == 24
 end
-details.fsync
+abort("[TF06] proof coverage") unless additional_count == (lines.size+extended.size)*fonts.size*sizes.size*widths.size*zooms.size
+write.call("\n"+versions.join("\n"))
+[mark_rows,comparisons,additional,ink_rows].each { |list| list.insert(2,*versions,"") }
+abort("[TF09] ink coverage") unless ink_count == fonts.size * zooms.size * 4 * 2 * 2
+ink_bytes = ink_rows.join("\n")+"\n"
+ink_path = File.join(report_dir,"Ink.md")
+File.open(ink_path,"wx") do |io|
+  io.write(ink_bytes)
+  seal_report(reports,io,Digest::SHA256.hexdigest(ink_bytes))
+end
+abort("[TF09] ink report changed") unless File.binread(ink_path) == ink_bytes.b
+puts "proof-ink #{ink_count} overlaps=#{ink_issues}"
+comparisons << "\n[約物の画素比較](Ink.md) SHA-256 #{Digest::SHA256.hexdigest(ink_bytes)}"
+additional_path = File.join(report_dir,"Proof.md")
+additional_bytes = additional.join("\n")+"\n"
+File.open(additional_path,"wx") do |io|
+  io.write(additional_bytes)
+  seal_report(reports,io,Digest::SHA256.hexdigest(additional_bytes))
+end
+abort("[TF06] proof report changed") unless File.binread(additional_path) == additional_bytes.b
+puts "proof-layout #{additional_count} differences=#{additional_issues}"
+comparisons << "\n[原文保持の比較](Proof.md) SHA-256 #{Digest::SHA256.hexdigest(additional_bytes)}"
+seal_report(reports,details,hash.hexdigest)
 details.close
 abort("[TF06] invalid saved layout") unless measured == zooms.size * sizes.size * widths.size * lines.size * (fonts.size*5+1) &&
   Digest::SHA256.file(details_path).hexdigest == hash.hexdigest
@@ -451,7 +610,10 @@ puts "layout-saved #{measured} #{hash.hexdigest} compact=#{compact_failures} pix
 puts "selection-differences #{selections.to_json}"
 mark_path = File.join(report_dir,"Marks.md")
 mark_bytes = mark_rows.join("\n")+"\n"
-File.open(mark_path,"wx") { |io| io.write(mark_bytes); io.fsync }
+File.open(mark_path,"wx") do |io|
+  io.write(mark_bytes)
+  seal_report(reports,io,Digest::SHA256.hexdigest(mark_bytes))
+end
 abort("[TF07] mark report changed") unless File.binread(mark_path) == mark_bytes.b
 comparisons << "\nMarks.md SHA-256 #{Digest::SHA256.hexdigest(mark_bytes)}"
 abort("[TF06] wrong acceptance coverage") unless %w[TF06 TF09].all? { |id|
@@ -465,7 +627,10 @@ groups.each { |mode,row| comparisons << "| #{mode} | #{row.join(' | ')} |" }
 comparisons << "\nLayout.md SHA-256 #{hash.hexdigest}"
 path = File.join(report_dir,"Controls.md")
 bytes = comparisons.join("\n")+"\n"
-File.open(path,"wx") { |io| io.write(bytes); io.fsync }
+File.open(path,"wx") do |io|
+  io.write(bytes)
+  seal_report(reports,io,Digest::SHA256.hexdigest(bytes))
+end
 abort("[TF06] comparison changed") unless File.binread(path) == bytes.b
 puts "layout-controls #{groups.to_json} #{Digest::SHA256.hexdigest(bytes)}"
 fonts.each do |record|
@@ -475,8 +640,13 @@ fonts.each do |record|
     Digest::SHA256.file(path).hexdigest == record.fetch("sha256")
 end
 abort("[TF15] inventory changed") unless Dir.children(dir).sort == names.sort
-abort("[TF06 TF09] #{failed} failed conditions; compact=#{compact_failures} pixel-issues=#{pixel_failures}; distribution blocked") unless
-  failed.zero? && compact_failures.zero? && pixel_failures.zero?
+current = IO.popen(["sh","Tools/check/generate.sh","--check-trial",File.dirname(dir)], &:read).strip
+abort("[TF04] generation changed") unless $?.success? && current == ARGV.fetch(4)
+abort("[TF06] missing report") unless reports.keys.sort == %w[Controls.md Ink.md Layout.md Marks.md Proof.md]
+verify_reports(report_dir,reports)
+puts "layout-verified #{reports.size}"
+abort("[TF06 TF09] #{failed} failed conditions; ink=#{ink_issues} proof=#{additional_issues} compact=#{compact_failures} pixel-issues=#{pixel_failures}; distribution blocked") unless
+  failed.zero? && ink_issues.zero? && additional_issues.zero? && compact_failures.zero? && pixel_failures.zero?
 RUBY
   [ "$initial_state" = "$(sh Tools/check/generate.sh --inspect-contract)" ] || exit 1
   [ "$result" -eq 0 ] || exit "$result"

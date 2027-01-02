@@ -199,7 +199,7 @@ faces = source.fetch("faces")
 count = type.fetch("characterCount")
 revision = type.fetch("revision")
 abort("[Typography] expected five current prototypes") unless
-  revision.is_a?(Integer) && (7..19).include?(revision) &&
+  revision.is_a?(Integer) && (7..24).include?(revision) &&
   count == (revision >= 16 ? 10019 : revision >= 12 ? 10000 : [1250,2000,4000,6000,8000].fetch(revision - 7)) &&
   source.fetch("version") == revision && source.fetch("status") == "prototype" && faces.size == 5
 # Compare the specimen and the supplement with the first 64 ledger entries.
@@ -311,6 +311,21 @@ abort("[Typography] rev.183 coverage or criteria changed") unless
 section = spec.split("### rev.184 の受け入れ条件\n").fetch(1).split("### rev.183 の受け入れ条件").first
 abort("[Typography] rev.184 review criteria changed") unless
   Digest::SHA256.hexdigest(section) == assessment.fetch("revision184Sha256")
+section = spec.split("### rev.185 の受け入れ条件\n").fetch(1).split("### rev.184 の受け入れ条件").first
+abort("[Typography] rev.185 review criteria changed") unless
+  Digest::SHA256.hexdigest(section) == assessment.fetch("revision185Sha256")
+section = spec.split("### rev.186 の受け入れ条件\n").fetch(1).split("### rev.185 の受け入れ条件").first
+abort("[Typography] rev.186 review criteria changed") unless
+  Digest::SHA256.hexdigest(section) == assessment.fetch("revision186Sha256")
+section = spec.split("### rev.187 の受け入れ条件\n").fetch(1).split("### rev.186 の受け入れ条件").first
+abort("[Typography] rev.187 review criteria changed") unless
+  Digest::SHA256.hexdigest(section) == assessment.fetch("revision187Sha256")
+section = spec.split("### rev.188 の受け入れ条件\n").fetch(1).split("### rev.187 の受け入れ条件").first
+abort("[Typography] rev.188 review criteria changed") unless
+  Digest::SHA256.hexdigest(section) == assessment.fetch("revision188Sha256")
+section = spec.split("### rev.189 の受け入れ条件\n").fetch(1).split("### rev.188 の受け入れ条件").first
+abort("[Typography] rev.189 review criteria changed") unless
+  Digest::SHA256.hexdigest(section) == assessment.fetch("revision189Sha256")
 faces.each_with_index do |face, i|
   originals = face.fetch("glyphs").map { |g| g.fetch("id") }
   needed = codes.map { |code| "g#{i}x#{code}" } - originals
@@ -365,6 +380,15 @@ end
   end
   expected = faces.select { |face| face.fetch("source") == sheet }.flat_map do |face|
     face.fetch("glyphs").map { |glyph| [glyph.fetch("id"), glyph.fetch("parts")] }
+  end
+  # Keep the original SVG reference intact. Only the Mono bar
+  # has a separately calibrated path in the 0.023 manuscript.
+  if revision >= 23 && group == "de"
+    bars = expected.select { |id,_| id == "g3x124" }
+    abort("[Typography] missing Mono bar") unless bars.size == 1
+    _, parts = bars.first
+    abort("[Typography] wrong Mono bar") unless parts.size == 1 && parts.first.fetch("d") == "M30 -7H42V107H30Z"
+    bars.first[1] = [parts.first.merge("d" => "M31 -7H41V107H31Z")]
   end
   abort("[Typography] drawing order or geometry differs in #{sheet}") unless drawings == expected
   refs = svg.get_elements("//use").map { |use| use.attributes["href"] }
