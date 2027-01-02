@@ -1,3 +1,5 @@
+/// <reference lib="dom" />
+import { proofPdf, readProofPdf } from "./proof-pdf.ts";
 import { assertReadable, contractBytes } from "../JavaScript/manifest.ts";
 import { digest, type Face, mapSources, verifiedInputs } from "./source.ts";
 import { makeFont } from "./truetype.ts";
@@ -27,7 +29,7 @@ export function proofRuns(
 ) {
   const units = Array.from(segmenter.segment(text), (p) => p.segment);
   const runs: {
-    kind: "text" | "word" | "opening" | "closing";
+    kind: "text" | "word" | "opening" | "closing" | "enclosed";
     units: string[];
   }[] = [];
   const separator = (s: string) => s === "|" || s === "/";
@@ -36,18 +38,60 @@ export function proofRuns(
   const closing = (s: string) =>
     ["」", "』", "）", "】", "〉", "》", "〕", "］"].includes(s);
   let start = 0;
-  function emit(i: number, end: number, kind: "word" | "opening" | "closing") {
+  function emit(
+    i: number,
+    end: number,
+    kind: "word" | "opening" | "closing" | "enclosed",
+  ) {
     if (i > start) runs.push({ kind: "text", units: units.slice(start, i) });
     runs.push({ kind, units: units.slice(i, end) });
     start = end;
   }
   for (let i = 0; i < units.length;) {
+    // A single letter enclosed in one or two pairs must stay with both
+    // sides. Pairwise grouping alone can strand the last closing mark.
+    if (opening(units[i])) {
+      const count = i + 1 < units.length && opening(units[i + 1]) ? 2 : 1;
+      const center = i + count;
+      const end = center + 1 + count;
+      if (
+        end <= units.length && /^[\p{Script=Latin}0-9]/u.test(units[center]) &&
+        units.slice(center + 1, end).every(closing)
+      ) {
+        emit(i, end, "enclosed");
+        i = end;
+        continue;
+      }
+    }
     if (separator(units[i])) {
       let end = i + 1;
       while (
         end < units.length && !/[\s|/。、，．]/u.test(units[end]) &&
         !opening(units[end]) && !closing(units[end])
       ) end++;
+      // A following space or Japanese stop also ends an accented word.
+      // Leave the final grapheme with a closing mark for kinsoku.
+      if (
+        end > i + 1 && end < units.length && !separator(units[end]) &&
+        units.slice(i + 1, end).some((unit) =>
+          /^\p{Script=Latin}/u.test(unit) &&
+          /\p{M}/u.test(unit.normalize("NFD"))
+        )
+      ) {
+        if (/\s/u.test(units[end])) {
+          emit(i, end, "word");
+          i = end;
+          continue;
+        }
+        if (
+          end > i + 2 &&
+          (closing(units[end]) || /^[。、，．]$/u.test(units[end]))
+        ) {
+          emit(i, end - 1, "word");
+          i = end - 1;
+          continue;
+        }
+      }
       if (end > i + 1 && (end === units.length || separator(units[end]))) {
         emit(i, end, "word");
         i = end;
@@ -79,6 +123,128 @@ export function proofRuns(
     runs.push({ kind: "text", units: units.slice(start) });
   }
   return runs;
+}
+
+// Build a detached proof. Consumers choose the trial font and mounting point.
+// Keep the text nodes in source order for Range measurement and copying.
+export function renderProofLine(
+  doc: Document,
+  text: string,
+  width: number,
+  px: number,
+  segmenter = new Intl.Segmenter("ja", { granularity: "grapheme" }),
+) {
+  if (
+    !Number.isFinite(width) || !Number.isFinite(px) || width <= 0 || px <= 0
+  ) throw Error("Invalid proof dimensions");
+  const box = doc.createElement("div");
+  const nodes: Text[] = [];
+  box.style.width = width + "px";
+  box.style.whiteSpace = "break-spaces";
+  box.style.overflowWrap = "anywhere";
+  box.style.tabSize = "2";
+  box.style.lineBreak = "strict";
+  box.style.fontSize = px + "px";
+  const runs = proofRuns(text, width < 3 * px, segmenter);
+  const inset = width > 3 * px || text.includes("　") ||
+    runs.some((run) => run.kind === "enclosed");
+  if (inset) {
+    box.style.boxSizing = "border-box";
+    box.style.paddingRight = ".03125px";
+  }
+  function add(parent: HTMLElement, value: string) {
+    const node = doc.createTextNode(value);
+    parent.append(node);
+    nodes.push(node);
+  }
+  for (const { kind, units } of runs) {
+    if (kind === "text") {
+      // WebKit can wrap before a closing mark at a Latin/Japanese
+      // boundary. Keep just the adjacent grapheme with its punctuation.
+      let start = 0;
+      const latin = (s: string) => /^[\p{Script=Latin}0-9]/u.test(s);
+      for (let i = 0; i + 1 < units.length; i++) {
+        const a = units[i], b = units[i + 1];
+        if (
+          !(latin(a) && /^[」』）】〉》〕］。、，．]$/u.test(b)) &&
+          !(/^[「『（【〈《〔［]$/u.test(a) && latin(b))
+        ) continue;
+        if (start < i) add(box, units.slice(start, i).join(""));
+        const together = doc.createElement("span");
+        together.style.display = "inline-block";
+        together.style.whiteSpace = "nowrap";
+        add(together, a + b);
+        box.append(together);
+        start = i + 2;
+        i++;
+      }
+      if (start < units.length) add(box, units.slice(start).join(""));
+      continue;
+    }
+    const span = doc.createElement("span");
+    if (kind === "enclosed") {
+      span.style.display = "inline-block";
+      span.style.whiteSpace = "nowrap";
+      // Allocate up to one em per mark. Retain the letter at its normal
+      // width and scale only the marks in very narrow proof columns.
+      const step = Math.min(
+        1,
+        Math.max(0.24, ((width - 0.0625) / px - 1) / (units.length - 1)),
+      );
+      for (const [index, unit] of units.entries()) {
+        if (step === 1 || index === (units.length - 1) / 2) {
+          add(span, unit);
+        } else {
+          const punct = doc.createElement("span");
+          punct.style.display = "inline-block";
+          punct.style.width = step + "em";
+          punct.style.transform = "scaleX(" + step + ")";
+          punct.style.transformOrigin = "left";
+          add(punct, unit);
+          span.append(punct);
+        }
+      }
+    } else if (kind === "word") {
+      span.style.display = "inline-block";
+      span.style.maxWidth = "100%";
+      span.style.lineBreak = "anywhere";
+      // WebKit rounds positions inside accented words differently for
+      // composed and decomposed forms. Bound each grapheme in those words
+      // only. Doing this to every URL fragment can introduce overflow.
+      if (units.some((unit) => /\p{M}/u.test(unit.normalize("NFD")))) {
+        for (const cluster of units) {
+          const item = doc.createElement("span");
+          item.style.display = "inline-block";
+          add(item, cluster);
+          span.append(item);
+        }
+      } else {
+        add(span, units.join(""));
+      }
+    } else {
+      const opening = kind === "opening";
+      span.style.whiteSpace = "nowrap";
+      if (!opening) add(span, units[0]);
+      for (let i = 0; i < 2; i++) {
+        const punct = doc.createElement("span");
+        if (opening) {
+          punct.style.display = "inline-block";
+          punct.style.width = ".5em";
+          punct.style.transform = "scaleX(.60)";
+          punct.style.transformOrigin = "left";
+        } else {
+          if (!i) punct.style.marginLeft = "-.125em";
+          punct.style.letterSpacing = i ? "-.5em" : "-.375em";
+        }
+        add(punct, units[opening ? i : i + 1]);
+        span.append(punct);
+      }
+      if (opening) add(span, units[2]);
+    }
+    box.append(span);
+  }
+  if (box.textContent !== text) throw Error("Changed proof line");
+  return { box, nodes };
 }
 
 // Report scalar offsets, not UTF-16 indices. Canonically equivalent text
@@ -299,8 +465,32 @@ export function replayProof(
 function proofState(path: string) {
   const info = Deno.lstatSync(path);
   if (!info.isFile) throw Error("Expected a regular proof file");
-  const { dev, ino, size, mtime, ctime } = info;
-  return { dev, ino, size, mtime, ctime, path: Deno.realPathSync(path) };
+  const { dev, ino, size, mtime, ctime, nlink } = info;
+  return { dev, ino, size, mtime, ctime, nlink, path: Deno.realPathSync(path) };
+}
+
+// Verify identity both before and after the second read. Report only the
+// input role and changed attributes, never paths or document contents.
+function verifyProofInput(
+  path: string,
+  state: ReturnType<typeof proofState>,
+  bytes: Uint8Array,
+  role: string,
+) {
+  function fail(reason: string): never {
+    throw Error(role + " changed while reading (" + reason + ")");
+  }
+  function checkState() {
+    const now = proofState(path);
+    const fields = (Object.keys(state) as (keyof typeof state)[]).filter(
+      (key) => JSON.stringify(state[key]) !== JSON.stringify(now[key]),
+    );
+    if (fields.length) fail(fields.join(", "));
+  }
+  if (bytes.length !== state.size) fail("size");
+  checkState();
+  if (!equalBytes(bytes, Deno.readFileSync(path))) fail("content");
+  checkState();
 }
 
 function readProofPair(original: string, actual: string) {
@@ -312,15 +502,8 @@ function readProofPair(original: string, actual: string) {
   }
   const left = Deno.readFileSync(original), right = Deno.readFileSync(actual);
   function recheck() {
-    if (
-      left.length !== a.size || right.length !== b.size ||
-      !equalBytes(left, Deno.readFileSync(original)) ||
-      !equalBytes(right, Deno.readFileSync(actual)) ||
-      JSON.stringify(a) !== JSON.stringify(proofState(original)) ||
-      JSON.stringify(b) !== JSON.stringify(proofState(actual))
-    ) {
-      throw Error("Proof changed while reading");
-    }
+    verifyProofInput(original, a, left, "Proof input 1");
+    verifyProofInput(actual, b, right, "Proof input 2");
   }
   return { left, right, recheck };
 }
@@ -363,11 +546,7 @@ function proofDocument(document: string | undefined, ...inputs: string[]) {
   }
   if (!source.length) throw Error("Empty source document");
   function recheck() {
-    if (
-      initial.size !== source.length ||
-      !equalBytes(source, Deno.readFileSync(path)) ||
-      JSON.stringify(initial) !== JSON.stringify(proofState(path))
-    ) throw Error("Document changed while reading");
+    verifyProofInput(path, initial, source, "Document");
   }
   return { source, recheck };
 }
@@ -520,13 +699,10 @@ export async function recoverProof(
   return bytes;
 }
 
-// Publish only fully written bytes. Linking a sibling into place fails
-// atomically if another process has already created the destination.
-export async function recoverProofFile(
+async function proofFromReport(
   actual: string,
   report: string,
   hash: string,
-  output: string,
   document?: string,
 ) {
   const doc = proofDocument(document, actual, report);
@@ -537,9 +713,48 @@ export async function recoverProofFile(
     recheck();
   }
   verifyInputs();
-  return await publishProofFile(bytes, output, verifyInputs);
+  return { bytes, recheck: verifyInputs };
 }
 
+export async function recoverProofFile(
+  actual: string,
+  report: string,
+  hash: string,
+  output: string,
+  document?: string,
+) {
+  const { bytes, recheck } = await proofFromReport(
+    actual,
+    report,
+    hash,
+    document,
+  );
+  return await publishProofFile(bytes, output, recheck);
+}
+
+// Recover the source from a saved extraction and its document-bound report.
+// Rebuild text only. Never overwrite the application document or infer styles.
+export async function rebuildProofRtf(
+  actual: string,
+  report: string,
+  hash: string,
+  document: string,
+  output: string,
+  postScriptName: string,
+  points: number,
+) {
+  if (!document) throw Error("Missing proof document");
+  const { bytes, recheck } = await proofFromReport(
+    actual,
+    report,
+    hash,
+    document,
+  );
+  return await saveRtf(bytes, recheck, output, postScriptName, points);
+}
+
+// Publish only fully written bytes. Linking a sibling into place fails
+// atomically if another process has already created the destination.
 async function publishProofFile(
   bytes: Uint8Array,
   output: string,
@@ -569,11 +784,7 @@ function readProofInput(original: string) {
   const state = proofState(original);
   const bytes = Deno.readFileSync(original);
   function recheck() {
-    if (
-      bytes.length !== state.size ||
-      !equalBytes(bytes, Deno.readFileSync(original)) ||
-      JSON.stringify(state) !== JSON.stringify(proofState(original))
-    ) throw Error("Proof changed while reading");
+    verifyProofInput(original, state, bytes, "Proof input");
   }
   return { bytes, recheck };
 }
@@ -603,6 +814,16 @@ export async function writeProofRtf(
   points: number,
 ) {
   const { bytes, recheck } = readProofInput(original);
+  return await saveRtf(bytes, recheck, output, postScriptName, points);
+}
+
+async function saveRtf(
+  bytes: Uint8Array,
+  recheck: () => void,
+  output: string,
+  postScriptName: string,
+  points: number,
+) {
   const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
     .decode(bytes);
   const rtf = new TextEncoder().encode(proofRtf(text, postScriptName, points));
@@ -612,6 +833,118 @@ export async function writeProofRtf(
   const originalHash = await digest(bytes);
   recheck();
   const documentHash = await publishProofFile(rtf, output, recheck);
+  return { originalHash, documentHash };
+}
+
+// Keep the backing files open across the full font scan. Shared volumes
+// may recycle an inode after the last handle closes. An open handle also
+// prevents a replacement from reusing that inode during our checks.
+// Always re-read by path before publication to catch renames and edits.
+async function withPdfInputs<T>(paths: string[], run: () => Promise<T>) {
+  const files: Deno.FsFile[] = [];
+  try {
+    for (const path of paths) {
+      const initial = proofState(path);
+      const file = Deno.openSync(path, { read: true });
+      files.push(file);
+      const opened = file.statSync();
+      if (
+        !opened.isFile || opened.dev !== initial.dev ||
+        opened.ino !== initial.ino
+      ) {
+        throw Error("Proof input changed while opening");
+      }
+    }
+    return await run();
+  } finally {
+    for (const file of files) file.close();
+  }
+}
+
+// The selected face comes from the verified trial, including on restoration.
+export async function processProofPdf(
+  input: string,
+  output: string,
+  postScriptName: string,
+  points: number,
+  expectedOriginalHash?: string,
+) {
+  proofHeader(postScriptName, points);
+  return await withPdfInputs([input], async () => {
+    const { bytes, recheck } = readProofInput(input);
+    return await saveOrRecoverPdf(
+      bytes,
+      recheck,
+      output,
+      postScriptName,
+      points,
+      expectedOriginalHash,
+    );
+  });
+}
+
+// A native extractor can collapse spaces or line endings. Only rebuild from
+// a report tied to the original document and an independently retained digest.
+export async function rebuildProofPdf(
+  actual: string,
+  report: string,
+  hash: string,
+  document: string,
+  output: string,
+  postScriptName: string,
+  points: number,
+) {
+  if (!document) throw Error("Missing proof document");
+  proofHeader(postScriptName, points);
+  return await withPdfInputs([actual, report, document], async () => {
+    const { bytes, recheck } = await proofFromReport(
+      actual,
+      report,
+      hash,
+      document,
+    );
+    return await saveOrRecoverPdf(
+      bytes,
+      recheck,
+      output,
+      postScriptName,
+      points,
+    );
+  });
+}
+
+async function saveOrRecoverPdf(
+  bytes: Uint8Array,
+  recheck: () => void,
+  output: string,
+  postScriptName: string,
+  points: number,
+  expectedOriginalHash?: string,
+) {
+  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+  const result = (await mapSources((face) => {
+    const name = face.family.replaceAll(" ", "") + "-" +
+      (face.weight === 800 ? "ExtraBold" : "Regular");
+    if (name !== postScriptName) return;
+    if (expectedOriginalHash !== undefined) {
+      return readProofPdf(bytes, face, points);
+    }
+    const pdf = proofPdf(decoder.decode(bytes), face, points);
+    if (!equalBytes(readProofPdf(pdf, face, points), bytes)) {
+      throw Error("PDF proof round trip failed");
+    }
+    return pdf;
+  })).find((item) => item !== undefined);
+  if (!result) throw Error("Unknown PDF proof face");
+  const restoring = expectedOriginalHash !== undefined;
+  const originalHash = await digest(restoring ? result : bytes);
+  if (restoring && expectedOriginalHash !== originalHash) {
+    throw Error("Wrong proof original hash");
+  }
+  const documentHash = await digest(restoring ? bytes : result);
+  await verifiedInputs();
+  recheck();
+  await publishProofFile(result, output, recheck);
   return { originalHash, documentHash };
 }
 
@@ -848,6 +1181,72 @@ export async function generateTrial(out: string, audit = false) {
 }
 
 if (
+  import.meta.main &&
+  ["--rebuild-proof-rtf", "--rebuild-proof-pdf"].includes(Deno.args[0])
+) {
+  const pdf = Deno.args[0] === "--rebuild-proof-pdf";
+  const format = pdf ? "PDF" : "RTF";
+  try {
+    const [, actual, report, hash, document, output, name, size] = Deno.args;
+    if (
+      Deno.args.length !== 8 || !actual || !report || !document || !output ||
+      !/^[0-9a-f]{64}$/.test(hash) || !/^[1-9][0-9]*$/.test(size)
+    ) {
+      throw Error(
+        "Expected " + Deno.args[0] +
+          " <readback> <report> <report SHA-256> <source document> <new file> <PostScript name> <pt>",
+      );
+    }
+    const rebuild = pdf ? rebuildProofPdf : rebuildProofRtf;
+    const result = await rebuild(
+      actual,
+      report,
+      hash,
+      document,
+      output,
+      name,
+      Number(size),
+    );
+    console.log("# 比較報告から校正用 " + format + " を再構成\n");
+    console.log("- 原文 SHA-256 " + result.originalHash);
+    console.log("- 文書 SHA-256 " + result.documentHash);
+  } catch (error) {
+    console.error("- " + format + " 再構成不能 " + String(error));
+    Deno.exitCode = 2;
+  }
+} else if (
+  import.meta.main &&
+  ["--write-proof-pdf", "--recover-proof-pdf"].includes(Deno.args[0])
+) {
+  try {
+    const [, input, output, face, size, hash] = Deno.args;
+    const restore = Deno.args[0] === "--recover-proof-pdf";
+    if (
+      Deno.args.length !== (restore ? 6 : 5) || !input || !output ||
+      !/^[1-9][0-9]*$/.test(size) ||
+      (restore && !/^[0-9a-f]{64}$/.test(hash))
+    ) {
+      throw Error(
+        "Expected " + Deno.args[0] +
+          " <input> <new file> <PostScript name> <pt>" +
+          (restore ? " <original SHA-256>" : ""),
+      );
+    }
+    const result = await processProofPdf(
+      input,
+      output,
+      face,
+      Number(size),
+      hash,
+    );
+    console.log("# 校正用 PDF の" + (restore ? "復元" : "新規保存") + "\n");
+    console.log("- 原文 SHA-256 " + result.originalHash);
+    console.log("- 文書 SHA-256 " + result.documentHash);
+  } catch (error) {
+    console.error("- PDF 処理不能 " + String(error));
+    Deno.exitCode = 2;
+  }
+} else if (
   import.meta.main && (Deno.args[0] === "--check-proof-rtf" ||
     Deno.args[0] === "--write-proof-rtf")
 ) {

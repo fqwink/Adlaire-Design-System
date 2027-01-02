@@ -30,7 +30,7 @@ if [ "$#" -gt 0 ]; then
   generation=$(sh Tools/check/generate.sh --check-trial "${2%/fonts}")
   image=${initial_state% *}
   "$DOCKER_BIN" run --rm --network none -v "$PWD:/workspace:ro" -w /workspace "$image" \
-    eval --no-npm 'import {proofRuns} from "./TypeScript/Typography/index.ts"; console.log(proofRuns.toString())' > "$tmp/proof-runs.js"
+    eval --no-npm 'import {proofRuns,renderProofLine} from "./TypeScript/Typography/index.ts"; console.log("(()=>{const proofRuns=("+proofRuns.toString()+");return ("+renderProofLine.toString()+")})()")' > "$tmp/proof-runs.js"
   result=0
   ruby -rjson -rdigest -rtimeout -ruri -rtmpdir - "$browser" "$tmp" "$2" "$initial_state" "$generation" <<'RUBY' || result=$?
 browser, tmp, dir = ARGV
@@ -74,6 +74,24 @@ abort("[TF06] incomplete trial plan") unless lines.values.uniq.size == 14 && mar
   sizes == [12,14,16,24,48] && widths.uniq.size == 15 && ([120,320]-widths).empty? &&
   zooms == [100,125,150,200,400]
 extended = {
+  "paired-one" => "前「Á」末『A』  後",
+  "number-stop" => "議機  12。34、56。末",
+  "end-close" => "/éééé」末  |éééé。次",
+  "open-space" => "『é』 「Ȧ」 〈Å〉",
+  "boundary" => "前 「A」末 『á』末",
+  "slash-stop" => "A/é。末|é、後  ",
+  "double-close" => "前「『Á』」末「『é』」",
+  "ideographic-space" => "A /éééé　後 |ȧÁ　末",
+  "latin-plain" => "éééé  éééé A がパ  úÀÈÉȧ",
+  "latin-space" => "前 |éééé 後 /éééé 末",
+  "accents" => "áéíóú  ȧÁȦ  ÓȮ",
+  "mixed" => "議機 「ÁȦ」『éééé』 がパ",
+  "symbols" => "㋓㋥㋷ ①③⑤ ⑮⑱⑲",
+  "punct" => "前［「議機」］末〈『響鬱』〉",
+  "word-tail" => "éééé/éééé。 末",
+  "trailing" => "aȧÁȦÓȮ  ǏİĬ  ",
+  "latin-collision" => "/ÌÍİ/ /ĺḡȯ/",
+  "circled" => "①③⑤ ⑮⑱⑲ ㋓㋥㋷",
   "adjacent" => "AV  é　　かが  末",
   "tabs" => "A\té\t議機",
   "break" => "前がパ\n次é  A",
@@ -81,9 +99,14 @@ extended = {
   "clusters" => "「『がパ』」  /é/が/",
   "separators" => "A/\u0301é|\u0301が  A　A",
   "angles" => "〈《議機》〉〔［がパ］〕",
+  "ring" => "uů /u\u030A/ uů",
+  "kana" => "エコヨ ニユロ　 がパ",
   "edge-spaces" => "  A　B  ",
   "url" => "https://example.org/"+("Adlaire0123/"*4)+"é",
 }
+abort("[TF06] duplicate or missing proof inputs") unless
+  extended.size == 29 && (lines.keys + extended.keys).uniq.size == 43 &&
+  (lines.values + extended.values).uniq.size == 43
 failed = 0
 pixel_failures = 0
 compact_failures = 0
@@ -232,7 +255,7 @@ zooms.each do |percent|
             const ctx = canvas.getContext("2d",{willReadFrequently:true});
             document.body.replaceChildren();
             const segmenter = new Intl.Segmenter("ja",{granularity:"grapheme"});
-            const proofRuns = (#{proof_runs});
+            const renderProofLine = (#{proof_runs});
             const lines = Object.entries(#{lines.to_json});
             const extra = Object.entries(#{extended.to_json});
             const extensions = [], inkPairs = [];
@@ -271,10 +294,15 @@ zooms.each do |percent|
               span.style.font = ctx.font;
               span.textContent = pairs.join("") + pairs.join("").normalize("NFD") +
                 "議機響鬱AVToWa|/e。未末口日田目「」、q１２３1,024.50" + #{marks.to_json}.join("") +
-                lines.map(([,line])=>line+line.normalize("NFD")).join("");
+                lines.map(([,line])=>line+line.normalize("NFD")).join("") +
+                extra.map(([,line])=>line+line.normalize("NFD")).join("").replaceAll(String.fromCharCode(9),"").replaceAll(String.fromCharCode(10),"");
+              // The specimen used to check fallback must not change the
+              // origin of the boxes we measure below it.
+              span.style.position = "absolute";
+              span.style.top = "0";
               document.body.append(span);
               const control = document.createElement("div");
-              control.style.font = ctx.font; control.textContent = "한"; document.body.append(control);
+              control.style.position = "absolute"; control.style.font = ctx.font; control.textContent = "한"; document.body.append(control);
               const measure = text => ctx.measureText(text).width;
               const pixels = value => {
                 ctx.clearRect(0,0,600,96);
@@ -326,55 +354,41 @@ zooms.each do |percent|
               for (const width of #{widths.to_json}) for (const mode of [...#{modes.to_json}, ...controls,"proof"]) {
                 const trial = mode === "proof";
                 const probe = controls.includes(mode);
-                const compact = trial || mode === "compact" || probe;
+                const compact = mode === "compact" || probe;
                 const positions = text => {
-                  const box = document.createElement("div");
-                  box.style.width = width+"px";
-                  if (compact && mode !== "collapse") box.style.whiteSpace = "break-spaces";
-                  // Reserve two 1/64 px layout units for fractional advances.
-                  // Keep all available space when only 2 or 3 em fit.
-                  if (compact && mode !== "unpadded" && width > 3*px) {
-                    box.style.boxSizing = "border-box";
-                    box.style.paddingRight = ".03125px";
-                  }
-                  if (compact || ["group","short"].includes(mode)) box.style.overflowWrap = "anywhere";
-                  box.style.font = mode === "system" ? px+"px sans-serif" : ctx.font;
-                  if (mode === "anywhere") box.style.lineBreak = mode;
-                  if (trial) {
-                    box.style.tabSize="2";
-                    box.style.lineBreak="strict";
-                  }
-                  const nodes = [];
-                  const add = (parent,part) => {
-                    const node=document.createTextNode(part);
-                    nodes.push(node); parent.append(node);
-                  };
-                  const word = part => {
-                    const span = document.createElement("span");
-                    span.style.cssText = "display:inline-block;max-width:100%;line-break:anywhere";
-                    add(span,part); box.append(span);
-                  };
-                  const group = (units,opening) => {
-                    const span=document.createElement("span");
-                    span.style.whiteSpace="nowrap";
-                    if (!opening) add(span,units[0]);
-                    const styles = opening ? Array(2).fill("display:inline-block;width:.5em;transform:scaleX(.60);transform-origin:left") :
-                      ["margin-left:-.125em;letter-spacing:-.375em","letter-spacing:-.5em"];
-                    styles.forEach((style,j)=>{
-                      const punct=document.createElement("span");
-                      punct.style.cssText=style;
-                      add(punct,units[opening ? j : j+1]); span.append(punct);
-                    });
-                    if (opening) add(span,units[2]);
-                    box.append(span);
-                  };
-                  if (trial) {
-                    for (const {kind,units} of proofRuns(text,width<3*px,segmenter)) {
-                      if (kind==="text") add(box,units.join(""));
-                      else if (kind==="word") word(units.join(""));
-                      else group(units,kind==="opening");
+                  const {box,nodes} = trial ? renderProofLine(document,text,width,px,segmenter) :
+                    { box:document.createElement("div"),nodes:[] };
+                  if (!trial) {
+                    box.style.width = width+"px";
+                    if (compact && mode !== "collapse") box.style.whiteSpace = "break-spaces";
+                    // Reserve two 1/64 px layout units for fractional advances.
+                    // Keep all available space when only 2 or 3 em fit.
+                    if (compact && mode !== "unpadded" && width > 3*px) {
+                      box.style.boxSizing = "border-box";
+                      box.style.paddingRight = ".03125px";
                     }
-                  } else {
+                    if (compact || ["group","short"].includes(mode)) box.style.overflowWrap = "anywhere";
+                    if (mode === "anywhere") box.style.lineBreak = mode;
+                    const add = (parent,part) => {
+                      const node=document.createTextNode(part);
+                      nodes.push(node); parent.append(node);
+                    };
+                    const word = part => {
+                      const span = document.createElement("span");
+                      span.style.cssText = "display:inline-block;max-width:100%;line-break:anywhere";
+                      add(span,part); box.append(span);
+                    };
+                    const group = units => {
+                      const span=document.createElement("span");
+                      span.style.whiteSpace="nowrap";
+                      add(span,units[0]);
+                      ["margin-left:-.125em;letter-spacing:-.375em","letter-spacing:-.5em"].forEach((style,j)=>{
+                        const punct=document.createElement("span");
+                        punct.style.cssText=style;
+                        add(punct,units[j+1]); span.append(punct);
+                      });
+                      box.append(span);
+                    };
                     const chunks = mode === "short" || (compact && mode !== "ungrouped") ? text.split(/([|/][^ |/。、「」]+(?=[|/]))/) :
                       mode === "group" ? text.split(/([|/][^|/]+(?=[|/]))/) : [text];
                     chunks.forEach((part,i) => {
@@ -385,13 +399,14 @@ zooms.each do |percent|
                         for (let j=1;j+1<units.length;j++) {
                           if (!"」』）】".includes(units[j]) || !"、。".includes(units[j+1])) continue;
                           add(box,units.slice(start,j-1).join(""));
-                          group(units.slice(j-1,j+2),false);
+                          group(units.slice(j-1,j+2));
                           j+=2; start=j;
                         }
                         add(box,units.slice(start).join(""));
                       } else add(box,part);
                     });
                   }
+                  box.style.font = mode === "system" ? px+"px sans-serif" : ctx.font;
                   if (box.textContent !== text) throw Error("modified input");
                   document.body.append(box);
                   const range = new Range(), result = [];

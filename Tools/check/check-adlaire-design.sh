@@ -265,13 +265,13 @@ end
 
 def missing?(value)
   compact = value.unicode_normalize(:nfkc).gsub(/[^[:alnum:]]/,"")
-  compact.match?(/\A(?:確認者|担当者|入力|記録|測定|実測値)?(?:は|が|を)?(?:未決定|未確定|未選定|未回答|未登録|確認待ち|未確認|未実施|未検証|未判定|保留|不合格|未解決|未記入|不明|未定|なし|未入力|未設定|未測定|未取得|TBD|unknown)(?:です|のまま|でした|中)?\z/i)
+  compact.match?(/\A(?:確認者|担当者|入力|記録|測定|実測値)?(?:は|が|を)?(?:未割り?当(?:て)?|未指定|未着手|未決定|未確定|未選定|未回答|未登録|確認待ち|未確認|未実施|未検証|未判定|保留|不合格|未解決|未記入|不明|未定|なし|未入力|未設定|未測定|未取得|TBD|TBC|unknown|unassigned|pending)(?:です|のまま|でした|中)?\z/i)
 end
 
 # Check displayed content without changing the submitted bytes. A link target,
 # a formatting tag or the digits in a blank reference cannot supply an input.
 def substantive?(text)
-  shown = text.gsub(/!?\[([^\]]*)\]\([^)]*\)/,'\1').gsub(/<[^>]*>/,"")
+  shown = text.gsub(/!?\[([^\]]*)\]\((?:[^()]|\([^()]*\))*\)/,'\1').gsub(/<[^>]*>/,"")
     .gsub(/&(?:#(?:\d+|[xX]\h+)|[a-zA-Z]\w*);/) do |entity|
       unless entity.start_with?("&#")
         require "rdoc"
@@ -289,7 +289,7 @@ end
 # directions. Read contiguous rows in order and recheck each saved capture.
 def measurement_value?(id, value)
   return value == "白有=一致 白無=一致 黒有=一致 黒無=一致" if id == "TF08"
-  value.match?(/\A(?:一致|不一致0件|[0-9a-f]{64}|-?\d+(?:\.\d+)? (?:px|pt|ms|件|字|バイト|%))\z/)
+  value.match?(/\A(?:一致|不一致0件|[0-9a-f]{64}|\d+ (?:件|字|バイト)|\d+(?:\.\d+)? ms|-?\d+(?:\.\d+)? (?:px|pt|%))\z/)
 end
 
 # Record the open file, not just its pathname. macOS can change ctime
@@ -390,8 +390,8 @@ end
 
 def environment?(text,id)
   products = text.split(" / ",-1).map do |part|
-    match = /\A([[:alpha:]][[:alnum:] ._+-]*?) v?\d+(?:\.\d+)*(?: (?:arm64|x86_64|aarch64|x64))?\z/i.match(part)
-    return false unless match
+    match = /\A([[:alpha:]][[:alnum:] ._+-]*?) v?(\d+(?:\.\d+)*)(?: (?:arm64|x86_64|aarch64|x64))?\z/i.match(part)
+    return false unless match && match[2].match?(/[1-9]/)
     name = match[1]
     return false if name != name.strip || name.split.any? { |w| missing?(w) || w.match?(/\A(?:v?\d+(?:\.\d+)*|arm64|x86_64|aarch64|x64)\z/i) }
     name
@@ -405,9 +405,17 @@ def environment?(text,id)
       (!p.match?(browsers) && p.match?(/\b(?:Edge|Chrome|Safari|Firefox)\b/i))
   }
   return false if os.match?(/Windows/i) && products.any? { |v| v.match?(/\A(?:Pages|TextEdit|Preview|Safari.*|.* for Mac)\z/i) }
+  return false if os.casecmp?("macOS") && products.any? { |v| v.casecmp?("WordPad") }
   return false if id == "TF14" && !os.match?(/Windows/i)
   return false if id == "TF15" && os != "macOS"
   return true unless %w[TF14 TF15].include?(id)
+  # Each named product identifies one installed version per observation.
+  seen = {}
+  products.each do |name|
+    canonical = name.downcase.sub(/\A(?:microsoft|mozilla|google) /,"").sub(/ for mac\z/,"")
+    return false if canonical.match?(/\A(?:not available|not specified|not assigned|to be confirmed)\z/) || seen[canonical]
+    seen[canonical] = true
+  end
   products.any? { |p| p.match?(browsers) } && products.any? { |p| p.match?(apps) }
 end
 
@@ -423,6 +431,15 @@ def valid_details?(details, sha, id, minimum)
   end
   return false unless fields.keys == labels && fields["対象コミット"] == sha
   reviewer = fields["確認者"]
+  # Link targets, paths and titles cannot identify a reviewer. Keep a
+  # visible reviewer label, and validate that label on its own.
+  if reviewer.include?("[") || reviewer.include?("]")
+    label = reviewer[/\A\[([^\[\]]+)\]\([^()\s]+\)\z/,1]
+    return false unless label && label == label.strip
+    reviewer = label
+  end
+  status = reviewer.unicode_normalize(:nfkc).gsub(/[^[:alnum:]]/,"")
+  return false if status.match?(/\A(?:確認者|担当者)?(?:は|が)?(?:未承認|調整中|審査中|判定待ち|募集(?:中)?|仮担当|notassigned|tobeconfirmed)(?:です)?\z/i)
   return false if reviewer.match?(/[&<>\x60\p{Cf}]/) || !reviewer.match?(/[[:alpha:]]/) ||
     missing?(reviewer) || reviewer.unicode_normalize(:nfkc).match?(/\bN\s*\/\s*A\b/i) ||
     reviewer.scan(/[[:alnum:]]+/).any? { |v| missing?(v) }
@@ -471,7 +488,9 @@ if dir == "--self-test" && ARGV.size == 2
     end
   end
   [proof,proof.sub("macOS 27","macOS 27 / Safari Technology Preview 200"),proof.sub("画面の「未確認」ラベル","&eacute;"),proof.gsub("\n","\r\n"),"<!--\n#{proof}-->\n"+proof,"~~~\n#{proof}~~~\n"+proof,
-   proof.sub("校正者","やまなし太郎"),proof.sub("校正者","Na Lee"),proof.sub("macOS 27","macOS 27.2 arm64 / Edge 159.0"),
+   proof.sub("校正者","やまなし太郎"),proof.sub("校正者","A. Lee"),
+   proof.sub("macOS 27 / Safari 26 / Pages 15","macOS 27.2.1 / Edge 159 / TextEdit 1.21"),
+   proof.sub("Windows 11 / Edge 159 / Word 16","Windows 11 / Edge 159 / Firefox 147 / Word 16"),proof.sub("校正者","Na Lee"),proof.sub("校正者","[山田 太郎](reviewer.md)"),proof.sub("macOS 27","macOS 27.2 arm64 / Edge 159.0"),
    proof.sub("画面の","文字参照 &#32; と画面の"),proof.sub("macOS 27","Windows 11 x64 / Microsoft Edge 159.0"),
    proof.sub("画面の「未確認」ラベル","&#x41;"),proof.sub("画面の「未確認」ラベル","&#65;"),
    proof.sub("macOS 27","Windows Server 2025 / Edge 159"),
@@ -483,7 +502,14 @@ if dir == "--self-test" && ARGV.size == 2
     abort("[TF04] accepted invalid assessment") if assess.call(proof,bad).empty?
   end
   ["総合判定 不合格\n"+proof,"# 判定 不合格\n"+proof,proof.sub("校正者","確認者は未定"),
-   proof.sub("校正者","担当者未決定"),proof.sub("画面の「未確認」ラベル","未記入です"),
+   proof.sub("校正者","担当者未決定"),
+   *["担当者調整中","担当者は調整中","未承認","審査中","[担当者募集](entry.md)","仮担当","判定待ち","To be confirmed","Not assigned"].map { |v| proof.sub("校正者",v) },
+   *["macOS 27 / Safari 26 / Pages 15 / Not Available 99","macOS 0 / Safari 26 / Pages 15","macOS 27 / Safari 0.0 / Pages 15","macOS 27 / Safari 26 / Pages 0",
+     "macOS 27 / Safari 26 / Pages 15 / Pages 16","macOS 27 / Edge 159 / Microsoft Edge 158 / TextEdit 1.21",
+     "macOS 27 / Safari 26 / Word 16 / Microsoft Word for Mac 15"].map { |v| proof.sub("macOS 27 / Safari 26 / Pages 15",v) },
+   *["未割当","未割り当て","未指定","担当者未割当て","Pending","[ ](reviewer.md)","[未定です](notes.md)","[担当者は未定](notes.md)","[校正者](x) 未定"].map { |v| proof.sub("校正者",v) },
+   proof.sub("画面の「未確認」ラベル","[ ](file(name)tail.md)"),
+   proof.sub("Pages 15","WordPad 16"),proof.sub("画面の「未確認」ラベル","未記入です"),
    proof.sub("Windows 11","macOS 27"),proof.sub(" / Word 16",""),proof.sub("macOS 27","macOS 27 / Pages Safari 18"),
    proof.sub("2026-12-30","2999-12-30"),proof+proof,proof.sub("## TF01","## TF02"),proof.sub(sha,"b"*40),
    proof.sub("校正者","確認者未定"),proof.sub("macOS 27","Microsoft Windows Edge 159"),
@@ -600,7 +626,11 @@ if dir == "--self-test" && ARGV.size == 2
      capture.sub(File.basename(tmp),"other")].each do |bad|
       abort("[TF04] accepted invalid capture") if check_source.call(source,bad)
     end
-    ["12 px 不一致","判定保留","取得失敗","未測定","不一致 1件","　"].each do |bad|
+    ["0 件","1 字","12 バイト","0.25 ms","-0.5 px","-1.5 pt","400 %"].each do |valid|
+      abort("[TF04] valid measurement") unless check_source.call(source.sub("12 px",valid),capture.sub("12 px",valid))
+    end
+    ["-3 件","-1 字","-1 バイト","1.5 件","2.5 字","1.5 バイト","-0.1 ms",
+     "12 px 不一致","判定保留","取得失敗","未測定","不一致 1件","　"].each do |bad|
       abort("[TF04] failed observation") if check_source.call(source.sub("12 px",bad),capture.sub("12 px",bad))
     end
     abort("[TF04] accepted row outside run") if check_source.call(source.sub("10:00","09:00"),capture.sub("10:00","09:00"))
